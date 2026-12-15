@@ -1437,7 +1437,9 @@ export default function AdminTallyPage() {
         currentAgendaId
     }), [activeMeetingId, agendas, currentAgendaId, currentMeetingId]);
 
-    const [preferredMeeting, setSelectedMeetingId] = useState(() => readLocalStorageValue(SELECTED_TALLY_MEETING_KEY));
+    const [preferredMeeting, setSelectedMeetingId] = useState(() =>
+        (typeof window !== 'undefined' && new URLSearchParams(window.location.search).get('meeting'))
+        || readLocalStorageValue(SELECTED_TALLY_MEETING_KEY));
     const selectedMeetingId = meetingGroups.find(group => isSameMeetingId(group.folder.id, preferredMeeting))?.folder.id
         ?? meetingGroups.find(group => isSameMeetingId(group.folder.id, initialMeetingId))?.folder.id
         ?? meetingGroups[0]?.folder.id ?? null;

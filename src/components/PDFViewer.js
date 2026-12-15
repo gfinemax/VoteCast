@@ -298,6 +298,7 @@ async function renderPageToCache(url, pageNumber, width, height) {
     }).promise;
 
     const renderedPage = {
+        numPages: pdfDocument.numPages,
         canvas,
         width: canvas.width,
         height: canvas.height,
@@ -321,7 +322,7 @@ function paintRenderedPage(targetCanvas, renderedPage) {
     context.drawImage(renderedPage.canvas, 0, 0);
 }
 
-export default function PDFViewer({ url, pageNumber, preloadPages = [], className, cacheVersion = '' }) {
+export default function PDFViewer({ url, pageNumber, preloadPages = [], className, cacheVersion = '', onPageCount }) {
     const containerRef = useRef(null);
     const canvasRef = useRef(null);
     const renderTokenRef = useRef(0);
@@ -463,6 +464,7 @@ export default function PDFViewer({ url, pageNumber, preloadPages = [], classNam
                 if (renderTokenRef.current !== renderToken || !canvasRef.current) return;
 
                 paintRenderedPage(canvasRef.current, renderedPage);
+                onPageCount?.(renderedPage.numPages);
                 hasPaintedRef.current = true;
                 setStatusState({
                     key: sourceKey,
@@ -485,7 +487,7 @@ export default function PDFViewer({ url, pageNumber, preloadPages = [], classNam
             });
 
         return undefined;
-    }, [containerSize.height, containerSize.width, normalizedPreloadPages, resolvedUrl, sourceKey, targetPage]);
+    }, [containerSize.height, containerSize.width, normalizedPreloadPages, resolvedUrl, sourceKey, targetPage, onPageCount]);
 
     return (
         <div

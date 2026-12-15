@@ -46,7 +46,8 @@ test('Supabase migration, role boundaries, atomic check-in, aggregate and frozen
     `);
     for (const file of ['create_written_votes_and_rpc.sql','supabase/migrations/20261215135251_protect_votecast.sql',
         'supabase/migrations/20261215221519_manage_votecast_operators.sql',
-        'supabase/migrations/20261215223230_protect_agenda_deletion.sql']) {
+        'supabase/migrations/20261215223230_protect_agenda_deletion.sql',
+        'supabase/migrations/20261215232014_broadcast_program.sql']) {
         await db.exec(await readFile(new URL('../' + file, import.meta.url), 'utf8'));
     }
     const row = async sql => (await db.query(sql)).rows[0];
@@ -104,7 +105,7 @@ test('Supabase migration, role boundaries, atomic check-in, aggregate and frozen
     const approved = {totalMembers:2, stats:{total:2,direct:2}, votes:{yes:2,no:0,abstain:0},
         fixed:{yes:0,no:0,abstain:0}, onsite:{yes:2,no:0,abstain:0}};
     await assert.rejects(decide(3,{...approved,result:'FAILED'}), /확정/);
-    assert.equal((await decide(3,{...approved,result:'PASSED'})).rows.length,1);
+    assert.equal((await decide(3,{...approved,result:'PASSED',declaration:'가결'})).rows.length,1);
     await assume('admin');
     await db.exec("insert into storage.objects values('agenda-materials'); insert into bgm_tracks values('test')");
     await db.exec("update system_settings set active_meeting_id=null");
@@ -148,6 +149,34 @@ test('Supabase migration, role boundaries, atomic check-in, aggregate and frozen
         const projected = await display();
         assert.equal(projected.total,election.total);
         assert.equal(projected.direct,election.direct);
+    });
+
+    await t.test('only the published program reaches the projector and voting changes do not replace it', async () => {
+        const publish = program => db.query("update system_settings set projector_data=jsonb_build_object('program',$1::jsonb) where id=1",[JSON.stringify(program)]);
+        const feed = async () => (await row('select public.votecast_projector() as feed')).feed;
+        await assume('admin');
+        await db.exec(`update system_settings set vote_data=vote_data || '{"broadcastCues":{"5":["private cue"]}}'::jsonb`);
+        await publish({kind:'quorum',agendaId:5});
+        const general = await feed();
+        assert.equal(general.broadcastVersion,1);
+        assert.equal(general.displayStats.total,58);
+        assert.equal(general.currentAgendaId,5);
+        await publish({kind:'notice',title:'개표 안내',draft:'private cue',yes:23});
+        const {revision} = await row('select vote_revision::int as revision from agendas where id=3');
+        const result = {kind:'result',agendaId:3,title:'two',body:'가결',total:2,yes:2,no:0,abstain:0};
+        await assert.rejects(publish({...result,revision,yes:1}),/확정 결과/);
+        await assert.rejects(publish({...result,revision:revision+1}),/확정 결과/);
+        await assume('projector');
+        const notice = await feed();
+        assert.deepEqual(notice.program,{kind:'notice',title:'개표 안내'});
+        assert.doesNotMatch(JSON.stringify(notice),/private cue|vote_snapshot|가결/);
+        await assume('admin');
+        await publish({...result,revision});
+        await db.exec('update system_settings set current_agenda_id=6; update agendas set vote_snapshot=null where id=3');
+        await assume('projector');
+        assert.deepEqual((await feed()).program,result);
+        await assume('admin');
+        await assert.rejects(publish({...result,revision,sentAt:123}),/확정 결과/);
     });
 
     await t.test('a shared four-digit PIN protects both folders and agendas', async () => {

@@ -1,88 +1,192 @@
 'use client';
 
-import React from 'react';
+import { useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
-import { useStore } from '@/lib/store';
-import { AlertTriangle, ClipboardCheck, Settings, ShieldCheck, UserCheck, Users } from 'lucide-react';
-import FullscreenToggle from '@/components/ui/FullscreenToggle';
-import DashboardLayout from '@/components/admin/DashboardLayout';
+import { Check, Clock3, PanelLeft, Power, Settings, UserCheck, Users, X } from 'lucide-react';
+import { useStore, useProjectorFeed } from '@/lib/store';
+import { makeRundown, meetingGroups, publishedProgram } from '@/lib/broadcast';
+import { getMeetingAdmissionStatus } from '@/lib/storeHelpers';
+import { useProjector } from '@/components/admin/ProjectorContext';
 import AgendaList from '@/components/admin/AgendaList';
-import LiveMonitor from '@/components/admin/LiveMonitor';
 import VoteControl from '@/components/admin/VoteControl';
-import AudioPlayer from '@/components/admin/AudioPlayer';
+import BroadcastDesk from '@/components/admin/BroadcastDesk';
+import Rundown from '@/components/admin/Rundown';
+import CueEditor from '@/components/admin/CueEditor';
 import AuthStatus from '@/components/ui/AuthStatus';
+import FullscreenToggle from '@/components/ui/FullscreenToggle';
+import './studio.css';
+
+function Elapsed({ start }) {
+    const [now, setNow] = useState(Date.now);
+    useEffect(()=>{
+        const timer = setInterval(()=>setNow(Date.now()),1000);
+        return ()=>clearInterval(timer);
+    },[]);
+    const seconds = Math.max(0, Math.floor((now-start)/1000));
+    return <span className="vc-row text-sm font-semibold tabular-nums">
+        <Clock3 size={16}/>{[Math.floor(seconds/3600),Math.floor(seconds/60)%60,seconds%60].map(n=>String(n).padStart(2,'0')).join(':')}
+    </span>;
+}
+
+function Modal({ title, onClose, children }) {
+    const ref = useRef(null);
+    useEffect(()=>{
+        const dialog=ref.current;
+        dialog.showModal();
+        return ()=>dialog.close();
+    },[]);
+    return <dialog ref={ref} aria-modal="true" aria-label={title} onCancel={onClose} className="vc-modal">
+        <div className="vc-row border-b border-slate-200 p-4">
+            <h2 className="mr-auto text-lg font-bold">{title}</h2>
+            <button aria-label="닫기" onClick={onClose}><X size={20}/></button>
+        </div>
+        {children}
+    </dialog>;
+}
 
 export default function AdminPage() {
-    const { state: { dataConnectionError, lastDataSyncAt } } = useStore();
-    return (
-        <DashboardLayout
-            title="총회관리자"
-            subtitle="Total Control & Monitor System"
-            titleBadge={(
-                <Link
-                    href="/checkin"
-                    className="inline-flex items-center gap-1.5 rounded-full border border-emerald-200 bg-emerald-50 px-3 py-1.5 text-xs font-bold text-emerald-700 transition-colors hover:border-emerald-300 hover:bg-emerald-100 hover:text-emerald-800"
-                >
-                    <UserCheck size={14} />
-                    안내데스크
-                </Link>
-            )}
-            sidebarContent={<AgendaList />}
-            sidebarFooter={<AudioPlayer />}
-            headerContent={
-                <>
-                    <h2 className="hidden xl:flex text-lg font-bold text-slate-800 items-center gap-2 mr-6">
-                        <Settings size={20} className="text-slate-400" />
-                        Main Control
-                    </h2>
-                    <div className="flex gap-2 items-center flex-grow whitespace-nowrap">
-                        <div className="flex-grow"></div>
-                        <Link
-                            href="/admin/tally"
-                            className="inline-flex items-center gap-2 rounded-lg border border-lime-500 bg-[#eaff00] px-3 py-2 text-xs font-bold text-slate-900 shadow-[0_0_15px_rgba(234,255,0,0.3)] transition-all hover:bg-[#f2ff4d] hover:shadow-[0_0_20px_rgba(234,255,0,0.5)]"
-                        >
-                            <ClipboardCheck size={14} />
-                            검산 및 확인서
-                        </Link>
-                        <Link
-                            href="/admin/members"
-                            className="inline-flex items-center gap-2 rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-600 transition-colors hover:border-blue-200 hover:bg-blue-50 hover:text-blue-700"
-                        >
-                            <Users size={14} />
-                            조합원 관리
-                        </Link>
+    const {state, actions} = useStore();
+    const {state:feed,offline} = useProjectorFeed();
+    const projector = useProjector();
+    const [panel,setPanel] = useState(null);
+    const [collapsed,setCollapsed] = useState(false);
+    const [pinned,setPinned] = useState(false);
+    const [next,setNext] = useState(null);
+    const [preferred,setPreferred] = useState(null);
+    const [error,setError] = useState('');
+    const [saving,setSaving] = useState(false);
+    const { agendas, voteData, currentAgendaId, activeMeetingId } = state;
+    const groups = meetingGroups(agendas);
+    const currentGroup = groups.find(g=>g.id===currentAgendaId || g.items.some(a=>a.id===currentAgendaId));
+    const meeting = groups.find(g=>g.id===preferred) || groups.find(g=>g.id===activeMeetingId) || currentGroup || groups.at(-1);
+    const work = meeting?.items.find(a=>a.id===currentAgendaId);
+    const cuesByMeeting = voteData.broadcastCues || {};
+    const additions = cuesByMeeting[meeting?.id] || [];
+    const rows = makeRundown(meeting,additions);
+    const live = publishedProgram(feed);
+    const index = rows.findIndex(row=>row.id===live.id);
+    const selected = rows.find(row=>row.id===next) || rows[index+1] || rows[0];
+    const status = meeting && activeMeetingId===meeting.id ? 'open' : getMeetingAdmissionStatus(voteData,meeting?.id);
+    const tallyUrl = meeting ? '/admin/tally?meeting='+meeting.id : '/admin/tally';
+    const connected = !!(state.projectorConnectedCount || projector.isProjectorOpen);
+    function close() {
+        if (panel?.kind==='manage' && currentGroup && panel.originalId !== currentAgendaId) switchMeeting(currentGroup.id);
+        setPanel(null);
+    }
 
-                        <Link
-                            href="/admin/operators"
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            title="운영자 권한 관리 (새 탭)"
-                            className="inline-flex items-center gap-2 rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-600 hover:border-blue-200 hover:bg-blue-50 hover:text-blue-700"
-                        >
-                            <ShieldCheck size={14} />
-                            운영자 권한 관리
-                        </Link>
-                        <FullscreenToggle />
-                        <AuthStatus />
-                    </div>
-                </>
+    async function choose(row) {
+        setError('');
+        setNext(row.id);
+        if (!pinned && row.agenda && row.agenda.id !== currentAgendaId) {
+            if (!await actions.setAgenda(row.agenda.id)) setError('안건 선택을 저장하지 못했습니다.');
+        }
+    }
+    const step = delta => {
+        if (pinned) return;
+        const item = meeting?.items[meeting.items.indexOf(work)+delta];
+        const first = item && rows.find(row=>row.agenda===item);
+        if (first) choose(first);
+    };
+    const switchMeeting = id => {
+        setPreferred(id);
+        actions.setMeetingId(id);
+        setPinned(false);
+        setNext(null);
+        setError('');
+    };
+    const changeAdmission = async () => {
+        const opening = status !== 'open';
+        const other=groups.find(g=>g.id===activeMeetingId && g.id!==meeting.id);
+        const message = opening ? '총회 접수를 시작할까요?' + (other ? ' 기존 접수가 마감됩니다. '+other.title:'')
+            : '총회를 종료하고 접수를 마감할까요? 송출 화면은 유지됩니다.';
+        if (!confirm(meeting.title+'\n'+message)) return;
+        setSaving(true);
+        try {
+            if (!await actions.setMeetingAdmissionStatus(meeting.id,opening?'open':'closed')) {
+                setError('접수 상태를 저장하지 못했습니다. 연결을 확인하세요.');
+                return;
             }
-            fixedTopContent={<LiveMonitor />}
-        >
-            {dataConnectionError && (
-                <div className="mb-3 flex items-center gap-2 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-sm font-semibold text-amber-800">
-                    <AlertTriangle size={16} className="shrink-0" />
-                    <span className="min-w-0 flex-1">{dataConnectionError}</span>
-                    {lastDataSyncAt && (
-                        <span className="shrink-0 text-xs text-amber-700">
-                            저장 시각 {new Date(lastDataSyncAt).toLocaleString('ko-KR')}
-                        </span>
-                    )}
-                </div>
-            )}
-            <div className="bg-white p-4 pb-2 rounded-xl border border-slate-200 shadow-sm relative z-0">
-                <VoteControl />
+            switchMeeting(meeting.id);
+            if (!opening) setPanel({kind:'finish'});
+        } finally { setSaving(false); }
+    };
+    const saveCue = async cue => {
+        const old = panel.row;
+        const updated = additions.filter(item=>item.id!==old?.id);
+        if (cue) {
+            const pos = old && old.after===cue.after ? additions.findIndex(item=>item.id===old.id) : updated.length;
+            updated.splice(pos,0,cue);
+        }
+        await actions.updateVoteData('broadcastCues',{...cuesByMeeting,[meeting.id]:updated});
+        setNext(cue?.id || null);
+        close();
+    };
+
+    return <div className={'vc-studio '+(collapsed?'vc-collapsed':'')}>
+        <header className="vc-head">
+            <button className="vc-brand" aria-label="진행 순서 열기 및 접기" onClick={()=>setCollapsed(!collapsed)}>
+                <span><Check size={20} strokeWidth={3}/></span>VoteCast<PanelLeft size={16} className="text-slate-400"/>
+            </button>
+            <select aria-label="총회 선택" className="vc-meeting" value={meeting?.id || ''} onChange={e=>switchMeeting(Number(e.target.value))}>
+                {groups.length ? groups.map(g=><option key={g.id} value={g.id}>{g.title}</option>):<option>총회 선택</option>}
+            </select>
+            <div className="vc-session">
+                <span className={status==='open'?'vc-dot on':'vc-dot'}>{status==='open'?'진행 중':status==='closed'?'종료':'준비 중'}</span>
+                {status==='open' && voteData.meetingStartedAt?.[meeting.id] && <Elapsed start={voteData.meetingStartedAt[meeting.id]}/>}
             </div>
-        </DashboardLayout>
-    );
+            <nav className="vc-row">
+                <Link className="vc-small" href="/checkin" target="_blank" title="안내데스크"><UserCheck size={16}/><span>안내데스크</span></Link>
+                <Link className="vc-small" href="/admin/members" target="_blank" title="조합원 관리"><Users size={16}/><span>조합원 관리</span></Link>
+                <Link className="vc-small" href="/admin/operators" target="_blank" title="운영자 권한 관리"><Settings size={16}/><span>권한 관리</span></Link>
+                <button disabled={!meeting || saving} className="vc-small" onClick={changeAdmission}><Power size={15}/>{status==='open'?'총회 종료':status==='closed'?'재개':'진행 시작'}</button>
+                <FullscreenToggle iconOnly/><AuthStatus/>
+            </nav>
+        </header>
+        {(state.dataConnectionError || error) && <div className="vc-error" role="alert">{state.dataConnectionError || error}
+            {state.dataConnectionError && state.lastDataSyncAt && <span className="ml-2">마지막 동기화 {new Date(state.lastDataSyncAt).toLocaleString('ko-KR')}</span>}
+            {error && <button className="ml-3" onClick={()=>setError('')}>닫기</button>}</div>}
+        <div className="vc-columns">
+            {!collapsed && <Rundown {...{meeting,rows,selected,work,live,choose,tallyUrl}} connected={connected && !offline && !!feed}
+                edit={row=>setPanel({kind:'edit',row})} manage={()=>setPanel({kind:'manage',originalId:currentAgendaId})}/>}
+            <BroadcastDesk key={meeting?.id || 'empty'} {...{meeting,rows,selected,work,live,feed,offline,connected,projector}}
+                onPrepare={choose} onPublished={async program=>{
+                    const pos=rows.findIndex(row=>row.id===program.id);
+                    if (pos<0) return;
+                    setNext(rows[pos+1]?.id || program.id);
+                    const agenda = rows[pos].agenda;
+                    if (!pinned && agenda && agenda.id!==currentAgendaId && !await actions.setAgenda(agenda.id)) {
+                        setError('송출했습니다. 관리할 안건은 오른쪽에서 다시 선택하세요.');
+                    }
+                }}/>
+            <div className="vc-right">
+                {meeting && <div className="vc-work">
+                    <select aria-label="관리할 안건" value={work?.id || ''} onChange={async e=>{
+                        if (!await actions.setAgenda(Number(e.target.value))) setError('안건을 다시 선택하세요.');
+                    }}>
+                        <option value="" disabled>관리할 안건 선택</option>
+                        {meeting.items.map(item=><option key={item.id} value={item.id}>{item.title}</option>)}
+                    </select>
+                    <button className={pinned?'vc-pin pinned':'vc-pin'} disabled={!work && !pinned} aria-pressed={pinned}
+                        title="진행 순서를 선택해도 관리 안건 유지" onClick={()=>setPinned(!pinned)}>{pinned?'고정됨':'고정'}</button>
+                </div>}
+                {work ? <VoteControl compact onStep={step} onPrepareResult={()=>setNext(meeting.id+':'+work.id+':result')}/> : <div className="p-5">
+                    <h2 className="font-bold">안건 관리</h2>
+                    <p className="mt-3 text-sm leading-relaxed text-slate-600">안건을 선택하면 투표 결과와 선포 문구를 준비할 수 있습니다.</p>
+                    <button className="vc-small mt-4" onClick={()=>setPanel({kind:'manage',originalId:currentAgendaId})}>총회 · 안건 관리</button>
+                </div>}
+                {status==='closed' && <Link target="_blank" href={tallyUrl} className="vc-tally m-4">선거 검산 및 확인서 열기 →</Link>}
+            </div>
+        </div>
+        {panel?.kind==='manage' && <Modal title="총회 · 안건 관리" onClose={close}><AgendaList/></Modal>}
+        {panel?.kind==='edit' && meeting && <Modal title={panel.row?'안내 및 자료 편집':'안내 및 자료 추가'} onClose={close}>
+            <CueEditor initial={panel.row} rows={rows} after={selected?.after || selected?.id} onSave={saveCue} onClose={close}/>
+        </Modal>}
+        {panel?.kind==='finish' && <Modal title="총회 종료 · 접수 마감" onClose={close}>
+            <div className="space-y-4 p-5 text-sm">
+                <p>{meeting?.title} 접수를 마감했습니다. 폐회 안내를 송출하거나 검산 화면을 열 수 있습니다.</p>
+                <button className="vc-small" onClick={()=>{setNext(meeting.id+':end');close();}}>폐회 안내 준비</button>
+                <Link target="_blank" className="vc-tally" href={tallyUrl}>선거 검산 및 확인서 →</Link>
+            </div>
+        </Modal>}
+    </div>;
 }

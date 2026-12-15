@@ -11,6 +11,7 @@ import {
 } from '@/lib/appVersion';
 
 export default function VoteProgressFooter({
+    shortcutsOnly = false,
     currentNavIndex,
     navigableAgendas,
     agendaProgressSummary,
@@ -51,6 +52,7 @@ export default function VoteProgressFooter({
         return () => window.removeEventListener('keydown', handleKeyDown);
     }, [handleKeyDown]);
 
+    if (shortcutsOnly) return null;
     const officialTotal = agendaProgressSummary?.totalOfficialAgendas || navigableAgendas.length;
     const officialCurrent = officialTotal > 0
         ? (agendaProgressSummary?.currentOfficialIndex ?? currentNavIndex) + 1

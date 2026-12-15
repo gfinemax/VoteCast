@@ -40,6 +40,7 @@ export function ProjectorProvider({ children }) {
             setProjectorWindowCount(projectorWindowsRef.current.size);
             projectorWindow.focus();
         }
+        return !!projectorWindow;
     };
 
     const broadcastCloseProjector = async () => {

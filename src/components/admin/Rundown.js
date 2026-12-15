@@ -1,0 +1,73 @@
+'use client';
+
+import { useEffect, useRef, useState } from 'react';
+import { Calculator, Check, ChevronDown, ChevronRight, Coffee, Flag, Folder, FolderOpen, Gavel, ImageIcon, Lock, Megaphone, Mic, Monitor, Pencil, PlaySquare, Plus, Settings2, Users, Vote } from 'lucide-react';
+import Link from 'next/link';
+
+const icons = { intro:Megaphone, open:Gavel, greet:Mic, vote:Vote, count:Monitor, result:Monitor, quorum:Users, break:Coffee,
+    end:Flag, slides:Monitor, video:PlaySquare, image:ImageIcon };
+
+export default function Rundown({ meeting, rows, selected, work, live, connected, choose, edit, manage, tallyUrl }) {
+    const [expanded,setExpanded] = useState({});
+    const list = useRef(null);
+    useEffect(()=>{
+        const node = list.current;
+        const target = node.querySelector('.vc-current') || node.querySelector('[aria-pressed=true]');
+        if (!target) return;
+        const box = target.getBoundingClientRect();
+        const bounds = node.getBoundingClientRect();
+        if (box.top < bounds.top || box.bottom > bounds.bottom) {
+            node.scrollTop += box.top - bounds.top - bounds.height / 2;
+        }
+    },[live?.id,meeting?.id]);
+    const current = selected?.agenda?.id ?? rows.find(r=>r.id===selected?.after)?.agenda?.id ?? work?.id;
+    return <aside className="vc-rundown">
+        <div className="vc-row px-4 py-3">
+            <h2 className="mr-auto text-lg font-extrabold">진행 순서</h2>
+            <button className="vc-icon" title="총회 및 안건 관리" aria-label="총회 및 안건 관리" onClick={manage}><Settings2 size={18}/></button>
+            <button className="vc-icon text-blue-700" title="안내 및 자료 추가" aria-label="안내 및 자료 추가" disabled={!meeting} onClick={()=>edit()}><Plus size={20}/></button>
+        </div>
+        <div ref={list} className="min-h-0 flex-1 overflow-y-auto px-2">
+            {!meeting && <button className="vc-small w-full" onClick={manage}>총회 추가</button>}
+            {rows.map(row=>{
+                const item = row.agenda;
+                const isGroup = item && row.id.endsWith(':slides');
+                const isChild = item || (row.custom && rows.find(r=>r.id===row.after)?.agenda);
+                const key = row.custom ? row.kind : row.id.split(':').at(-1);
+                const Icon = icons[key] || Megaphone;
+                const active = row.id === live?.id;
+                const prepared = selected?.id===row.id;
+                const open = isChild && (expanded[isChild.id] ?? (current===isChild.id || live?.agendaId===isChild.id));
+                return <div key={row.id}>
+                    {isGroup && <div className={'vc-group '+(current===item.id?'vc-selected':'')}>
+                        <button className="flex min-w-0 flex-1 items-center gap-2 text-left" onClick={()=>{
+                            setExpanded({...expanded,[item.id]:true});
+                            choose(row);
+                        }}>
+                            {open?<FolderOpen size={17}/>:<Folder size={17}/>}
+                            <span className="line-clamp-2">{item.title}</span>
+                            {item.vote_snapshot && <Check className="ml-auto text-emerald-600" size={15}/>}
+                        </button>
+                        <button className="p-1" aria-label={open?'안건 접기':'안건 펼치기'} onClick={()=>setExpanded({...expanded,[item.id]:!open})}>
+                            {open?<ChevronDown size={15}/>:<ChevronRight size={15}/>}
+                        </button>
+                    </div>}
+                    {(!isChild || open) && <div className={'vc-cue '+(isChild?'vc-child ':'')+(active?'vc-current':prepared?'vc-selected':'')}>
+                        <button className="flex min-w-0 flex-1 items-center gap-2.5 text-left" onClick={()=>choose(row)} aria-pressed={prepared}>
+                            {row.kind==='result' && !item?.vote_snapshot ? <Lock size={15}/> : <Icon size={16}/>}
+                            <span className="truncate">{row.label}</span>
+                            {active ? <span className="vc-live-tag">{connected?'● LIVE':'선택됨'}</span>
+                                : prepared ? <span className="ml-auto text-xs text-blue-700">준비</span>
+                                : null}
+                        </button>
+                        {row.custom && <button aria-label="자료 편집" className="p-1 text-slate-500" onClick={()=>edit(row)}><Pencil size={14}/></button>}
+                    </div>}
+                </div>;
+            })}
+        </div>
+        <div className="space-y-2 p-3">
+            <button className="vc-small w-full justify-center" onClick={manage}><Settings2 size={15}/>총회 · 안건 관리</button>
+            <Link target="_blank" href={tallyUrl} className="vc-tally"><Calculator size={18}/>선거 검산 및 확인서<ChevronRight size={16} className="ml-auto"/></Link>
+        </div>
+    </aside>;
+}

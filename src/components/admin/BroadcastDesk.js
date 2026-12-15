@@ -1,0 +1,176 @@
+'use client';
+
+import { useCallback, useEffect, useEffectEvent, useRef, useState } from 'react';
+import { ChevronLeft, ChevronRight, Coffee, ExternalLink, FileText, Lock, Maximize2, Monitor, MonitorOff, Play, Radio, Users, X } from 'lucide-react';
+import { useStore, getMeetingAttendanceStats, getAgendaAttendanceDisplayStats, getExcludedMemberIds } from '@/lib/store';
+import { prepareProgram } from '@/lib/broadcast';
+import { shouldHandleGlobalShortcut } from './keyboardScope';
+import ProgramScreen from '@/components/ProgramScreen';
+import AudioPlayer from './AudioPlayer';
+
+function quorumPreview(state, meetingId, agenda) {
+    const { attendance, members, agendas, voteData, mailElectionVotes } = state;
+    const excluded = new Set(getExcludedMemberIds(voteData,meetingId,agendas));
+    const activeMemberIdSet = new Set(members.filter(m=>m.is_active!==false && !excluded.has(m.id)).map(m=>m.id));
+    const meetingStats = getMeetingAttendanceStats(attendance,meetingId,activeMemberIdSet);
+    return { totalMembers:activeMemberIdSet.size,
+        ...getAgendaAttendanceDisplayStats({ agenda, meetingId, meetingStats, attendance, mailElectionVotes, activeMemberIdSet }) };
+}
+
+function PageControls({ page, max, change, disabled }) {
+    return <div className="vc-row text-sm tabular-nums">
+        <button aria-label="이전 페이지" disabled={disabled || !max || page<=1} onClick={()=>change(page-1)}><ChevronLeft size={18}/></button>
+        <span>{page} / {max || '…'}</span>
+        <button aria-label="다음 페이지" disabled={disabled || !max || page>=max} onClick={()=>change(page+1)}><ChevronRight size={18}/></button>
+    </div>;
+}
+
+function ScreenDialog({ program, preview, stats, close }) {
+    const ref = useRef(null);
+    useEffect(()=>{
+        const node = ref.current;
+        node.showModal();
+        return ()=>node.close();
+    },[]);
+    return <dialog ref={ref} className="m-auto w-[min(94vw,146dvh)] rounded-xl bg-slate-950 p-3 text-white" aria-modal="true" onCancel={close}>
+        <div className="vc-row mb-2 justify-between text-sm font-bold">{preview?'다음 화면 미리보기':'현재 송출 화면'}<button aria-label="닫기" onClick={close}><X size={20}/></button></div>
+        <div className="aspect-video"><ProgramScreen program={program} stats={stats} preview={preview}/></div>
+    </dialog>;
+}
+
+export default function BroadcastDesk({ meeting, rows, selected, work, live, feed, offline, connected, projector, onPrepare, onPublished }) {
+    const {actions,state} = useStore();
+    const [pageOverride,setPage] = useState(null);
+    const [liveCount,setLiveCount] = useState(null);
+    const [previewCount,setPreviewCount] = useState(null);
+    const [media,setMedia] = useState(null);
+    const [error,setError] = useState('');
+    const [zoom,setZoom] = useState(null);
+    const [busy,setBusy] = useState(false);
+    const sending = useRef(false);
+    const page = pageOverride?.id === selected?.id ? pageOverride?.page : null;
+    const preview = prepareProgram(selected,meeting,page);
+    const liveMax = liveCount?.src === live.src ? liveCount?.count : 0;
+    const nextMax = previewCount?.src === preview?.src ? previewCount?.count : 0;
+    const onLiveCount = usePageCount(live.src,setLiveCount);
+    const onPreviewCount = usePageCount(preview?.src,setPreviewCount);
+    const liveStats = feed?.displayStats;
+    const previewStats = preview?.kind==='quorum' ? quorumPreview(state,meeting.id,selected.agenda) : null;
+    const external = preview?.kind==='video' || preview?.kind==='image';
+    const mediaReady = !external || (media?.src===preview.src && media.ok);
+    const mediaMessage = media?.src===preview?.src ? '자료를 불러올 수 없습니다' : '자료를 확인하는 중입니다';
+    const resultLocked = selected?.kind==='result' && !preview;
+    const supported = feed?.broadcastVersion===1;
+    const published = connected && !offline && feed;
+    const locked = !supported || busy || offline || !!state.dataConnectionError;
+    const label = selected?.agenda ? selected.agenda.title+' · '+selected.label : selected?.label;
+    const slides = rows.find(row=>row.kind==='slides' && row.agenda && row.agenda.id===work?.id);
+    const quorum = rows.find(row=>row.kind==='quorum' && row.agenda?.id===work?.id) || rows.find(row=>row.kind==='quorum');
+    const pause = rows.find(row=>row.id.endsWith(':break'));
+    const workingResult = rows.find(row=>row.kind==='result' && row.agenda?.id===work?.id);
+    const currentAgenda = state.agendas.find(item=>item.id===live.agendaId);
+    const outdated = live.kind==='result' && live.sentAt && (!currentAgenda?.vote_snapshot || currentAgenda.vote_snapshot.declaration!==live.body || currentAgenda.title!==live.title ||
+        ['yes','no','abstain'].some(field=>currentAgenda.vote_snapshot.votes[field]!==live[field]) || currentAgenda.vote_snapshot.stats.total!==live.total);
+    const select = row=>{
+        setError('');
+        setPage(null);
+        onPrepare(row);
+    };
+
+    async function send(program, advance = true) {
+        if (locked || sending.current) return;
+        if (!program) return setError('안건을 확정한 후 결과를 송출하세요.');
+        if (!connected) return setError('먼저 송출창을 열어 주세요.');
+        setError('');
+        sending.current = true;
+        setBusy(true);
+        try {
+            await actions.publishProgram(program);
+            if (advance) {
+                setPage(null);
+                await onPublished(program);
+            }
+        } catch(e) { setError(e.message); }
+        finally { sending.current=false;setBusy(false); }
+    }
+
+    function moveLive(newPage) {
+        if (live.kind==='slides' && newPage>=1 && newPage<=liveMax) send({...live,page:newPage},false);
+    }
+    const shortcut = useEffectEvent(e=>{
+        if (e.repeat || !shouldHandleGlobalShortcut(e) || !meeting) return;
+        if (e.key==='ArrowRight' || e.key==='ArrowLeft') {
+            if (live.kind!=='slides') return;
+            e.preventDefault();
+            moveLive(live.page+(e.key==='ArrowRight'?1:-1));
+            return;
+        }
+        const row = { '1':workingResult, '2':slides, '3':quorum }[e.key];
+        if (!row) return;
+        e.preventDefault();
+        send(prepareProgram(row,meeting,row===selected?page:null));
+    });
+    useEffect(()=>{
+        const listener = e=>shortcut(e);
+        window.addEventListener('keydown',listener);
+        return ()=>window.removeEventListener('keydown',listener);
+    },[]);
+
+    return <main className="vc-desk">
+        <div className="vc-monitor-head vc-row">
+            <Monitor size={20}/><h2 className="font-bold">현재 송출 화면</h2>
+            <span className={published?'vc-dot on':'vc-dot'}>{published?'LIVE':offline?'연결 끊김':'대기'}</span>
+            <button className="vc-dark ml-auto" onClick={()=>{
+                if (!projector.openProjectorWindow()) setError('팝업을 허용한 뒤 다시 시도하세요.');
+                else setError('');
+            }}><ExternalLink size={15}/>송출창 열기</button>
+            {connected && <button className="vc-dark" aria-label="송출창 모두 닫기" title="송출창 모두 닫기" onClick={()=>{
+                if(confirm('연결된 송출창을 모두 닫을까요?')) projector.closeProjectorWindows();
+            }}><X size={16}/></button>}
+        </div>
+        <div className="vc-stage"><div className={'vc-screen '+(published?'vc-active':'')}>
+            <ProgramScreen program={live} stats={liveStats} onPageCount={onLiveCount}/>
+        </div></div>
+        <div className="vc-row vc-screen-foot">
+            <span className="min-w-0 flex-1 truncate">{live.meeting && live.meeting!==meeting?.title ? live.meeting+' · ' : ''}{live.label || live.title}</span>
+            {live.kind==='slides' && <PageControls page={live.page} max={liveMax} disabled={locked} change={moveLive}/>}
+            <button aria-label="송출 화면 확대" onClick={()=>setZoom('live')}><Maximize2 size={16}/></button>
+        </div>
+        {(error || offline || !supported || outdated) && <div className="vc-alert" role="alert">
+            {offline ? '송출 연결 확인 필요 · 네트워크와 배포 가이드의 DB 설정을 확인하세요.' : !supported ? feed ? '송출 DB 업데이트 필요 · 배포 가이드의 방송 화면 SQL을 적용하세요.' : '송출 정보를 확인하는 중입니다.'
+                : error || '송출 중인 결과와 현재 확정본이 다릅니다. 송출 화면을 확인하세요.'}
+            {error && <button className="ml-2 underline" onClick={()=>setError('')}>닫기</button>}
+        </div>}
+        <section className="vc-next">
+            <div className="vc-row mb-2.5"><Radio size={17}/><h3>다음 송출 준비</h3>
+                <button className="ml-auto" aria-label="이전 순서" disabled={!selected || rows.indexOf(selected)<=0} onClick={()=>select(rows[rows.indexOf(selected)-1])}><ChevronLeft size={17}/></button>
+                <button aria-label="다음 순서" disabled={!selected || rows.indexOf(selected)>=rows.length-1} onClick={()=>select(rows[rows.indexOf(selected)+1])}><ChevronRight size={17}/></button>
+            </div>
+            <div className="vc-preview">
+                <button className="vc-thumb" aria-label="다음 화면 확대" disabled={!preview} onClick={()=>setZoom('next')}>
+                    {preview ? <ProgramScreen program={preview} stats={previewStats} preview onPageCount={onPreviewCount}
+                        onMedia={ok=>setMedia({src:preview.src,ok})}/> : <Lock size={19}/>}
+                </button>
+                <div className="min-w-0 flex-1">
+                    <p className="line-clamp-2 font-bold break-keep">{label || '총회와 안건을 등록하세요'}</p>
+                    {preview?.kind==='slides' ? <PageControls page={preview.page} max={nextMax} change={value=>setPage({id:selected.id,page:value})}/> :
+                        <p className="mt-1 text-xs text-slate-300">{!mediaReady?mediaMessage:resultLocked?'확정 후 송출 가능':preview?.kind==='result'?'확정 결과':preview?.kind==='quorum'?'실시간 출석 집계':preview?.title !== label ? preview?.title : ''}</p>}
+                </div>
+                <button className="vc-send" disabled={!preview || !mediaReady || locked || (preview.kind==='slides' && (!nextMax || preview.page>nextMax))}
+                    onClick={()=>send(preview)}>{resultLocked?<Lock size={15}/>:<Play size={15}/>}{busy?'저장 중…':selected?.kind==='result'?'결과 송출':'화면 송출'}</button>
+            </div>
+        </section>
+        <div className="vc-quick">
+            <button disabled={!quorum} title="성원 현황 준비 · 3 키로 즉시 송출" onClick={()=>select(quorum)}><Users/>성원 현황</button>
+            <button disabled={!slides} title="현재 안건 발표 자료 준비 · 2 키로 즉시 송출" onClick={()=>select(slides)}><FileText/>발표 자료</button>
+            <button disabled={!pause} onClick={()=>select(pause)}><Coffee/>휴식 안내</button>
+            <button disabled={locked} onClick={()=>send({kind:'blank',label:'화면 가림'},false)}><MonitorOff/>화면 가림</button>
+        </div>
+        <div className="relative"><AudioPlayer/></div>
+        {zoom && <ScreenDialog program={zoom==='live'?live:preview} stats={zoom==='live'?liveStats:previewStats} preview={zoom==='next'} close={()=>setZoom(null)}/>}
+    </main>;
+}
+
+function usePageCount(src,setCount) {
+    return useCallback(count=>setCount(old=>old?.src===src && old?.count===count ? old : {src,count}),[src,setCount]);
+}

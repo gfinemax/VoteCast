@@ -1,0 +1,98 @@
+// Cues are private planning data. A program is a detached copy of one cue at publication.
+export function meetingGroups(agendas) {
+    const groups = [];
+    for (const agenda of agendas) {
+        if (agenda.type === 'folder') groups.push({ ...agenda, items: [] });
+        else groups.at(-1)?.items.push(agenda);
+    }
+    return groups;
+}
+
+export function materialFor(agenda, meeting) {
+    return agenda?.presentation_source || meeting?.presentation_source || '';
+}
+
+export function makeRundown(meeting, additions = []) {
+    if (!meeting) return [];
+    const rows = [];
+    const push = (key, label, kind, title, body = '', agenda = null) => {
+        const id = meeting.id + ':' + key;
+        rows.push({ id, label, kind, title, body, agenda });
+        for (const cue of additions.filter(item => item.after === id)) {
+            rows.push({ ...cue, label: cue.title, custom: true });
+        }
+    };
+    push('intro', '개회 전 안내', 'notice', '잠시 후 총회를 시작합니다', '휴대전화를 진동으로 전환해 주세요.');
+    push('quorum', '성원 보고', 'quorum', '성원 현황');
+    push('open', '개회 선언', 'notice', '개회 선언', meeting.title);
+    push('greet', '인사말', 'notice', '인사말');
+    for (const item of meeting.items) {
+        push(item.id + ':slides', '안건 설명', 'slides', item.title, '', item);
+        if (['election','twoThirds','special'].includes(item.type)) {
+            const title = item.type === 'election' ? '선거 성원 현황' : '특별결의 성원 현황';
+            push(item.id + ':quorum', title, 'quorum', title, '', item);
+        }
+        push(item.id + ':vote', '투표 안내', 'notice', '투표를 진행해 주세요', item.title, item);
+        push(item.id + ':count', '개표 안내', 'notice', '개표가 진행 중입니다', '집계가 끝날 때까지 잠시 기다려 주세요.', item);
+        push(item.id + ':result', '투표 결과', 'result', item.title, '', item);
+    }
+    push('break', '휴식 안내', 'notice', '잠시 휴식하겠습니다', '총회가 곧 다시 시작됩니다.');
+    push('end', '폐회 안내', 'notice', '총회를 마칩니다', '참석해 주셔서 감사합니다.');
+    // Preserve custom announcements if their original parent agenda was removed.
+    const known = new Set(rows.map(row => row.id));
+    for (const cue of additions) {
+        if (!known.has(cue.id)) rows.splice(rows.length - 1, 0, { ...cue, label: cue.title, custom: true });
+    }
+    return rows;
+}
+
+export function prepareProgram(cue, meeting, page) {
+    if (!cue || !meeting) return null;
+    const { id, kind, title, label, agenda } = cue;
+    const item = { id, kind, title, label, meeting: meeting.title, body: cue.body || '', agendaId: agenda?.id ?? meeting.id };
+    if (kind === 'result') {
+        const snap = agenda?.vote_snapshot;
+        if (agenda?.vote_revision == null || !snap?.votes || snap.stats?.total == null || !snap.declaration) return null;
+        return { ...item, body: snap.declaration, revision: agenda.vote_revision, total: snap.stats.total,
+            yes: snap.votes.yes, no: snap.votes.no, abstain: snap.votes.abstain };
+    }
+    if (kind === 'quorum') return { ...item, agendaType: agenda?.type || 'majority' };
+    if (kind === 'slides') {
+        const src = cue.src || materialFor(agenda, meeting);
+        if (!src) return { ...item, kind: 'notice', body: '안건 설명' };
+        const owner = cue.src ? cue : agenda?.presentation_source ? agenda : meeting;
+        return { ...item, src, version: owner.updated_at || owner.id, page: Math.max(1, Number(page || cue.page || agenda?.start_page) || 1) };
+    }
+    if (kind === 'image' || kind === 'video') return { ...item, src: cue.src };
+    return item;
+}
+
+export function programSettings(program) {
+    const mode = { result: 'RESULT', slides: 'PPT', quorum: 'WAITING' }[program.kind] || 'IDLE';
+    return {
+        projector_mode: mode,
+        projector_data: { agendaId: program.agendaId, presentationPage: program.page || 1, program }
+    };
+}
+
+// Older projectors used an explicit result or presentation pointer. Never use an
+// administrator's draft declaration or the currently selected agenda for a new slide.
+export function publishedProgram(feed) {
+    if (feed?.program) return feed.program;
+    const data = feed?.voteData || {};
+    const items = feed?.agendas || [];
+    const id = feed?.projectorMode === 'RESULT' ? data.resultAgendaId : feed?.projectorData?.agendaId;
+    const item = items.find(a => a.id === id);
+    if (feed?.projectorMode === 'WAITING') return { kind: 'quorum', title: '성원 현황',
+        agendaType: items.find(a => a.id === feed.currentAgendaId)?.type };
+    if (item && feed.projectorMode === 'RESULT') return {
+        kind: 'result', title: item.title, body: data.resultDeclaration, yes: data.resultVotesYes,
+        no: data.resultVotesNo, abstain: data.resultVotesAbstain, total: data.resultTotalAttendance
+    };
+    if (item && feed.projectorMode === 'PPT') {
+        const parent = meetingGroups(items).find(group => group.items.includes(item));
+        const src = materialFor(item, parent);
+        return { kind: src ? 'slides' : 'notice', src, title: item.title, page: feed.projectorData.presentationPage || 1 };
+    }
+    return { kind: 'notice', title: '잠시만 기다려 주세요', label: '송출 대기' };
+}

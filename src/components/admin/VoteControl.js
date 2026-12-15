@@ -12,6 +12,7 @@ import useConfirmedDecisionToast from '@/components/admin/useConfirmedDecisionTo
 import VoteAgendaHeader from '@/components/admin/VoteAgendaHeader';
 import VoteInputSection from '@/components/admin/VoteInputSection';
 import VoteProgressFooter from '@/components/admin/VoteProgressFooter';
+import VoteInspector from './VoteInspector';
 import useVoteControlDerivedContext from '@/components/admin/useVoteControlDerivedContext';
 import useVoteDecisionModal from '@/components/admin/useVoteDecisionModal';
 import useVoteDeclarationSync from '@/components/admin/useVoteDeclarationSync';
@@ -27,7 +28,7 @@ const getResultStatusFromAgenda = (agenda) => {
     return 'normal';
 };
 
-export default function VoteControl() {
+export default function VoteControl({ compact = false, onStep, onPrepareResult }) {
     const { state, actions } = useStore();
     const { updateAgenda, setDeclarationEditMode, setAgendaTypeLock, moveAgendaSelection } = actions;
     const { members, attendance, agendas, currentAgendaId, voteData, mailElectionVotes } = state;
@@ -248,6 +249,30 @@ export default function VoteControl() {
         setConfirmReadyAgendaId(null);
     };
 
+    if (compact) return <>
+        <VoteInspector
+            onPrepareResult={onPrepareResult} agenda={currentAgenda} confirmed={isConfirmed} error={ballotError}
+            attendance={effectiveTotalAttendance} totalMembers={totalMembers} quorumTarget={quorumTarget}
+            directTarget={directTarget} quorum={isQuorumSatisfied} stats={displayStats}
+            type={currentAgendaType} locked={isTypeLocked} onLock={toggleTypeLock} onType={handleTypeChange}
+            election={isElection} electionAgendas={currentMeetingElectionAgendas} validation={electionValidation}
+            members={members} fixed={fixedVoteTotals} split={hasSplitVoteColumns} localVotes={localVotes}
+            summary={voteCountSummary} eligible={effectiveOnsiteEligibleCount} dirty={isLocalDirty}
+            auto={isAutoCalc} onAuto={setIsAutoCalc} onChange={handleLocalVoteChange}
+            onApply={handleApplyLocalVotes} onReset={handleResetEditableVotes} onSum={handleAutoSum}
+            editing={isEditingDeclaration} declaration={isConfirmed ? declaration : isElection && !isEditingDeclaration ? generateDefaultDeclaration() : localDeclaration}
+            onEdit={handleStartDeclarationEdit} onDraft={handleDeclarationDraftChange} onFinish={handleFinishDeclarationEdit}
+            status={activeResultStatus} reason={activeResultReason} reasonError={resultReasonError}
+            onReason={handleResultReasonChange} onStatus={handleResultStatusChange} ready={isReadyToConfirm}
+            setReady={checked => setConfirmReadyAgendaId(checked ? currentAgendaId : null)}
+            canConfirm={canConfirmDecision} onConfirm={handleConfirmDecision} onUndo={handleResetDecision}
+            passed={isPassed} votesYes={votesYes}
+        />
+        <VoteProgressFooter shortcutsOnly onPrevious={() => onStep(-1)} onNext={() => onStep(1)}
+            onApply={handleApplyLocalVotes} onToggleAutoCalc={setIsAutoCalc} />
+        {confirmModalState.isOpen && <DecisionConfirmModal type={confirmModalState.type}
+            onCancel={handleCancelDecisionModal} onConfirm={executeModalAction} />}
+    </>;
     return (
         <div className="space-y-2 pb-28">
             {ballotError && <div role="alert" className="bg-red-50 p-3 text-red-800">{ballotError} 입력 적용과 확정을 중지했습니다.</div>}

@@ -23,6 +23,7 @@ export default function BgmPlayer() {
     const [isUploading, setIsUploading] = useState(false);
 
     useEffect(() => {
+        audioRef.current.volume = 0.5;
         let cancelled = false;
         supabase.from('bgm_tracks').select('*').order('created_at', { ascending: false })
             .then(({ data, error }) => {
@@ -148,46 +149,27 @@ export default function BgmPlayer() {
     const onLoadedMetadata = () => setDuration(audioRef.current?.duration || 0);
     const onEnded = () => playNext(); // Auto-play next
 
-    // Minimized View (Floating Button)
-    if (!isOpen) {
-        return (
-            <div className="p-4 border-t border-slate-100 flex items-center justify-between group cursor-pointer hover:bg-slate-50 transition-colors" onClick={() => setIsOpen(true)}>
-                <div className="flex items-center gap-3">
-                    <div className={`w-10 h-10 rounded-full flex items-center justify-center transition-all ${isPlaying ? 'bg-emerald-500 scale-100 shadow-lg shadow-emerald-200' : 'bg-slate-100 scale-95'}`}>
-                        {isPlaying ? (
-                            <div className="flex gap-0.5 items-end justify-center h-4 pb-1">
-                                <span className="w-1 bg-white animate-[bounce_1s_infinite] h-2"></span>
-                                <span className="w-1 bg-white animate-[bounce_1.2s_infinite] h-4"></span>
-                                <span className="w-1 bg-white animate-[bounce_0.8s_infinite] h-3"></span>
-                            </div>
-                        ) : (
-                            <Music size={18} className="text-slate-400" />
-                        )}
-                    </div>
-                    <div>
-                        <div className="text-xs font-bold text-slate-700 truncate max-w-[140px]">
-                            {currentTrack ? currentTrack.title : "BGM Player"}
-                        </div>
-                        <div className="text-[10px] text-slate-400 font-medium">
-                            {isPlaying ? "재생 중..." : "터치하여 열기"}
-                        </div>
-                    </div>
-                </div>
-                {/* Visualizer / Maximize */}
-            </div>
-        );
-    }
-
-    // Expanded Popup (Refined UI)
-    return (
-        <div className="absolute bottom-4 left-4 right-4 w-auto bg-slate-900/95 backdrop-blur-md rounded-2xl shadow-2xl overflow-hidden border border-slate-700/50 flex flex-col transition-all duration-300 z-50 animate-in slide-in-from-bottom-5 fade-in">
-            <audio
-                ref={audioRef}
-                onTimeUpdate={onTimeUpdate}
-                onLoadedMetadata={onLoadedMetadata}
-                onEnded={onEnded}
-            />
-
+    // Keep the same audio element mounted when the playlist is collapsed.
+    return <>
+        <audio ref={audioRef} onTimeUpdate={onTimeUpdate} onLoadedMetadata={onLoadedMetadata} onEnded={onEnded}/>
+        <div className="vc-audio">
+            <button onClick={()=>{setView('LIST');setIsOpen(true);}}><Music size={17}/>배경음악</button>
+            <button aria-label={isPlaying?'일시 정지':'음악 재생'} onClick={()=>{
+                if (currentTrack) togglePlay();
+                else if (playlist.length) playTrack(playlist[0]);
+                else { setView('LIST'); setIsOpen(true); }
+            }}>
+                {isPlaying ? <Pause size={16}/> : <Play size={16}/>}
+            </button>
+            <button className="min-w-0 flex-1" onClick={()=>{setView('PLAYER');setIsOpen(true);}}>
+                <span className="truncate">{currentTrack?.title || '선곡'}</span>
+            </button>
+            <Volume2 size={17}/>
+            <input type="range" aria-label="배경음악 볼륨" className="w-1/4 accent-emerald-400" value={volume} min={0} max={1} step={0.05}
+                onChange={e=>{setVolume(+e.target.value);audioRef.current.volume=+e.target.value;}}/>
+            <button aria-label="재생 목록" onClick={()=>{setView('LIST');setIsOpen(!isOpen);}}><ListMusic size={18}/></button>
+        </div>
+        {isOpen && <div className="absolute bottom-14 left-0 z-40 flex max-h-[70dvh] w-full max-w-sm flex-col overflow-auto rounded-xl border border-slate-700 bg-slate-900 shadow-2xl">
             {/* Header */}
             <div className="flex items-center justify-between px-4 py-3 border-b border-slate-700/50 bg-slate-800/30">
                 <span className="text-xs font-bold text-emerald-400 flex items-center gap-1.5 tracking-wider">
@@ -356,8 +338,8 @@ export default function BgmPlayer() {
                     </div>
                 </div>
             )}
-        </div>
-    );
+        </div>}
+    </>;
 }
 
 function fmt(s) {

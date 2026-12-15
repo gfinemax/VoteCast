@@ -1,10 +1,12 @@
 'use client';
 
 import React, { useState, useEffect, useRef, createContext, useContext } from 'react';
+import { programSettings } from './broadcast';
 import { buildDefaultDeclaration, calculateAgendaPass } from './voteCalculations';
 import {
     getVoteDataSyncVersion,
     INITIAL_DATA,
+    WINDOW_SYNC_STORAGE_KEY,
     normalizeProjectorModeValue,
     stampVoteDataWithSyncVersion
 } from './storeState';
@@ -418,10 +420,6 @@ export function StoreProvider({ children, role }) {
             votesAbstain
         });
 
-
-        const currentProjectorMode = stateRef.current.projectorMode;
-        const nextProjectorData = stateRef.current.projectorData;
-
         const nextVoteDataPatch = {
             ...vData,
             voteType: newType,
@@ -431,40 +429,13 @@ export function StoreProvider({ children, role }) {
 
         const newVoteData = createStampedVoteData(nextVoteDataPatch);
 
-        console.log('[setAgenda] Setting currentAgendaId to:', id);
-
-        stateRef.current = {
-            ...stateRef.current,
-            currentAgendaId: id,
-            voteData: newVoteData,
-            projectorMode: currentProjectorMode,
-            projectorData: nextProjectorData
-        };
-
-        setState(prev => ({
-            ...prev,
-            currentAgendaId: id,
-            voteData: newVoteData,
-            projectorMode: currentProjectorMode,
-            projectorData: nextProjectorData
-        }));
-
-        broadcastSystemSettingsSync({
-            current_agenda_id: id,
-            projector_mode: currentProjectorMode,
-            projector_data: nextProjectorData,
-            vote_data: newVoteData
-        });
-
-        await updateSystemSettingsWithRetry(
-            {
-                current_agenda_id: id,
-                projector_mode: currentProjectorMode,
-                projector_data: nextProjectorData,
-                vote_data: newVoteData
-            },
-            'Set Agenda Error'
-        );
+        const updates = { current_agenda_id: id, vote_data: newVoteData };
+        const { error } = await updateSystemSettings(updates);
+        if (error) return false;
+        stateRef.current = { ...stateRef.current, currentAgendaId: id, voteData: newVoteData };
+        setState(prev => ({ ...prev, currentAgendaId: id, voteData: newVoteData }));
+        broadcastSystemSettingsSync(updates);
+        return true;
     }, [broadcastSystemSettingsSync, createStampedVoteData]);
 
     const runAttendance = React.useCallback((method, args) => {
@@ -493,6 +464,10 @@ export function StoreProvider({ children, role }) {
             const meetingAdmissionStatus = currentVoteData.meetingAdmissionStatus || {};
             const newVoteData = createStampedVoteData({
                 ...currentVoteData,
+                meetingStartedAt: {
+                    ...currentVoteData.meetingStartedAt,
+                    [meetingId]: status === 'open' ? Date.now() : null
+                },
                 meetingAdmissionStatus: {
                     ...meetingAdmissionStatus,
                     [meetingId]: status
@@ -506,9 +481,11 @@ export function StoreProvider({ children, role }) {
             }
             const updates = { active_meeting_id: nextActive, vote_data: newVoteData };
             const { error } = await updateSystemSettings(updates);
-            if (error) return;
+            if (error) return false;
+            stateRef.current = { ...stateRef.current, activeMeetingId: nextActive, voteData: newVoteData };
             setState(prev => ({ ...prev, activeMeetingId: nextActive, voteData: newVoteData }));
             broadcastSystemSettingsSync(updates);
+            return true;
         },
 
         setRosterConfirmedStatus: async (meetingId, isConfirmed) => {
@@ -644,9 +621,7 @@ export function StoreProvider({ children, role }) {
             return result;
         },
 
-        setAgenda: async (id) => {
-            await setAgendaById(id);
-        },
+        setAgenda: setAgendaById,
 
         moveAgendaSelection: async (delta) => {
             const navigableAgendaIds = getKeyboardNavigableAgendaIds(stateRef.current.agendas);
@@ -934,6 +909,18 @@ export function StoreProvider({ children, role }) {
             broadcastSystemSettingsSync({ vote_data: newVoteData });
         },
 
+        publishProgram: async program => {
+            const stamped = createStampedVoteData(stateRef.current.voteData);
+            const updates = { ...programSettings({ ...program, sentAt: Date.now() }), vote_data: stamped };
+            const { error, data } = await updateSystemSettings(updates);
+            if (error || !data) throw new Error(error?.code === 'P0001' ? error.message : '송출 저장 실패 · 최신 화면과 연결 상태를 확인하세요.');
+            const patch = { voteData: stamped, projectorMode: updates.projector_mode, projectorData: updates.projector_data };
+            stateRef.current = { ...stateRef.current, ...patch };
+            setState(prev => ({ ...prev, ...patch }));
+            broadcastSystemSettingsSync(updates);
+            window.dispatchEvent(new Event('votecast-program-saved'));
+        },
+
         updatePresentationPage: async (delta) => {
             const currentVoteData = stateRef.current.voteData;
             const currentProjectorMode = stateRef.current.projectorMode;
@@ -1138,16 +1125,19 @@ export function useStore() {
 }
 
 // The projector never subscribes to individual ballots or the member directory.
-export function ProjectorStoreProvider({ children }) {
+export function useProjectorFeed() {
     const [state, setState] = useState(null);
     const [offline, setOffline] = useState(false);
     useEffect(() => {
         let disposed = false;
         let timer;
         let previous;
+        let request = 0;
         const refresh = async () => {
+            clearTimeout(timer);
+            const id = ++request;
             const result = await queryWithRetry(fetchProjectorState, '송출 정보 조회 실패', { retries: 0 });
-            if (disposed) return;
+            if (disposed || id !== request) return;
             setOffline(!result);
             if (result) {
                 const serialized = JSON.stringify(result);
@@ -1158,9 +1148,23 @@ export function ProjectorStoreProvider({ children }) {
             }
             timer = setTimeout(refresh, 1000);
         };
+        // Treat same-browser events only as a wake-up signal. Always read the filtered RPC.
+        const wake = e => { if (e.key === WINDOW_SYNC_STORAGE_KEY && e.newValue) refresh(); };
+        window.addEventListener('storage',wake);
+        window.addEventListener('votecast-program-saved',refresh);
         refresh();
-        return () => { disposed = true; clearTimeout(timer); };
+        return () => {
+            disposed = true;
+            clearTimeout(timer);
+            window.removeEventListener('storage',wake);
+            window.removeEventListener('votecast-program-saved',refresh);
+        };
     }, []);
+    return { state, offline };
+}
+
+export function ProjectorStoreProvider({ children }) {
+    const { state, offline } = useProjectorFeed();
     if (!state) return <div className="p-6">{offline ? '송출 권한과 네트워크를 확인하세요.' : '송출 준비 중…'}</div>;
     return <StoreContext.Provider value={{ state }}>
         {offline && <div className="fixed top-0 z-[200] bg-amber-200 p-2">연결 끊김 · 마지막 수신 화면</div>}
