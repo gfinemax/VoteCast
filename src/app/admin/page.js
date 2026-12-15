@@ -23,7 +23,7 @@ function Elapsed({ start }) {
         return ()=>clearInterval(timer);
     },[]);
     const seconds = Math.max(0, Math.floor((now-start)/1000));
-    return <span className="vc-row text-sm font-semibold tabular-nums">
+    return <span className="vc-row text-sm font-medium tabular-nums">
         <Clock3 size={16}/>{[Math.floor(seconds/3600),Math.floor(seconds/60)%60,seconds%60].map(n=>String(n).padStart(2,'0')).join(':')}
     </span>;
 }
@@ -37,7 +37,7 @@ function Modal({ title, onClose, children }) {
     },[]);
     return <dialog ref={ref} aria-modal="true" aria-label={title} onCancel={onClose} className="vc-modal">
         <div className="vc-row border-b border-slate-200 p-4">
-            <h2 className="mr-auto text-lg font-bold">{title}</h2>
+            <h2 className="mr-auto text-lg font-semibold">{title}</h2>
             <button aria-label="닫기" onClick={onClose}><X size={20}/></button>
         </div>
         {children}
@@ -170,7 +170,7 @@ export default function AdminPage() {
                         title="진행 순서를 선택해도 관리 안건 유지" onClick={()=>setPinned(!pinned)}>{pinned?'고정됨':'고정'}</button>
                 </div>}
                 {work ? <VoteControl compact onStep={step} onPrepareResult={()=>setNext(meeting.id+':'+work.id+':result')}/> : <div className="p-5">
-                    <h2 className="font-bold">안건 관리</h2>
+                    <h2 className="font-semibold">안건 관리</h2>
                     <p className="mt-3 text-sm leading-relaxed text-slate-600">안건을 선택하면 투표 결과와 선포 문구를 준비할 수 있습니다.</p>
                     <button className="vc-small mt-4" onClick={()=>setPanel({kind:'manage',originalId:currentAgendaId})}>총회 · 안건 관리</button>
                 </div>}

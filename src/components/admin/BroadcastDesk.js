@@ -33,7 +33,7 @@ function ScreenDialog({ program, preview, stats, close }) {
         return ()=>node.close();
     },[]);
     return <dialog ref={ref} className="m-auto w-[min(94vw,146dvh)] rounded-xl bg-slate-950 p-3 text-white" aria-modal="true" onCancel={close}>
-        <div className="vc-row mb-2 justify-between text-sm font-bold">{preview?'다음 화면 미리보기':'현재 송출 화면'}<button aria-label="닫기" onClick={close}><X size={20}/></button></div>
+        <div className="vc-row mb-2 justify-between text-sm font-semibold">{preview?'다음 화면 미리보기':'현재 송출 화면'}<button aria-label="닫기" onClick={close}><X size={20}/></button></div>
         <div className="aspect-video"><ProgramScreen program={program} stats={stats} preview={preview}/></div>
     </dialog>;
 }
@@ -118,7 +118,7 @@ export default function BroadcastDesk({ meeting, rows, selected, work, live, fee
 
     return <main className="vc-desk">
         <div className="vc-monitor-head vc-row">
-            <Monitor size={20}/><h2 className="font-bold">현재 송출 화면</h2>
+            <Monitor size={20}/><h2 className="font-semibold">현재 송출 화면</h2>
             <span className={published?'vc-dot on':'vc-dot'}>{published?'LIVE':offline?'연결 끊김':'대기'}</span>
             <button className="vc-dark ml-auto" onClick={()=>{
                 if (!projector.openProjectorWindow()) setError('팝업을 허용한 뒤 다시 시도하세요.');
@@ -152,7 +152,7 @@ export default function BroadcastDesk({ meeting, rows, selected, work, live, fee
                         onMedia={ok=>setMedia({src:preview.src,ok})}/> : <Lock size={19}/>}
                 </button>
                 <div className="min-w-0 flex-1">
-                    <p className="line-clamp-2 font-bold break-keep">{label || '총회와 안건을 등록하세요'}</p>
+                    <p className="line-clamp-2 font-medium break-keep">{label || '총회와 안건을 등록하세요'}</p>
                     {preview?.kind==='slides' ? <PageControls page={preview.page} max={nextMax} change={value=>setPage({id:selected.id,page:value})}/> :
                         <p className="mt-1 text-xs text-slate-300">{!mediaReady?mediaMessage:resultLocked?'확정 후 송출 가능':preview?.kind==='result'?'확정 결과':preview?.kind==='quorum'?'실시간 출석 집계':preview?.title !== label ? preview?.title : ''}</p>}
                 </div>

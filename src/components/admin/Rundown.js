@@ -23,7 +23,7 @@ export default function Rundown({ meeting, rows, selected, work, live, connected
     const current = selected?.agenda?.id ?? rows.find(r=>r.id===selected?.after)?.agenda?.id ?? work?.id;
     return <aside className="vc-rundown">
         <div className="vc-row px-4 py-3">
-            <h2 className="mr-auto text-lg font-extrabold">진행 순서</h2>
+            <h2 className="mr-auto text-lg font-semibold">진행 순서</h2>
             <button className="vc-icon" title="총회 및 안건 관리" aria-label="총회 및 안건 관리" onClick={manage}><Settings2 size={18}/></button>
             <button className="vc-icon text-blue-700" title="안내 및 자료 추가" aria-label="안내 및 자료 추가" disabled={!meeting} onClick={()=>edit()}><Plus size={20}/></button>
         </div>
