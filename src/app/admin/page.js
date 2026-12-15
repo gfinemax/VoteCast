@@ -3,7 +3,7 @@
 import React from 'react';
 import Link from 'next/link';
 import { useStore } from '@/lib/store';
-import { AlertTriangle, ClipboardCheck, Settings, UserCheck, Users } from 'lucide-react';
+import { AlertTriangle, ClipboardCheck, Settings, ShieldCheck, UserCheck, Users } from 'lucide-react';
 import FullscreenToggle from '@/components/ui/FullscreenToggle';
 import DashboardLayout from '@/components/admin/DashboardLayout';
 import AgendaList from '@/components/admin/AgendaList';
@@ -31,11 +31,11 @@ export default function AdminPage() {
             sidebarFooter={<AudioPlayer />}
             headerContent={
                 <>
-                    <h2 className="text-lg font-bold text-slate-800 flex items-center gap-2 mr-6">
+                    <h2 className="hidden xl:flex text-lg font-bold text-slate-800 items-center gap-2 mr-6">
                         <Settings size={20} className="text-slate-400" />
                         Main Control
                     </h2>
-                    <div className="flex gap-2 items-center flex-grow">
+                    <div className="flex gap-2 items-center flex-grow whitespace-nowrap">
                         <div className="flex-grow"></div>
                         <Link
                             href="/admin/tally"
@@ -52,6 +52,16 @@ export default function AdminPage() {
                             조합원 관리
                         </Link>
 
+                        <Link
+                            href="/admin/operators"
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            title="운영자 권한 관리 (새 탭)"
+                            className="inline-flex items-center gap-2 rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-600 hover:border-blue-200 hover:bg-blue-50 hover:text-blue-700"
+                        >
+                            <ShieldCheck size={14} />
+                            운영자 권한 관리
+                        </Link>
                         <FullscreenToggle />
                         <AuthStatus />
                     </div>

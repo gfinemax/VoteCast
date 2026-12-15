@@ -12,6 +12,7 @@ import {
   ExternalLink,
   LogOut,
   User,
+  ShieldCheck,
 } from 'lucide-react';
 import FullscreenToggle from '@/components/ui/FullscreenToggle';
 import { createClient } from '@/utils/supabase/client';
@@ -170,6 +171,10 @@ export default function LandingPageClient({ initialUser }) {
         )}
 
         <div className="text-center space-y-4">
+          <Link href="/admin/operators" className="inline-flex items-center gap-2 text-slate-300 hover:text-white hover:bg-white/5 text-sm font-medium px-4 py-2 rounded-full">
+            <ShieldCheck size={16} />
+            운영자 권한 관리
+          </Link>
           <Link
             href="/projector"
             className="inline-flex items-center gap-2 text-slate-500 hover:text-white text-sm font-medium transition-colors px-4 py-2 rounded-full hover:bg-white/5 border border-transparent hover:border-white/10"

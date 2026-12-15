@@ -57,7 +57,7 @@ RHA VoteCast는 지역주택조합 총회를 위해 설계된 **실시간 투표
     NEXT_PUBLIC_SUPABASE_ANON_KEY=your_supabase_anon_key
     ```
 
-3.  **시험용 Supabase 프로젝트**에 [마이그레이션](supabase/migrations/20261215135251_protect_votecast.sql)을 적용하고 운영자 계정에 `app_metadata.votecast_role`을 지정하세요.
+3.  **시험용 Supabase 프로젝트**에 [배포 가이드 2절](guide/VoteCast_Deployment.md)의 마이그레이션 세 개를 순서대로 적용하고 최초 관리자와 삭제 PIN을 설정하세요. 이미 적용한 파일은 건너뜁니다.
 
 4.  **개발 서버 실행**
     ```bash

@@ -27,17 +27,56 @@ having count(*) > 1;
 
 ## 2. DB 적용과 계정 설정
 
+### Google 로그인 복귀 주소 확인
+
+배포 앱의 `NEXT_PUBLIC_SUPABASE_URL`에 해당하는 Supabase 프로젝트에서 **Authentication → URL Configuration**을 엽니다. 운영 도메인이 아래와 다르면 실제 로그인에 사용할 도메인으로 바꾸세요.
+
+| 설정 | 운영 주소 |
+| --- | --- |
+| Site URL | `https://vote-cast-puce.vercel.app` |
+| Redirect URLs에 추가할 일반 로그인 주소 | `https://vote-cast-puce.vercel.app/auth/callback` |
+| Redirect URLs에 추가할 안내데스크 로그인 주소 | `https://vote-cast-puce.vercel.app/auth/callback?entry=checkin` |
+
+기존에 필요한 허용 주소는 유지하고 저장합니다. Google 로그인 후 `localhost:3000`에서 연결이 거부되면 [Supabase 복귀 주소 설정](https://supabase.com/docs/guides/auth/redirect-urls)과 로그인 시작 도메인을 먼저 확인하세요. 이전 인증 코드가 붙은 탭을 닫고 [운영 로그인 화면](https://vote-cast-puce.vercel.app/login)에서 다시 시작합니다. 로그인 후 ‘운영 권한 지정이 필요합니다’가 표시되면 아래 계정 설정을 확인하세요.
+
+### DB 적용과 최초 관리자 지정
+
 1. 시험 프로젝트에 [운영 권한 및 집계 마이그레이션](../supabase/migrations/20261215135251_protect_votecast.sql)을 한 번 적용합니다. 기존 프로젝트의 마이그레이션 이력과 대상 프로젝트를 먼저 확인합니다. 적용 후 이전 접수 SQL을 다시 실행하지 마세요. `votecast_private`는 API 노출 스키마에 추가하지 않습니다.
-2. Supabase Authentication에서 운영자 계정을 만들거나 기존 사용자의 UUID와 이메일을 확인합니다. Google 로그인도 동일한 역할 지정을 거칩니다.
-3. 권한이 있는 관리자가 대상 프로젝트 SQL Editor에서 아래 예시의 UUID와 역할을 바꿔 한 계정씩 실행합니다. 반환된 사용자와 역할이 의도한 한 명인지 확인합니다. 앱은 `app_metadata.votecast_role` 값만 사용합니다.
+2. 이어서 [운영자 관리 마이그레이션](../supabase/migrations/20261215221519_manage_votecast_operators.sql)을 한 번 적용합니다. 기존 역할은 유지됩니다. 앱에 별도 관리자 키를 설정할 필요가 없습니다.
+3. [총회·안건 삭제 보호 마이그레이션](../supabase/migrations/20261215223230_protect_agenda_deletion.sql)을 적용합니다. 앞의 두 파일을 이미 적용했다면 이 파일만 실행합니다. `pgcrypto`를 `extensions` 스키마에서 사용합니다. 적용 후에는 구버전 앱의 직접 삭제 요청이 차단되므로 새 앱을 배포하고 열어 둔 탭을 새로고침하세요.
+4. **이미 로그인 가능한 관리자가 있다면 아래 SQL을 건너뛰세요.** 첫 관리자는 Google로 한 번 로그인하거나 이메일 인증을 마칩니다. Supabase 프로젝트 관리자가 Authentication → Users에서 담당자의 이메일과 UUID를 대조합니다.
+5. 프로젝트 관리자가 SQL Editor에서 아래 UUID를 바꿔 한 번 실행합니다. 반환된 이메일이 본인이고 역할이 `admin`인지 확인한 뒤 VoteCast에서 로그아웃하고 다시 로그인합니다. 혼자 운영한다면 이 계정만으로 모든 화면을 사용할 수 있습니다.
 
 ```sql
 update auth.users
 set raw_app_meta_data = coalesce(raw_app_meta_data, '{}'::jsonb)
     || jsonb_build_object('votecast_role', 'admin')
-where id = '<운영자 UUID>'::uuid
+where id = '<운영자 UUID>'::uuid and email_confirmed_at is not null and deleted_at is null
 returning id, email, raw_app_meta_data ->> 'votecast_role' as assigned_role;
 ```
+
+### 총회와 안건의 삭제 PIN
+
+1. 총회 관리자 화면에서 총회 또는 안건 옆 휴지통을 누릅니다. 최초 설정 시 관리자가 숫자 4자리를 두 번 입력하고 **PIN 저장**을 누릅니다. 설정만으로는 아무것도 삭제되지 않습니다. 기본 PIN은 없으며, 먼저 설정한 PIN을 모든 관리자가 공유합니다.
+2. 삭제하려면 휴지통을 다시 누르고 대상 제목을 확인합니다. PIN을 입력한 뒤 **삭제**를 누릅니다. 총회를 삭제하면 하위 안건은 남지만 소속이 바뀔 수 있습니다. 다른 단말에서 대상이 수정되면 목록에서 다시 선택해야 합니다.
+3. **PIN 변경**에서 현재 PIN과 새 PIN을 입력할 수 있습니다. 5회 연속 잘못 입력하면 모든 관리자 기기에서 삭제와 PIN 변경이 5분간 잠깁니다. 잠금이 끝나면 창을 닫고 다시 엽니다.
+
+PIN을 잊은 경우에만 Supabase 프로젝트 관리자가 대상 프로젝트의 SQL Editor에서 다음 초기화 SQL을 실행합니다. 초기화 후 지정한 관리자가 바로 새 PIN을 설정하세요. 다시 설정하기 전에는 앱에서 삭제할 수 없습니다.
+
+```sql
+update votecast_private.deletion_pin
+set pin_hash = null, failures = 0, locked_until = null
+where singleton;
+```
+
+### 앱에서 운영자 관리하기
+
+1. 관리자 홈 또는 총회 관리자 상단에서 **운영자 권한 관리**(`/admin/operators`)를 엽니다. 총회 관리자 화면에서는 진행 중인 작업을 유지하도록 새 탭으로 열립니다.
+2. 담당자가 Google로 한 번 로그인하거나 기존 계정의 이메일 인증을 마치면 **계정 찾기**에 로그인 이메일 전체를 입력합니다. 권한 미지정 화면에서도 이메일을 확인할 수 있습니다. 이 과정에서 신규 계정이 생성되거나 초대 메일이 발송되지는 않습니다.
+3. 검색 결과의 이메일과 역할별 열람 범위를 확인하고 **운영자 추가**를 누릅니다. 기존 운영자는 목록에서 **역할 변경** 또는 **권한 회수**를 선택해 확인합니다. 회수해도 로그인 계정과 기존 기록은 유지됩니다. 본인 권한은 다른 관리자가 변경해야 합니다.
+4. 담당자는 각 기기에서 로그아웃한 뒤 다시 로그인합니다. 다른 관리자가 먼저 역할을 바꾼 경우에는 목록을 새로고침한 뒤 다시 확인하세요.
+
+앱은 `app_metadata.votecast_role`을 사용합니다. 운영자 관리 마이그레이션 적용 후에는 총회 자료 요청 시 로그인 토큰의 역할과 DB의 현재 역할이 일치해야 합니다. 역할이 바뀌어도 이미 열린 화면에 내려받은 자료는 남을 수 있으므로 회수 시 단말과 세션도 확인하세요.
 
 | 역할 | 저장할 값 | 기본 화면과 가능한 작업 |
 | --- | --- | --- |
@@ -48,7 +87,7 @@ returning id, email, raw_app_meta_data ->> 'votecast_role' as assigned_role;
 
 관리자·선관위·접수 계정은 집계와 검증을 위해 명부, 출석, 안건, 두 종류의 개별 표, 공통 설정 전체를 읽을 수 있습니다. 이 세 역할은 해당 자료를 열람할 수 있는 담당자에게만 부여하세요. 기존 별도 뷰, 외부 연동, 사용자 정의 함수와 Storage 정책도 프로젝트에서 확인하세요.
 
-역할을 회수할 때는 아래 예시를 사용합니다. 변경하거나 회수한 뒤 모든 해당 단말에서 로그아웃하고 다시 로그인합니다. 이미 발급한 토큰에는 이전 역할이 남아 있을 수 있으므로 회수 시 해당 계정의 세션과 토큰 만료도 확인합니다.
+앱에서 권한을 회수할 수 없는 경우 프로젝트 관리자가 아래 SQL을 사용할 수 있습니다. 마지막 관리자 계정을 회수하기 전에 다른 관리자의 로그인을 확인하세요.
 
 ```sql
 update auth.users

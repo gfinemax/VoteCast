@@ -1,11 +1,12 @@
 import { PGlite } from '@electric-sql/pglite';
+import { pgcrypto } from '@electric-sql/pglite/contrib/pgcrypto';
 import { readFile } from 'node:fs/promises';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { getAgendaAttendanceDisplayStats, getMeetingAttendanceStats } from '../src/lib/voteCalculations.js';
 
 test('Supabase migration, role boundaries, atomic check-in, aggregate and frozen vote guards', async t => {
-    const db = new PGlite();
+    const db = new PGlite({ extensions: { pgcrypto } });
     t.after(() => db.close());
     await db.exec(`
         create role anon;
@@ -20,7 +21,15 @@ test('Supabase migration, role boundaries, atomic check-in, aggregate and frozen
         create policy legacy_media on storage.objects for all using(true) with check(true);
         create table bgm_tracks(title text);
         create policy legacy_audio on bgm_tracks for all using(true) with check(true);
-        create function auth.uid() returns uuid language sql as $$select '00000000-0000-0000-0000-000000000001'::uuid$$;
+        create table auth.users(id uuid primary key, email text, raw_app_meta_data jsonb,
+          email_confirmed_at timestamptz default now(), banned_until timestamptz, deleted_at timestamptz, updated_at timestamptz);
+        insert into auth.users(id,email,raw_app_meta_data)
+          select md5(r)::uuid, r || '@example.com', jsonb_build_object('votecast_role',r)
+          from unnest(array['admin','commission','projector','checkin']) r;
+        insert into auth.users(id,email,raw_app_meta_data) values(md5('new')::uuid,'new@example.com','{"provider":"google"}');
+        insert into auth.users(id,email,email_confirmed_at) values(md5('pending')::uuid,'pending@example.com',null);
+        create function auth.uid() returns uuid language sql as $$
+          select md5(coalesce(nullif(current_setting('test.identity',true),''),current_setting('test.role')))::uuid $$;
         create function auth.jwt() returns jsonb language sql as $$
           select jsonb_build_object('app_metadata',jsonb_build_object('votecast_role',current_setting('test.role'))) $$;
         create table members(id integer primary key, name text);
@@ -35,7 +44,9 @@ test('Supabase migration, role boundaries, atomic check-in, aggregate and frozen
         insert into agendas(id,order_index,type,title) values
             (1,1,'folder','A'),(2,2,'majority','one'),(3,3,'majority','two'),(4,4,'election','three'),(5,5,'folder','B');
     `);
-    for (const file of ['create_written_votes_and_rpc.sql','supabase/migrations/20261215135251_protect_votecast.sql']) {
+    for (const file of ['create_written_votes_and_rpc.sql','supabase/migrations/20261215135251_protect_votecast.sql',
+        'supabase/migrations/20261215221519_manage_votecast_operators.sql',
+        'supabase/migrations/20261215223230_protect_agenda_deletion.sql']) {
         await db.exec(await readFile(new URL('../' + file, import.meta.url), 'utf8'));
     }
     const row = async sql => (await db.query(sql)).rows[0];
@@ -137,5 +148,90 @@ test('Supabase migration, role boundaries, atomic check-in, aggregate and frozen
         const projected = await display();
         assert.equal(projected.total,election.total);
         assert.equal(projected.direct,election.direct);
+    });
+
+    await t.test('a shared four-digit PIN protects both folders and agendas', async () => {
+        const request = async (action, pin = null, next = null, id = 8, revision = 0, title = 'Test meeting') =>
+            (await db.query('select public.votecast_agenda_deletion($1,$2,$3,$4,$5,$6) as result',
+                [action,pin,next,id,revision,title])).rows[0].result;
+        await db.exec('set role anon');
+        await assert.rejects(request('status'), /permission denied/);
+        for (const role of ['projector','commission','checkin','unassigned']) {
+            await assume(role);
+            await assert.rejects(request('setup',null,'0123'), /권한/);
+            await assert.rejects(request('delete','0123'), /권한/);
+        }
+        await assume('admin');
+        await db.exec("insert into agendas(id,order_index,type,title) values (8,8,'folder','Test meeting'),(9,9,'majority','Test agenda')");
+        await assert.rejects(db.exec('delete from agendas where id=8'), /permission denied/);
+        await assert.rejects(db.exec('select * from votecast_private.deletion_pin'), /permission denied/);
+        assert.equal(await request('status'),'unset');
+        assert.equal(await request('delete','0123'),'unset');
+        for (const bad of [null,'','12','1a23','12345','1234\n']) {
+            assert.equal(await request('setup',null,bad),'invalid');
+        }
+        assert.equal(await request('setup',null,'0123'),'saved');
+        assert.equal(await request('setup',null,'1234'),'already_set');
+        assert.equal(await request('delete',null),'invalid');
+        assert.equal(await request('change','1111','1234'),'incorrect');
+        for (let i=0; i<3; i++) assert.equal(await request('delete','1111'),'incorrect');
+        assert.equal(await request('delete','1111'),'locked');
+        assert.equal(await request('delete','0123'),'locked');
+        assert.equal(await request('status'),'locked');
+        assert.equal((await row('select count(*)::int as n from agendas where id in (8,9)')).n,2);
+        await db.exec("reset role; update votecast_private.deletion_pin set locked_until=now()-interval '1 second'");
+        await assume('admin');
+        assert.equal(await request('status'),'ready');
+        assert.equal(await request('change','0123','4321'),'saved');
+        assert.equal(await request('delete','0123'),'incorrect');
+        assert.equal(await request('delete','4321',null,8,1),'stale');
+        assert.equal(await request('delete','4321',null,8,0,'Different title'),'stale');
+        assert.equal(await request('delete','4321'),'deleted');
+        assert.equal(await request('delete','4321'),'stale');
+        assert.equal((await row('select title from agendas where id=9')).title,'Test agenda');
+        assert.equal(await request('delete','4321',null,9,0,'Test agenda'),'deleted');
+        assert.equal((await row('select count(*)::int as n from agendas where id in (8,9)')).n,0);
+    });
+
+    await t.test('admin-only operator management, stale edits, and revocation with an old JWT', async () => {
+        const list = async (email = null) => (await db.query('select public.votecast_operators($1) as data', [email])).rows[0].data;
+        const change = (who, before, after, email = who + '@example.com') => db.query(
+            'select public.votecast_set_operator_role(md5($1)::uuid,$2,$3,$4)', [who,email,before,after]);
+        await db.exec('set role anon');
+        await assert.rejects(list(), /permission denied/);
+        await assert.rejects(change('new',null,'admin'), /permission denied/);
+        for (const role of ['unassigned','projector','checkin','commission']) {
+            await assume(role);
+            await assert.rejects(list(), /관리자 권한/);
+            await assert.rejects(change('new',null,'admin'), /관리자 권한/);
+        }
+        await assume('admin');
+        await assert.rejects(db.exec('select * from auth.users'), /permission denied/);
+        assert.equal((await list()).length,4);
+        assert.equal((await list())[0].self,true);
+        assert.deepEqual(await list('%@example.com'),[]);
+        const [candidate] = await list(' NEW@EXAMPLE.COM ');
+        assert.equal(candidate.role,null);
+        assert.equal(candidate.verified,true);
+        await assert.rejects(change('admin','admin',null), /본인/);
+        await assert.rejects(change('admin','admin','checkin'), /본인/);
+        await assert.rejects(change('pending',null,'admin'), /계정/);
+        await assert.rejects(change('new',null,'owner'), /지원하지 않는/);
+        await assert.rejects(change('new',null,'checkin','wrong@example.com'), /계정/);
+        await change('new',null,'checkin');
+        await assert.rejects(change('new',null,'admin'), /새로고침/);
+        await change('new','checkin','admin');
+        assert.equal((await list(candidate.email))[0].role,'admin');
+        await change('new','admin',null);
+        assert.equal((await list()).length,4);
+        await db.exec("set test.identity='new'");
+        await assert.rejects(list(), /관리자 권한/);
+        await assert.rejects(change('commission','commission',null), /관리자 권한/);
+        await assert.rejects(db.exec("select public.votecast_agenda_deletion('status')"), /관리자 권한/);
+        assert.equal((await row('select count(*)::int as n from members')).n,0);
+        await assert.rejects(db.exec("insert into storage.objects values('agenda-materials')"), /row-level security/);
+        await db.exec('reset role');
+        assert.deepEqual((await row("select raw_app_meta_data from auth.users where id=md5('new')::uuid")).raw_app_meta_data,
+            {provider:'google'});
     });
 });

@@ -45,7 +45,7 @@ import {
     upsertMemberInList
 } from './storeNormalizers';
 import {
-    deleteAgendaById,
+    requestAgendaDeletion,
     deleteMemberById,
     fetchProjectorState,
     fetchWrittenVotes,
@@ -634,9 +634,14 @@ export function StoreProvider({ children, role }) {
             return { ok: true, data };
         },
 
-        deleteAgenda: async (id) => {
-            setState(prev => ({ ...prev, agendas: prev.agendas.filter(a => a.id !== id) }));
-            await deleteAgendaById(id);
+        deleteAgenda: async (target, pin) => {
+            const result = await requestAgendaDeletion('delete', { target, pin });
+            if (result === 'deleted') {
+                setState(prev => ({ ...prev, agendas: prev.agendas.filter(a => a.id !== target.id) }));
+            } else if (result === 'stale') {
+                await refreshAgendasFromDb();
+            }
+            return result;
         },
 
         setAgenda: async (id) => {

@@ -95,12 +95,21 @@ export function updateAgendaFields(id, fields, previous) {
     return request.select().single();
 }
 
-export const deleteAgendaById = (id) => (
-    supabase
-        .from('agendas')
-        .delete()
-        .eq('id', id)
-);
+export async function requestAgendaDeletion(action, { pin, newPin, target } = {}) {
+    const { data, error } = await supabase.rpc('votecast_agenda_deletion', {
+        p_action: action,
+        p_pin: pin,
+        p_new_pin: newPin,
+        p_id: target?.id,
+        p_revision: target?.vote_revision,
+        p_title: target?.title,
+    });
+    if (!error) return data;
+    if (error.code === 'PGRST202') return 'missing';
+    if (error.code === '42501') return 'forbidden';
+    if (error.code === '23503') return 'referenced';
+    return 'failed';
+}
 
 export const fetchMembers = () => fetchAllRows(
     () => supabase.from('members').select('*', { count: 'exact' })

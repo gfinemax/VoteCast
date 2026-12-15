@@ -3,7 +3,8 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { supabase } from '@/lib/supabase';
 import { useStore } from '@/lib/store';
-import { Plus, Trash2, Edit2, FolderOpen, ChevronDown, ChevronRight, FolderPlus, CheckCircle2, Play, Link2, FileText, Upload, Loader2, AlertTriangle, GripVertical, Lock, Unlock, Square, RotateCcw } from 'lucide-react';
+import { Plus, Trash2, Edit2, FolderOpen, ChevronDown, ChevronRight, FolderPlus, CheckCircle2, Play, Link2, FileText, Upload, Loader2, GripVertical, Lock, Unlock, Square, RotateCcw } from 'lucide-react';
+import AgendaDeleteDialog from './AgendaDeleteDialog';
 import { getMeetingAdmissionStatus } from '@/lib/storeHelpers';
 import Button from '@/components/ui/Button';
 import { ELECTION_METHOD_SETTING_OPTIONS } from '@/lib/electionRules';
@@ -58,8 +59,6 @@ export default function AgendaList() {
     const [expandedFolders, setExpandedFolders] = useState({});
     const [isSubmitting, setIsSubmitting] = useState(false);
     const [deleteTarget, setDeleteTarget] = useState(null);
-    const [deletePopoverStyle, setDeletePopoverStyle] = useState(null);
-    const [isDeleting, setIsDeleting] = useState(false);
     const [draggedAgendaId, setDraggedAgendaId] = useState(null);
     const [dropTarget, setDropTarget] = useState(null);
     const [isReordering, setIsReordering] = useState(false);
@@ -73,7 +72,6 @@ export default function AgendaList() {
     });
 
     const rowRefs = useRef(new Map());
-    const deletePopoverRef = useRef(null);
 
     const groupedAgendas = useMemo(() => buildAgendaGroups(agendas).reverse(), [agendas]);
     const flatAgendaIds = useMemo(
@@ -81,7 +79,7 @@ export default function AgendaList() {
         [agendas]
     );
     const isAgendaOrderLocked = !!voteData?.agendaOrderLocked;
-    const canDragAgendas = editingId === null && !isSubmitting && !isDeleting && !isUploading && !deleteTarget && !isReordering && !isAgendaOrderLocked;
+    const canDragAgendas = editingId === null && !isSubmitting && !isUploading && !deleteTarget && !isReordering && !isAgendaOrderLocked;
 
     const setRowRef = (id, node) => {
         if (node) {
@@ -90,12 +88,6 @@ export default function AgendaList() {
         }
 
         rowRefs.current.delete(String(id));
-    };
-
-    const closeDeleteConfirm = () => {
-        if (isDeleting) return;
-        setDeleteTarget(null);
-        setDeletePopoverStyle(null);
     };
 
     const toggleAgendaOrderLock = async () => {
@@ -252,24 +244,8 @@ export default function AgendaList() {
 
     const openDeleteConfirm = (e, agenda) => {
         e.stopPropagation();
-        setDeleteTarget({
-            id: agenda.id,
-            title: agenda.title,
-            type: agenda.type
-        });
-    };
-
-    const confirmDelete = async () => {
-        if (!deleteTarget || isDeleting) return;
-
-        setIsDeleting(true);
-        try {
-            await actions.deleteAgenda(deleteTarget.id);
-            setDeleteTarget(null);
-            setDeletePopoverStyle(null);
-        } finally {
-            setIsDeleting(false);
-        }
+        const { id, title, type, vote_revision } = agenda;
+        setDeleteTarget({ id, title, type, vote_revision });
     };
 
     const buildNextAgendaOrder = (target) => {
@@ -395,70 +371,6 @@ export default function AgendaList() {
         await commitAgendaReorder({ type, folderId });
     };
 
-    useEffect(() => {
-        if (!deleteTarget) return;
-
-        const updatePopoverPosition = () => {
-            const anchor = rowRefs.current.get(String(deleteTarget.id));
-
-            if (!anchor) {
-                setDeleteTarget(null);
-                setDeletePopoverStyle(null);
-                return;
-            }
-
-            const rect = anchor.getBoundingClientRect();
-            const width = Math.min(360, Math.max(300, rect.width));
-            const estimatedHeight = deleteTarget.type === 'folder' ? 210 : 184;
-            const gap = 10;
-            const showAbove = rect.top > estimatedHeight + gap + 16;
-            const idealLeft = rect.left + (rect.width / 2) - (width / 2);
-            const clampedLeft = Math.min(window.innerWidth - width - 16, Math.max(16, idealLeft));
-            const arrowLeft = Math.min(width - 24, Math.max(24, rect.left + (rect.width / 2) - clampedLeft));
-
-            setDeletePopoverStyle({
-                top: showAbove ? rect.top - gap : rect.bottom + gap,
-                left: clampedLeft,
-                width,
-                placement: showAbove ? 'top' : 'bottom',
-                arrowLeft
-            });
-        };
-
-        updatePopoverPosition();
-        window.addEventListener('resize', updatePopoverPosition);
-        window.addEventListener('scroll', updatePopoverPosition, true);
-
-        return () => {
-            window.removeEventListener('resize', updatePopoverPosition);
-            window.removeEventListener('scroll', updatePopoverPosition, true);
-        };
-    }, [deleteTarget]);
-
-    useEffect(() => {
-        if (!deleteTarget) return;
-
-        const handlePointerDown = (e) => {
-            if (deletePopoverRef.current?.contains(e.target)) return;
-            if (isDeleting) return;
-            setDeleteTarget(null);
-            setDeletePopoverStyle(null);
-        };
-
-        const handleKeyDown = (e) => {
-            if (e.key !== 'Escape' || isDeleting) return;
-            setDeleteTarget(null);
-            setDeletePopoverStyle(null);
-        };
-
-        document.addEventListener('mousedown', handlePointerDown);
-        document.addEventListener('keydown', handleKeyDown);
-
-        return () => {
-            document.removeEventListener('mousedown', handlePointerDown);
-            document.removeEventListener('keydown', handleKeyDown);
-        };
-    }, [deleteTarget, isDeleting]);
 
     useEffect(() => {
         const frame = window.requestAnimationFrame(() => {
@@ -584,14 +496,14 @@ export default function AgendaList() {
                 ))}
             </div>
 
-            <DeleteConfirmPopover
-                deleteTarget={deleteTarget}
-                deletePopoverStyle={deletePopoverStyle}
-                deletePopoverRef={deletePopoverRef}
-                closeDeleteConfirm={closeDeleteConfirm}
-                confirmDelete={confirmDelete}
-                isDeleting={isDeleting}
-            />
+            {deleteTarget && (
+                <AgendaDeleteDialog
+                    key={deleteTarget.id}
+                    target={deleteTarget}
+                    onDelete={actions.deleteAgenda}
+                    onClose={() => setDeleteTarget(null)}
+                />
+            )}
 
             <ConfirmModal
                 isOpen={confirmModal.isOpen}
@@ -645,73 +557,6 @@ function ConfirmModal({ isOpen, onClose, title, message, onConfirm, confirmText 
     );
 }
 
-function DeleteConfirmPopover({
-    deleteTarget,
-    deletePopoverStyle,
-    deletePopoverRef,
-    closeDeleteConfirm,
-    confirmDelete,
-    isDeleting
-}) {
-    if (!deleteTarget || !deletePopoverStyle) return null;
-
-    return (
-        <div className="fixed inset-0 z-[60] pointer-events-none">
-            <div
-                ref={deletePopoverRef}
-                role="alertdialog"
-                aria-modal="false"
-                style={{
-                    top: deletePopoverStyle.top,
-                    left: deletePopoverStyle.left,
-                    width: deletePopoverStyle.width
-                }}
-                className="fixed pointer-events-auto rounded-2xl border border-red-200 bg-white shadow-2xl shadow-red-950/10"
-            >
-                <div className="rounded-t-2xl border-b border-red-100 bg-gradient-to-r from-red-50 to-orange-50 px-4 py-3">
-                    <div className="flex items-start gap-3">
-                        <div className="mt-0.5 flex h-9 w-9 items-center justify-center rounded-full bg-red-100 text-red-600">
-                            <AlertTriangle size={18} />
-                        </div>
-                        <div className="min-w-0">
-                            <div className="text-xs font-bold uppercase tracking-[0.18em] text-red-500">Danger Zone</div>
-                            <h3 className="mt-1 text-sm font-bold text-slate-900">
-                                {deleteTarget.type === 'folder' ? '총회를 삭제합니다' : '안건을 삭제합니다'}
-                            </h3>
-                        </div>
-                    </div>
-                </div>
-
-                <div className="space-y-3 px-4 py-4">
-                    <div className="rounded-xl border border-red-200 bg-red-50 px-3 py-3">
-                        <div className="text-[11px] font-semibold text-red-700">삭제 대상</div>
-                        <div className="mt-1 break-words text-sm font-bold text-slate-900">{deleteTarget.title}</div>
-                    </div>
-
-                    <p className="text-xs leading-relaxed text-slate-600">
-                        {deleteTarget.type === 'folder'
-                            ? '총회를 삭제하면 하위 안건은 유지되지만 그룹이 해제될 수 있습니다. 구조가 바뀌므로 삭제 전 다시 확인하세요.'
-                            : '삭제한 안건은 목록에서 즉시 사라집니다. 잘못 삭제하면 다시 직접 추가해야 합니다.'}
-                    </p>
-
-                    <div className="flex items-center justify-end gap-2 pt-1">
-                        <Button variant="secondary" className="h-8 px-3 text-xs" onClick={closeDeleteConfirm} disabled={isDeleting}>
-                            취소
-                        </Button>
-                        <Button variant="danger" className="h-8 px-3 text-xs border-red-300 bg-red-600 text-white hover:bg-red-700" onClick={confirmDelete} disabled={isDeleting}>
-                            {isDeleting ? '삭제 중...' : '삭제'}
-                        </Button>
-                    </div>
-                </div>
-
-                <div
-                    style={{ left: deletePopoverStyle.arrowLeft }}
-                    className={`absolute h-3 w-3 -translate-x-1/2 rotate-45 bg-white ${deletePopoverStyle.placement === 'top' ? '-bottom-1.5 border-b border-r border-red-200' : '-top-1.5 border-l border-t border-red-200'}`}
-                />
-            </div>
-        </div>
-    );
-}
 
 function AgendaGroup({
     group,
@@ -967,7 +812,7 @@ function AgendaGroup({
                                 <button className="p-1 text-slate-400 hover:text-blue-600" onClick={(e) => { e.stopPropagation(); startEdit(group.folder); }}>
                                     <Edit2 size={12} />
                                 </button>
-                                <button className="p-1 text-slate-400 hover:text-red-600" onClick={(e) => openDeleteConfirm(e, group.folder)}>
+                                <button aria-label="총회 삭제" className="p-1 text-slate-400 hover:text-red-600" onClick={(e) => openDeleteConfirm(e, group.folder)}>
                                     <Trash2 size={12} />
                                 </button>
                             </div>
@@ -1301,7 +1146,7 @@ function AgendaItem({
                     )}
                     <div className={`flex gap-0.5 transition-opacity ${currentAgendaId === agenda.id ? 'text-white/70 opacity-100' : 'text-slate-300 opacity-0 group-hover:opacity-100'}`}>
                         <button className="p-1 hover:text-white hover:bg-blue-700 rounded" onClick={(e) => { e.stopPropagation(); startEdit(agenda); }}><Edit2 size={10} /></button>
-                        <button className="p-1 hover:text-red-100 hover:bg-red-500/30 rounded" onClick={(e) => openDeleteConfirm(e, agenda)}><Trash2 size={10} /></button>
+                        <button aria-label="안건 삭제" className="p-1 hover:text-red-100 hover:bg-red-500/30 rounded" onClick={(e) => openDeleteConfirm(e, agenda)}><Trash2 size={10} /></button>
                     </div>
                 </>
             )}
