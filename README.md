@@ -26,30 +26,28 @@ RHA VoteCast는 지역주택조합 총회를 위해 설계된 **실시간 투표
 *   **시각적 임팩트:** 결과 발표 시 도장 애니메이션(가결/부결)과 가독성 높은 디자인으로 청중에게 신뢰감을 줍니다.
 
 ### 4. 보안 및 안정성
-*   **Google 인증:** 보안을 위해 허가된 계정만 관리자 패널에 접근할 수 있습니다.
+*   **운영자 인증**은 Supabase 계정의 이메일·비밀번호 또는 Google 로그인을 사용합니다. 관리자·선관위·접수·송출 역할에 따라 운영 화면과 데이터 접근 범위가 달라집니다.
 *   **데이터 검증:** 입장 인원보다 투표 수가 많을 경우 경고를 표시하여 집계 오류를 방지합니다.
 
 ---
 
 ## 🛠 기술 스택 (Tech Stack)
 
-*   **Framework:** Next.js 14, React 18
+*   **Framework:** Next.js 16, React 19
 *   **Styling:** Tailwind CSS, Lucide Icons
 *   **Database & Auth:** Supabase (PostgreSQL)
-*   **State Management:** Zustand
+*   **State Management:** React Context
 *   **PDF Rendering:** React-PDF
 
 ---
 
 ## 🏁 시작하기 (Getting Started)
 
-프로젝트를 로컬 환경에서 실행하려면 다음 단계를 따르세요:
+기존 VoteCast DB를 사용하는 프로젝트입니다. [배포 및 역할 지정 안내](guide/VoteCast_Deployment.md)에서 DB 준비 조건과 운영자 권한을 먼저 확인하세요.
 
 1.  **의존성 설치:**
     ```bash
-    npm install
-    # or
-    yarn install
+    npm ci
     ```
 
 2.  **환경 변수 설정:**
@@ -59,14 +57,16 @@ RHA VoteCast는 지역주택조합 총회를 위해 설계된 **실시간 투표
     NEXT_PUBLIC_SUPABASE_ANON_KEY=your_supabase_anon_key
     ```
 
-3.  **개발 서버 실행:**
+3.  **시험용 Supabase 프로젝트**에 [마이그레이션](supabase/migrations/20261215135251_protect_votecast.sql)을 적용하고 운영자 계정에 `app_metadata.votecast_role`을 지정하세요.
+
+4.  **개발 서버 실행**
     ```bash
     npm run dev
     ```
 
-4.  **접속:**
+5.  **접속**
     브라우저에서 `http://localhost:3000`으로 접속하세요.
 
----
+## 로컬 검증
 
----
+`npm test`는 가상 명부와 메모리 PostgreSQL로 집계 및 권한을 검사합니다. `npm run lint`와 `npm run build`로 코드 및 빌드 상태를 확인하세요.

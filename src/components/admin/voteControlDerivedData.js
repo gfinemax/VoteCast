@@ -32,7 +32,8 @@ export function getVoteCountSummary({
         || isOnsiteOverflow
         || displayTotalVotesCast !== electionValidation.expectedTotalVotes
     );
-    const isApplyDisabled = !isVoteCountValid || isOnsiteOverflow || (isElection && hasElectionValidationIssue);
+    const validInputs = Object.values(localVotes).every(value => Number.isSafeInteger(Number(value)) && Number(value) >= 0);
+    const isApplyDisabled = !validInputs || !isVoteCountValid || isOnsiteOverflow || (isElection && hasElectionValidationIssue);
     const voteCountDelta = effectiveTotalAttendance - displayTotalVotesCast;
     const voteCountStatusText = voteCountDelta > 0
         ? `${voteCountDelta}표 부족`

@@ -2,56 +2,19 @@
 
 import React, { useState, useEffect, useMemo } from 'react';
 import { useStore } from '@/lib/store';
-import { getAgendaAttendanceDisplayStats, getAttendanceQuorumTarget, getInactiveMemberIds, getMeetingAttendanceStats, normalizeAgendaType } from '@/lib/store';
+import { getAttendanceQuorumTarget, normalizeAgendaType } from '@/lib/store';
 import { CheckCircle2 } from 'lucide-react';
 
 const EMPTY_INACTIVE_MEMBER_IDS = [];
 
 export default function QuorumProjectorPage() {
     const { state } = useStore();
-    const { agendas, currentAgendaId, attendance, members, voteData, mailElectionVotes } = state;
+    const { agendas, currentAgendaId } = state;
     
     const currentAgenda = useMemo(() => agendas.find(a => a.id === currentAgendaId), [agendas, currentAgendaId]);
 
-    const meetingId = useMemo(() => {
-        if (!currentAgenda) return null;
-        if (currentAgenda.type === 'folder') return currentAgenda.id;
-        const currentIndex = agendas.findIndex(a => a.id === currentAgendaId);
-        for (let i = currentIndex - 1; i >= 0; i--) {
-            if (agendas[i].type === 'folder') return agendas[i].id;
-        }
-        return null;
-    }, [agendas, currentAgendaId, currentAgenda]);
-
-    const inactiveMemberIds = useMemo(
-        () => getInactiveMemberIds(voteData, meetingId),
-        [voteData, meetingId]
-    );
-
-    const activeMemberIdSet = useMemo(() => {
-        const inactiveMemberIdSet = new Set(inactiveMemberIds);
-        return new Set(
-            members
-                .filter(member => member.is_active !== false && !inactiveMemberIdSet.has(member.id))
-                .map(member => member.id)
-        );
-    }, [inactiveMemberIds, members]);
-    const activeMembers = useMemo(() => {
-        return members.filter(member => activeMemberIdSet.has(member.id));
-    }, [activeMemberIdSet, members]);
     const [scale, setScale] = useState(1);
-
-    const meetingStats = useMemo(() => {
-        return getMeetingAttendanceStats(attendance, meetingId, activeMemberIdSet);
-    }, [activeMemberIdSet, attendance, meetingId]);
-    const displayStats = useMemo(() => getAgendaAttendanceDisplayStats({
-        agenda: currentAgenda,
-        meetingStats,
-        meetingId,
-        attendance,
-        mailElectionVotes,
-        activeMemberIdSet
-    }), [activeMemberIdSet, attendance, currentAgenda, mailElectionVotes, meetingId, meetingStats]);
+    const displayStats = state.displayStats;
 
     useEffect(() => {
         const handleResize = () => {
@@ -74,7 +37,7 @@ export default function QuorumProjectorPage() {
     const direct = displayStats.direct;
     const fixedAttendanceCount = displayStats.fixedAttendanceCount;
     const proxy = displayStats.proxy;
-    const liveTotalMembers = activeMembers.length;
+    const liveTotalMembers = displayStats.totalMembers;
     const liveTotalAttendance = displayStats.total;
     const normalizedAgendaType = normalizeAgendaType(currentAgenda?.type);
     const quorumCount = getAttendanceQuorumTarget(normalizedAgendaType, liveTotalMembers);

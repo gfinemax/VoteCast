@@ -3,6 +3,7 @@
 import { toVoteNumber } from '@/components/admin/voteControlDerivedData';
 
 export default function useVoteInputHandlers({
+    isApplyDisabled,
     isConfirmed,
     currentAgenda,
     localVotes,
@@ -16,7 +17,6 @@ export default function useVoteInputHandlers({
     setConfirmReadyAgendaId,
     generateDefaultDeclaration,
     updateAgenda,
-    syncProjectorDeclaration
 }) {
     const editableVoteTargetTotal = hasSplitVoteColumns
         ? effectiveTotalAttendance - totalFixedVotes
@@ -51,7 +51,8 @@ export default function useVoteInputHandlers({
         setConfirmReadyAgendaId(null);
     };
 
-    const handleApplyLocalVotes = () => {
+    const handleApplyLocalVotes = async () => {
+        if (isApplyDisabled) return;
         if (isConfirmed || !currentAgenda) return;
 
         const y = toVoteNumber(localVotes.yes);
@@ -80,15 +81,8 @@ export default function useVoteInputHandlers({
             updates.declaration = generateDefaultDeclaration(appliedTotals);
         }
 
-        updateAgenda({ id: currentAgenda.id, ...updates });
-        if (updates.declaration) {
-            syncProjectorDeclaration(updates.declaration, {
-                yes: appliedTotals.yes,
-                no: appliedTotals.no,
-                abstain: appliedTotals.abstain,
-                totalAttendance: effectiveTotalAttendance
-            });
-        }
+        const result = await updateAgenda({ id: currentAgenda.id, ...updates });
+        if (!result?.ok) return alert(result?.error?.message || '투표 저장에 실패했습니다.');
         setLocalVoteDraft({
             agendaId: currentAgenda.id,
             values: { yes: y, no: n, abstain: a },
@@ -107,7 +101,7 @@ export default function useVoteInputHandlers({
         handleLocalVoteChange('yes', remainder);
     };
 
-    const handleResetEditableVotes = () => {
+    const handleResetEditableVotes = async () => {
         if (isConfirmed || !currentAgenda) return;
 
         const updates = hasSplitVoteColumns
@@ -130,21 +124,15 @@ export default function useVoteInputHandlers({
             });
         }
 
+        const result = await updateAgenda({ id: currentAgenda.id, ...updates });
+        if (!result?.ok) return alert(result?.error?.message || '투표 저장에 실패했습니다.');
         setLocalVoteDraft({
             agendaId: currentAgenda.id,
             values: { yes: 0, no: 0, abstain: 0 },
             dirty: false
         });
         setConfirmReadyAgendaId(null);
-        updateAgenda({ id: currentAgenda.id, ...updates });
-        if (updates.declaration) {
-            syncProjectorDeclaration(updates.declaration, {
-                yes: fixedVoteTotals.yes,
-                no: fixedVoteTotals.no,
-                abstain: fixedVoteTotals.abstain,
-                totalAttendance: effectiveTotalAttendance
-            });
-        }
+
     };
 
     return {

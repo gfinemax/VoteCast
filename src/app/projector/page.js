@@ -2,9 +2,9 @@
 
 import React, { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { useStore } from '@/lib/store';
-import { calculateAgendaPass, getAgendaAttendanceDisplayStats, getAgendaVoteBuckets, getAttendanceQuorumTarget, getInactiveMemberIds, getMeetingAttendanceStats, normalizeAgendaType } from '@/lib/store';
+import { getAttendanceQuorumTarget, normalizeAgendaType } from '@/lib/store';
 import { supabase } from '@/lib/supabase';
-import { CheckCircle2, Settings, Crown, Award } from 'lucide-react';
+import { CheckCircle2, Settings, Crown } from 'lucide-react';
 import dynamic from 'next/dynamic';
 
 const PDFViewer = dynamic(() => import('@/components/PDFViewer'), { ssr: false });
@@ -51,7 +51,7 @@ export default function ProjectorPage() {
         getMountedServerSnapshot
     );
 
-    const { projectorMode: liveProjectorMode, agendas, currentAgendaId: liveCurrentAgendaId, voteData, projectorData, attendance, members, mailElectionVotes } = state;
+    const { projectorMode: liveProjectorMode, agendas, currentAgendaId: liveCurrentAgendaId, voteData, projectorData } = state;
     const rawRenderState = useMemo(() => toProjectorRenderState({
         projectorMode: liveProjectorMode,
         currentAgendaId: liveCurrentAgendaId,
@@ -177,32 +177,6 @@ export default function ProjectorPage() {
     // 1. Identify Context (Meeting/Folder) for Stats
     const currentAgenda = useMemo(() => agendas.find(a => a.id === displayAgendaId), [agendas, displayAgendaId]);
 
-    const meetingId = useMemo(() => {
-        if (!currentAgenda) return null;
-        if (currentAgenda.type === 'folder') return currentAgenda.id;
-        const currentIndex = agendas.findIndex(a => a.id === displayAgendaId);
-        for (let i = currentIndex - 1; i >= 0; i--) {
-            if (agendas[i].type === 'folder') return agendas[i].id;
-        }
-        return null;
-    }, [agendas, displayAgendaId, currentAgenda]);
-
-    const inactiveMemberIds = useMemo(
-        () => getInactiveMemberIds(voteData, meetingId),
-        [voteData, meetingId]
-    );
-
-    const activeMemberIdSet = useMemo(() => {
-        const inactiveMemberIdSet = new Set(inactiveMemberIds);
-        return new Set(
-            members
-                .filter(member => member.is_active !== false && !inactiveMemberIdSet.has(member.id))
-                .map(member => member.id)
-        );
-    }, [inactiveMemberIds, members]);
-    const activeMembers = useMemo(() => {
-        return members.filter(member => activeMemberIdSet.has(member.id));
-    }, [activeMemberIdSet, members]);
     const resultTimestamp = useMemo(() => {
         if (projectorMode !== 'RESULT') return null;
 
@@ -261,23 +235,13 @@ export default function ProjectorPage() {
     }, []);
 
     // 2. Derive Attendance Data
-    const meetingStats = useMemo(() => {
-        return getMeetingAttendanceStats(attendance, meetingId, activeMemberIdSet);
-    }, [activeMemberIdSet, attendance, meetingId]);
-    const displayStats = useMemo(() => getAgendaAttendanceDisplayStats({
-        agenda: currentAgenda,
-        meetingStats,
-        meetingId,
-        attendance,
-        mailElectionVotes,
-        activeMemberIdSet
-    }), [activeMemberIdSet, attendance, currentAgenda, mailElectionVotes, meetingId, meetingStats]);
+    const displayStats = state.displayStats;
     const waitingAgendaType = normalizeAgendaType(currentAgenda?.type);
     const waitingIsElection = waitingAgendaType === 'election';
 
     // Stats for WAITING layer
     const waitingStats = useMemo(() => {
-        const liveTotalMembers = activeMembers.length;
+        const liveTotalMembers = displayStats.totalMembers;
         const liveTotalAttendance = displayStats.total;
         const normalizedAgendaType = normalizeAgendaType(currentAgenda?.type);
         const quorumCount = getAttendanceQuorumTarget(normalizedAgendaType, liveTotalMembers);
@@ -302,93 +266,18 @@ export default function ProjectorPage() {
             fixedAttendanceLabel: displayStats.fixedAttendanceLabel,
             fixedAttendanceCount: displayStats.fixedAttendanceCount
         };
-    }, [activeMembers.length, currentAgenda, displayStats]);
+    }, [currentAgenda, displayStats]);
 
-    // Stats for RESULT layer
-    const resultStats = useMemo(() => {
-        // CHECK SNAPSHOT
-        const snapshot = currentAgenda?.vote_snapshot;
-        const isConfirmed = !!snapshot;
-        const liveVoteBuckets = getAgendaVoteBuckets(currentAgenda, {
-            mailElectionVotes,
-            activeMemberIdSet
-        });
-        const isResultSnapshot = projectorMode === 'RESULT' && displayVoteData?.resultAgendaId === currentAgenda?.id;
-        const projectorDeclaration = isResultSnapshot
-            ? String(displayVoteData?.resultDeclaration || '').trim()
-            : '';
-
-        const baseTotalAttendance = isResultSnapshot
-            ? (
-                (displayVoteData?.resultTotalAttendance > 0
-                    ? displayVoteData.resultTotalAttendance
-                    : null)
-                ?? displayStats.total
-            )
-            : (isConfirmed
-                ? (snapshot?.stats?.total > 0 ? snapshot.stats.total : displayStats.total)
-                : displayStats.total);
-        const baseVotesYes = isResultSnapshot
-            ? (
-                (displayVoteData?.resultVotesYes > 0
-                    ? displayVoteData.resultVotesYes
-                    : null)
-                ?? liveVoteBuckets.final.yes
-            )
-            : (isConfirmed ? snapshot.votes.yes : liveVoteBuckets.final.yes);
-        const baseVotesNo = isResultSnapshot
-            ? (
-                (displayVoteData?.resultVotesNo > 0
-                    ? displayVoteData.resultVotesNo
-                    : null)
-                ?? liveVoteBuckets.final.no
-            )
-            : (isConfirmed ? snapshot.votes.no : liveVoteBuckets.final.no);
-        const baseVotesAbstain = isResultSnapshot
-            ? (
-                (displayVoteData?.resultVotesAbstain > 0
-                    ? displayVoteData.resultVotesAbstain
-                    : null)
-                ?? liveVoteBuckets.final.abstain
-            )
-            : (isConfirmed ? snapshot.votes.abstain : liveVoteBuckets.final.abstain);
-        const customDeclaration = projectorDeclaration
-            || (isConfirmed ? snapshot.declaration : (currentAgenda?.declaration || ''));
-        const totalAttendance = baseTotalAttendance;
-        const resolvedVotesYes = baseVotesYes;
-        const resolvedVotesNo = baseVotesNo;
-        const resolvedVotesAbstain = baseVotesAbstain;
-
-        const currentAgendaType = normalizeAgendaType(currentAgenda?.type);
-        const isSpecialVote = currentAgendaType === 'twoThirds';
-
-        const agendaTitle = currentAgenda?.title || '안건';
-
-        // Result Logic
-        let isPassed = false;
-        if (isResultSnapshot) {
-            isPassed = !!displayVoteData?.resultIsPassed;
-        } else if (isConfirmed && snapshot.result) {
-            isPassed = snapshot.result === 'PASSED';
-        } else {
-            isPassed = waitingStats.isReadyToOpen && calculateAgendaPass(resolvedVotesYes, totalAttendance, isSpecialVote);
-        }
-
-        return {
-            totalAttendance,
-            votesYes: resolvedVotesYes,
-            votesNo: resolvedVotesNo,
-            votesAbstain: resolvedVotesAbstain,
-            isPassed,
-            agendaTitle,
-            customDeclaration,
-            isSpecialVote,
-            isElection: normalizeAgendaType(currentAgenda?.type) === 'election'
-        };
-    }, [activeMemberIdSet, currentAgenda, displayStats, displayVoteData, mailElectionVotes, projectorMode, waitingStats.isReadyToOpen]);
-
-
-
+    // Render only the published result. A pending contest must never acquire a fallback verdict.
+    const published = projectorMode === 'RESULT' && currentAgenda && displayVoteData.resultAgendaId === currentAgenda.id;
+    const resultStats = {
+        agendaTitle: published ? currentAgenda.title : '안건',
+        customDeclaration: published ? displayVoteData.resultDeclaration : '',
+        totalAttendance: published ? displayVoteData.resultTotalAttendance : '—',
+        votesYes: published ? displayVoteData.resultVotesYes : '—',
+        votesNo: published ? displayVoteData.resultVotesNo : '—',
+        votesAbstain: published ? displayVoteData.resultVotesAbstain : '—'
+    };
 
     // 2. Prepare Source (PDF only mostly)
     const { finalSource, currentPage, sourceVersion } = useMemo(() => {
@@ -609,7 +498,7 @@ export default function ProjectorPage() {
                             <div className="flex-1 min-h-0 flex flex-col items-center justify-center w-full overflow-y-auto [&::-webkit-scrollbar]:hidden [-ms-overflow-style:'none'] [scrollbar-width:'none']">
                                 {resultStats.customDeclaration ? (
                                     <div className="text-[min(3vw,4vh)] font-serif leading-relaxed text-slate-800 font-medium break-keep whitespace-pre-wrap px-[2vw]">
-                                        {resultStats.customDeclaration.split(/(가결|부결|당선|낙선)/g).map((part, i) => {
+                                        {resultStats.customDeclaration.split(/(가결|부결|당선(?!권)|낙선)/g).map((part, i) => {
                                             if (part === '가결') {
                                                 return <span key={i} className="inline-block mx-3 px-[1.5vw] py-[0.5vh] bg-emerald-600 text-white rounded-lg font-sans font-black tracking-widest border-2 border-emerald-700 shadow-lg align-middle text-[min(3.5vw,5vh)] uppercase">가 결</span>;
                                             }
@@ -634,35 +523,8 @@ export default function ProjectorPage() {
                                     </div>
                                 ) : (
                                     <p className="text-[min(3vw,4vh)] font-serif leading-relaxed text-slate-800 font-medium break-keep">
-                                        &quot;<span className="font-extrabold underline decoration-slate-300 underline-offset-8 decoration-4">{resultStats.agendaTitle}</span>&quot;은<br />
-                                        총 <span className="text-slate-900 font-black">{resultStats.totalAttendance.toLocaleString()}</span>명 중 {resultStats.isSpecialVote ? '3분의 2' : '과반수'} 찬성으로
+                                        결과 발표를 준비하고 있습니다.
                                     </p>
-                                )}
-
-                                {(!resultStats.customDeclaration || !resultStats.customDeclaration.includes('선포')) && (
-                                    <div className="flex items-center gap-[3vw] mt-[3vh]">
-                                        {resultStats.isElection && resultStats.isPassed ? (
-                                            <div className="relative inline-flex items-center justify-center">
-                                                <div className="absolute inset-0 bg-gradient-to-r from-amber-400 via-yellow-200 to-amber-500 rounded-2xl blur-xl opacity-60 animate-pulse"></div>
-                                                <div className="relative px-[3.5vw] py-[1.2vh] rounded-2xl bg-gradient-to-br from-amber-300 via-yellow-400 to-amber-600 border-[3px] border-yellow-100 shadow-[0_15px_40px_-5px_rgba(245,158,11,0.6)] overflow-hidden flex items-center justify-center transform hover:scale-105 transition-transform">
-                                                    <div className="absolute top-0 left-[-100%] w-[50%] h-full bg-gradient-to-r from-transparent via-white to-transparent opacity-60 transform -skew-x-12 animate-[shimmer_3s_infinite]"></div>
-                                                    <div className="flex items-center gap-[1.5vw] z-10 drop-shadow-md">
-                                                        <Award className="w-[min(5vw,7vh)] h-[min(5vw,7vh)] text-amber-900 fill-amber-700 drop-shadow-sm" />
-                                                        <span className="text-[min(5vw,7vh)] font-black text-amber-950 tracking-[0.4em] translate-x-[0.2em] filter drop-shadow-[0_2px_2px_rgba(255,255,255,0.8)]">
-                                                            당 선
-                                                        </span>
-                                                    </div>
-                                                </div>
-                                            </div>
-                                        ) : (
-                                            <div className={`px-[2.5vw] py-[0.8vh] rounded-xl shadow-lg border-2 ${resultStats.isPassed ? 'bg-emerald-600 border-emerald-700' : 'bg-red-600 border-red-700'}`}>
-                                                <span className="text-[min(4vw,5.5vh)] font-black text-white tracking-[0.5em]">
-                                                    {resultStats.isElection ? '낙 선' : (resultStats.isPassed ? '가 결' : '부 결')}
-                                                </span>
-                                            </div>
-                                        )}
-                                        <span className="text-[min(3.5vw,4.5vh)] font-serif font-black text-slate-900">되었음을 선포합니다.</span>
-                                    </div>
                                 )}
                             </div>
                         </div>
@@ -691,7 +553,7 @@ export default function ProjectorPage() {
                     {/* Footer */}
                     <div className="flex-none h-[5vh] flex items-center justify-center px-12 z-20">
                         <p className="text-slate-400 font-serif text-[min(1.2vw,1.8vh)] tracking-wider">
-                            2026년도 정기총회 | {resultTimestamp ? `집계시간 ${resultTimestamp}` : '집계 완료'}
+                            2026년도 정기총회 | {!published ? '발표 대기' : resultTimestamp ? `집계시간 ${resultTimestamp}` : '집계 완료'}
                         </p>
                     </div>
 

@@ -1,3 +1,4 @@
+import { updateSystemSettings } from './votecastRepository';
 import { supabase } from '@/lib/supabase';
 
 export const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -56,18 +57,15 @@ export const updateSystemSettingsWithRetry = async (updates, label, { retries = 
         let error = null;
 
         try {
-            ({ error } = await supabase
-                .from('system_settings')
-                .update(updates)
-                .eq('id', 1));
+            ({ error } = await updateSystemSettings(updates));
         } catch (caughtError) {
             if (isAbortError(caughtError)) return false;
             error = caughtError;
         }
 
         if (!error) return true;
-
         lastError = error;
+        if (updates.vote_data) break;
         if (attempt < retries) {
             await wait(250 * (attempt + 1));
         }
@@ -85,11 +83,11 @@ export const fetchSystemSettingsWithRetry = async (label, { retries = 2 } = {}) 
         let error = null;
 
         try {
-            ({ data, error } = await supabase
+            ({ data, error } = await withTimeout(supabase
                 .from('system_settings')
                 .select('*')
                 .eq('id', 1)
-                .single());
+                .single()));
         } catch (caughtError) {
             if (isAbortError(caughtError)) return null;
             error = caughtError;

@@ -78,7 +78,7 @@ export const broadcastSystemSettingsMessage = ({
         {
             type: 'broadcast',
             event: 'system_settings_sync',
-            payload: message
+            payload: { changed: true }
         },
         'Failed to send Supabase system settings sync message:'
     );

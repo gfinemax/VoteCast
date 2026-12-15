@@ -1,0 +1,116 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { fetchAllRows } from '../src/lib/pagination.js';
+import { deriveBallots } from '../src/lib/storeWrittenVoteReconciliation.js';
+import { buildDefaultDeclaration, calculateAgendaPass } from '../src/lib/voteCalculations.js';
+import { applyManualResults, buildTallyAudit } from '../src/lib/tallyCalculations.js';
+import { getExcludedMemberIds } from '../src/lib/storeHelpers.js';
+import { areAttendanceListsEqual } from '../src/lib/storeNormalizers.js';
+import { canAccess, homeFor } from '../src/lib/roles.js';
+import { getVoteCountSummary } from '../src/components/admin/voteControlDerivedData.js';
+
+const folder = { id: 1, type: 'folder', order_index: 1 };
+const general = { id: 2, order_index: 2, type: 'majority', title: '일반 안건',
+    onsite_yes: 0, onsite_no: 0, onsite_abstain: 0, written_yes: 999, written_no: 0, written_abstain: 0 };
+const voters = count => Array.from({ length: count }, (_, i) => ({ id: i + 1 }));
+const attending = (n, type = 'direct', has_election = false) => voters(n).map(({ id }) =>
+    ({ id, member_id: id, meeting_id: 1, type, has_election }));
+const mockQuery = rows => () => ({
+    order() { return this; },
+    range(start, end) {
+        return { count: rows.length, data: rows.slice(start, Math.min(start + 113, end + 1)) };
+    }
+});
+
+test('pagination handles server caps, count drift, empty pages and repeated rows', async () => {
+    for (const n of [0, 999, 1000, 1001, 1005]) {
+        const rows = voters(n);
+        assert.deepEqual((await fetchAllRows(mockQuery(rows))).data, rows);
+    }
+    for (const range of [
+        () => ({ data: [], count: 1 }),
+        start => ({ data: [{ id: start }], count: start ? 3 : 2 }),
+        () => ({ data: [{ id: 1 }], count: 2 })
+    ]) {
+        const failure = await fetchAllRows(() => ({ order: () => ({ range }) }));
+        assert.ok(failure.error);
+        assert.equal(failure.data, null);
+    }
+});
+
+test('201 members × five agendas never creates yes votes or zeros a multi-agenda meeting', async () => {
+    const items = voters(5).map(({ id }) => ({ ...general, id: id + 1, order_index: id + 1 }));
+    const members = voters(201);
+    const all = items.flatMap(a => members.map(m => ({ id: a.id * 1000 + m.id,
+        agenda_id: a.id, meeting_id: 1, member_id: m.id, choice: m.id <= 100 ? 'yes' : 'no' })));
+    const state = { agendas: [folder, ...items], members, attendance: attending(201, 'written'),
+        writtenVotes: (await fetchAllRows(mockQuery(all))).data, mailElectionVotes: [], voteData: {} };
+    const complete = deriveBallots(state);
+    assert.deepEqual(complete.ballotErrors, {});
+    for (const a of complete.agendas.slice(1)) assert.deepEqual([a.written_yes, a.written_no], [100, 101]);
+    const partial = deriveBallots({ ...state, writtenVotes: all.slice(0, 1000) });
+    assert.ok(partial.ballotErrors[6]);
+    assert.equal(partial.agendas.at(-1).written_yes, 100);
+    const duplicate = deriveBallots({ ...state, writtenVotes: [...all, all[0]] });
+    assert.ok(duplicate.ballotErrors[2]);
+    assert.equal(state.agendas.at(-1).written_yes, 999);
+});
+
+test('quorum and election result match announcements, including nonvoting attendees', () => {
+    const agenda = { ...general, type: 'election', election_method: 'approval_majority' };
+    const audit = buildTallyAudit({ meetingId: 1, agendas: [folder, agenda], members: voters(10),
+        attendance: [...attending(6, null, true), ...attending(8).slice(6)],
+        mailElectionVotes: attending(6).map(r => ({ ...r, agenda_id: 2, choice: 'yes' })) });
+    assert.match(audit.agendaResults[0].result, /유회/);
+    for (const [method, expected] of [['chair_runoff', /결선 확인/], ['plurality', /다득표 확인/]]) {
+        const declaration = buildDefaultDeclaration({ agenda: { ...agenda, election_method: method },
+            effectiveTotalAttendance: 10, isElection: true, votesYes: 4, votesNo: 6, votesAbstain: 0 });
+        assert.match(declaration, expected);
+        assert.doesNotMatch(declaration, /낙선/);
+    }
+});
+
+test('confirmed vote and adjournment survive changes and manual input, including zero', () => {
+    for (const total of [0, 6]) {
+        const snap = { stats: { total }, votes: { yes: total ? 4 : 0, no: total ? 2 : 0, abstain: 0 },
+            result: total ? 'PASSED' : 'ADJOURNED' };
+        const audit = buildTallyAudit({ agendas: [folder, { ...general, vote_snapshot: snap }],
+            members: voters(10), attendance: attending(10), meetingId: 1 });
+        const [row] = applyManualResults(audit.agendaResults, { 2: { yes: 8, attendanceCount: 10 } }, 'manual');
+        assert.equal(row.attendanceCount, total);
+        assert.deepEqual(row.final, snap.votes);
+        assert.equal(row.result, total ? '가결' : '유회 (성원 미달)');
+        assert.ok(row.changedSinceConfirmation);
+    }
+});
+
+test('meeting-specific exclusions and ballot issuance are respected', () => {
+    const data = { memberJoinedMeetingId: { 3: 5 }, inactiveMemberIdsByMeeting: { 1: [2] } };
+    const groups = [folder, general, { ...folder, id: 5 }];
+    assert.deepEqual(getExcludedMemberIds(data, 1, groups), [2, 3]);
+    assert.deepEqual(getExcludedMemberIds(data, 5, groups), []);
+    assert.equal(areAttendanceListsEqual([{ id: 1, ballot_issued: true }], [{ id: 1, ballot_issued: false }]), false);
+});
+
+test('operator access uses only assigned application metadata', () => {
+    for (const role of ['admin', 'checkin', 'commission', 'projector']) {
+        const user = { app_metadata: { votecast_role: role } };
+        assert.equal(homeFor(user), '/' + role);
+        assert.equal(canAccess(user, 'admin'), role === 'admin');
+        assert.equal(canAccess(user, role), true);
+    }
+    assert.equal(canAccess({ user_metadata: { votecast_role: 'admin' } }, 'admin'), false);
+    assert.equal(canAccess(null, 'commission'), false);
+});
+
+test('vote validation rejects overflow and invalid values, majority threshold holds at boundaries', () => {
+    for (const yes of [13, -1, 1.5]) {
+        assert.equal(getVoteCountSummary({ localVotes: { yes, no: 0, abstain: 0 },
+            effectiveTotalAttendance: 10, totalFixedVotes: 1, hasSplitVoteColumns: true,
+            effectiveOnsiteEligibleCount: 9, isLocalDirty: true }).isApplyDisabled, true);
+    }
+    for (let n = 1; n <= 500; n++) for (let yes = 0; yes <= n; yes++) {
+        assert.equal(calculateAgendaPass(yes, n, false), yes * 2 > n);
+        assert.equal(calculateAgendaPass(yes, n, true), yes * 3 >= n * 2);
+    }
+});

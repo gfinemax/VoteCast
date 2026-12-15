@@ -1,3 +1,4 @@
+import { canAccess, homeFor } from '@/lib/roles';
 import { createServerClient } from '@supabase/ssr';
 import { NextResponse } from 'next/server';
 
@@ -37,22 +38,17 @@ export async function updateSession(request) {
         data: { user },
     } = await supabase.auth.getUser();
 
-    // Protected routes - redirect to login if not authenticated
-    if (
-        !user &&
-        (request.nextUrl.pathname.startsWith('/admin') || request.nextUrl.pathname === '/')
-    ) {
-        const url = request.nextUrl.clone();
-        url.pathname = '/login';
-        return NextResponse.redirect(url);
-    }
-
-    // If user is logged in and tries to access login page, redirect to admin
-    if (user && request.nextUrl.pathname === '/login') {
-        const url = request.nextUrl.clone();
-        url.pathname = '/';
-        return NextResponse.redirect(url);
-    }
-
-    return supabaseResponse;
+    const path = request.nextUrl.pathname;
+    const area = path.split('/')[1];
+    let target;
+    if (!user && path !== '/login') target = '/login';
+    if (user && (path === '/login' || (area && !canAccess(user, area)))) target = homeFor(user);
+    if (!target) return supabaseResponse;
+    const url = request.nextUrl.clone();
+    url.pathname = target;
+    url.search = '';
+    if (!user && path === '/checkin') url.searchParams.set('entry', 'checkin');
+    const response = NextResponse.redirect(url);
+    for (const cookie of supabaseResponse.cookies.getAll()) response.cookies.set(cookie);
+    return response;
 }

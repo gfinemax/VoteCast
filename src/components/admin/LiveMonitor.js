@@ -2,7 +2,9 @@
 
 import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { useStore } from '@/lib/store';
-import { calculateAgendaPass, getAgendaAttendanceDisplayStats, getAgendaVoteBuckets, getAttendanceQuorumTarget, getInactiveMemberIds, getKeyboardNavigableAgendaIds, getMeetingAttendanceStats, normalizeAgendaType } from '@/lib/store';
+import { getElectionRule } from '@/lib/electionRules';
+import { buildDefaultDeclaration, getAgendaIdsForMeeting } from '@/lib/voteCalculations';
+import { calculateAgendaPass, getAgendaAttendanceDisplayStats, getAgendaVoteBuckets, getAttendanceQuorumTarget, getExcludedMemberIds, getKeyboardNavigableAgendaIds, getMeetingAttendanceStats, normalizeAgendaType } from '@/lib/store';
 import { Monitor, CheckCircle2, Play, Settings } from 'lucide-react';
 import AlertModal from '@/components/ui/AlertModal';
 import { useProjector } from '@/components/admin/ProjectorContext';
@@ -91,8 +93,8 @@ export default function LiveMonitor({ mode = 'admin' }) {
     }, [agendas, currentAgendaId, currentAgenda]);
 
     const inactiveMemberIds = useMemo(
-        () => getInactiveMemberIds(voteData, meetingId),
-        [voteData, meetingId]
+        () => getExcludedMemberIds(voteData, meetingId, agendas),
+        [voteData, meetingId, agendas]
     );
     const activeMemberIdSet = useMemo(() => {
         const inactiveMemberIdSet = new Set(inactiveMemberIds);
@@ -178,7 +180,7 @@ export default function LiveMonitor({ mode = 'admin' }) {
 
     useEffect(() => {
         const handleKeyDown = (e) => {
-            if (!shouldHandleGlobalShortcut(e)) return;
+            if (mode === 'commission' || !shouldHandleGlobalShortcut(e)) return;
 
             if (e.key === 'ArrowRight') {
                 e.preventDefault();
@@ -192,7 +194,7 @@ export default function LiveMonitor({ mode = 'admin' }) {
         window.addEventListener('keydown', handleKeyDown);
         return () => window.removeEventListener('keydown', handleKeyDown);
     }, [
-        actions,
+        actions, mode,
     ]);
 
     // Calculate result stats (Snapshot support)
@@ -204,7 +206,7 @@ export default function LiveMonitor({ mode = 'admin' }) {
     });
 
     const totalAttendance = isConfirmed
-        ? (snapshot?.stats?.total > 0 ? snapshot.stats.total : displayStats.total)
+        ? (snapshot?.stats?.total ?? displayStats.total)
         : displayStats.total;
     const votesYes = isConfirmed ? snapshot.votes.yes : liveVoteBuckets.final.yes;
     const votesNo = isConfirmed ? snapshot.votes.no : liveVoteBuckets.final.no;
@@ -217,7 +219,7 @@ export default function LiveMonitor({ mode = 'admin' }) {
     // [WAITING SCREEN LOGIC]
     const liveTotalMembers = activeMembers.length;
     const quorumCount = getAttendanceQuorumTarget(normalizedType, liveTotalMembers);
-    const isTotalQuorumReached = totalAttendance >= quorumCount;
+    const isTotalQuorumReached = displayStats.total >= quorumCount;
     const isElection = normalizedType === 'election';
     const directTarget = Math.ceil(liveTotalMembers * 0.2);
     const directAttendance = displayStats.direct;
@@ -261,27 +263,39 @@ export default function LiveMonitor({ mode = 'admin' }) {
         ? 'bg-emerald-500 text-white shadow-lg shadow-emerald-500/30'
         : 'bg-blue-600 text-white shadow-lg shadow-blue-500/30 hover:bg-blue-500';
     const resultPreviewTitle = currentAgenda?.title;
-    const resultPreviewDeclaration = currentAgenda?.declaration || '';
+    const meetingIds = new Set(getAgendaIdsForMeeting(agendas, meetingId));
+    const electionAgendas = agendas.filter(a => a.type === 'election' && meetingIds.has(a.id));
+    const contest = isElection && getElectionRule(currentAgenda, electionAgendas).isContest;
+    const auto = state.declarationEditState[currentAgendaId]?.isAutoCalc ?? true;
+    const generated = buildDefaultDeclaration({
+        agenda: currentAgenda, effectiveTotalAttendance: totalAttendance, isElection, electionAgendas,
+        isSpecialVote, isQuorumSatisfied, votesYes, votesNo, votesAbstain
+    });
+    const resultPreviewDeclaration = snapshot?.declaration || (auto || contest || !isQuorumSatisfied ? generated : currentAgenda?.declaration || generated);
+    const blocked = !!state.dataConnectionError || !hasSelectedAgenda || (!isConfirmed &&
+        (!!state.ballotErrors[currentAgendaId] || votesYes + votesNo + votesAbstain !== totalAttendance || totalAttendance === 0));
     const resultPreviewVotesYes = votesYes;
     const resultPreviewVotesNo = votesNo;
     const resultPreviewVotesAbstain = votesAbstain;
     const resultPreviewTotalAttendance = totalAttendance;
-    const resultPreviewIsPassed = isPassed;
+    const resultPreviewIsPassed = !contest && isPassed;
     const publishSelectedResult = React.useCallback(() => {
+        if (mode === 'commission') return setShowRestrictionAlert(true);
+        if (blocked) return alert('출석 인원과 투표 원본 및 합계를 확인한 뒤 송출하세요.');
         handleProjectorAction(() => {
             console.log('[VoteResult] Shortcut/Click. Current:', projectorMode);
             actions.setProjectorMode('RESULT', {
                 agendaId: currentAgenda?.id,
                 agendaTitle: currentAgenda?.title,
-                declaration: currentAgenda?.declaration || '',
+                declaration: resultPreviewDeclaration,
                 votesYes,
                 votesNo,
                 votesAbstain,
                 totalAttendance,
-                isPassed
+                isPassed: resultPreviewIsPassed
             });
         });
-    }, [actions, currentAgenda?.declaration, currentAgenda?.id, currentAgenda?.title, handleProjectorAction, isPassed, projectorMode, totalAttendance, votesAbstain, votesNo, votesYes]);
+    }, [actions, mode, blocked, resultPreviewDeclaration, currentAgenda?.id, currentAgenda?.title, handleProjectorAction, resultPreviewIsPassed, projectorMode, totalAttendance, votesAbstain, votesNo, votesYes]);
     const publishSelectedPpt = React.useCallback(() => {
         handleCommissionCheck(() => actions.setProjectorMode('PPT', {
             agendaId: currentAgenda?.id,
@@ -316,28 +330,12 @@ export default function LiveMonitor({ mode = 'admin' }) {
                 return;
             }
 
-            if (e.code !== 'Space' && e.key !== ' ') return;
-
-            if (projectorMode === 'RESULT' && !isSelectedResultOnAir) {
-                e.preventDefault();
-                publishSelectedResult();
-                return;
-            }
-
-            if (isPptModeOnAir && !isSelectedPptOnAir) {
-                e.preventDefault();
-                publishSelectedPpt();
-            }
         };
 
         window.addEventListener('keydown', handleKeyDown);
         return () => window.removeEventListener('keydown', handleKeyDown);
     }, [
         hasSelectedAgenda,
-        isPptModeOnAir,
-        isSelectedPptOnAir,
-        isSelectedResultOnAir,
-        projectorMode,
         publishSelectedPpt,
         publishSelectedResult,
         publishWaitingStatus
@@ -351,7 +349,7 @@ export default function LiveMonitor({ mode = 'admin' }) {
                     <Monitor size={16} className="text-emerald-500" />
                     <span className="tracking-widest text-emerald-500">ON AIR / PREVIEW MONITOR</span>
                 </div>
-                <div className="flex items-center gap-3">
+                {mode !== 'commission' && <div className="flex items-center gap-3">
                     <button
                         onClick={openProjectorWindow}
                         className={`flex items-center gap-2 px-3 py-1 rounded font-semibold text-xs transition-all border ${hasProjectorWindow
@@ -372,7 +370,7 @@ export default function LiveMonitor({ mode = 'admin' }) {
                             <span>송출창 전체 닫기</span>
                         </button>
                     )}
-                </div>
+                </div>}
             </div>
 
             {/* Triple Screen Preview Area */}
@@ -458,7 +456,7 @@ export default function LiveMonitor({ mode = 'admin' }) {
                     {/* Button */}
                     <button
                         onClick={publishSelectedResult}
-                        className={`w-full py-2 px-3 rounded-lg font-semibold text-xs flex items-center justify-center gap-2 transition-all ${resultButtonStateClass}`}
+                        className={`w-full py-2 px-3 rounded-lg font-semibold text-xs flex items-center justify-center gap-2 transition-all ${mode === 'commission' ? 'bg-slate-800/50 text-slate-600 cursor-not-allowed border border-slate-800' : resultButtonStateClass}`}
                     >
                         {projectorMode === 'ADJUSTING' ? <Settings size={14} className="animate-spin" /> : <Play size={14} />}
                         <span>{projectorMode === 'ADJUSTING' ? '화면 켜기 (대기중)' : '선택 안건 결과 송출'}</span>
@@ -533,7 +531,7 @@ export default function LiveMonitor({ mode = 'admin' }) {
                                 <div className="text-[5px] font-medium text-slate-400 mb-0.5">현재 집계 인원</div>
                                 <div className="relative flex items-baseline justify-center mb-0.5">
                                     <span className="text-[28px] font-black leading-none tracking-tighter text-white tabular-nums drop-shadow-sm">
-                                        {totalAttendance}
+                                        {displayStats.total}
                                     </span>
                                     <span className="absolute left-full bottom-1 ml-0.5 text-[6px] text-slate-500 font-light whitespace-nowrap">명</span>
                                 </div>
@@ -549,11 +547,11 @@ export default function LiveMonitor({ mode = 'admin' }) {
                             <div className="w-full bg-slate-800/50 rounded p-1 px-3 border border-white/5 flex flex-col gap-0.5 mb-0.5">
                                 <div className="flex justify-between items-end text-[4px] text-slate-400 mb-[1px]">
                                     <span><span className="font-bold text-white">전체 성원</span> ({quorumLabel})</span>
-                                    <div><span className="font-bold text-white">{totalAttendance}</span><span className="mx-0.5">/</span>{quorumCount}명</div>
+                                    <div><span className="font-bold text-white">{displayStats.total}</span><span className="mx-0.5">/</span>{quorumCount}명</div>
                                 </div>
                                 <div className="w-full h-[2px] bg-slate-700 rounded-full overflow-hidden relative shadow-inner">
                                     <div className="absolute top-0 bottom-0 w-[0.5px] bg-white/30 z-20 border-r border-black/20" style={{ left: quorumLinePosition }}></div>
-                                    <div className={`h-full transition-all duration-1000 ease-out ${isTotalQuorumReached ? 'bg-gradient-to-r from-emerald-600 to-emerald-400' : 'bg-gradient-to-r from-blue-900 to-blue-500'}`} style={{ width: `${Math.min(100, (totalAttendance / (liveTotalMembers || 1)) * 100)}%` }}></div>
+                                    <div className={`h-full transition-all duration-1000 ease-out ${isTotalQuorumReached ? 'bg-gradient-to-r from-emerald-600 to-emerald-400' : 'bg-gradient-to-r from-blue-900 to-blue-500'}`} style={{ width: `${Math.min(100, (displayStats.total / (liveTotalMembers || 1)) * 100)}%` }}></div>
                                 </div>
 
                                 {isElection && (
@@ -621,7 +619,7 @@ export default function LiveMonitor({ mode = 'admin' }) {
                 isOpen={showRestrictionAlert}
                 onClose={() => setShowRestrictionAlert(false)}
                 title="🚫 권한 제한 알림"
-                message={`선거관리위원회(심사) 계정은 '투표 결과' 송출만 가능합니다.\n\n성원 현황 및 안건 설명은 총회 관리자(Admin) 권한입니다.`}
+                message="선관위 화면에서는 투표 결과를 입력하고 확정할 수 있습니다. 화면 송출은 총회 관리자에게 요청하세요."
             />
         </div>
     );

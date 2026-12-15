@@ -3,7 +3,6 @@
 import React from 'react';
 import Link from 'next/link';
 import { useStore } from '@/lib/store';
-import { getAgendaAttendanceDisplayStats, getAgendaVoteBuckets, getInactiveMemberIds, getMeetingAttendanceStats } from '@/lib/store';
 import { AlertTriangle, ClipboardCheck, Settings, UserCheck, Users } from 'lucide-react';
 import FullscreenToggle from '@/components/ui/FullscreenToggle';
 import DashboardLayout from '@/components/admin/DashboardLayout';
@@ -14,102 +13,7 @@ import AudioPlayer from '@/components/admin/AudioPlayer';
 import AuthStatus from '@/components/ui/AuthStatus';
 
 export default function AdminPage() {
-    const { state, actions } = useStore();
-    const { voteData, currentAgendaId, agendas, projectorMode, attendance, members, mailElectionVotes, dataConnectionError, lastDataSyncAt } = state;
-    const currentAgenda = agendas.find(a => a.id === currentAgendaId);
-
-    // 1. Identify Context (Meeting/Folder) for stats
-    const meetingId = React.useMemo(() => {
-        if (!currentAgenda) return null;
-        if (currentAgenda.type === 'folder') return currentAgenda.id;
-        const currentIndex = agendas.findIndex(a => a.id === currentAgendaId);
-        for (let i = currentIndex - 1; i >= 0; i--) {
-            if (agendas[i].type === 'folder') return agendas[i].id;
-        }
-        return null;
-    }, [agendas, currentAgendaId, currentAgenda]);
-
-    const inactiveMemberIds = React.useMemo(
-        () => getInactiveMemberIds(voteData, meetingId),
-        [voteData, meetingId]
-    );
-
-    const activeMemberIdSet = React.useMemo(() => {
-        const inactiveMemberIdLookup = new Set(inactiveMemberIds);
-        return new Set(
-            members
-                .filter((member) => member.is_active !== false && !inactiveMemberIdLookup.has(member.id))
-                .map((member) => member.id)
-        );
-    }, [inactiveMemberIds, members]);
-
-    // 2. Derive LIVE stats (Instead of relying on voteData)
-    const meetingStats = React.useMemo(() => {
-        return getMeetingAttendanceStats(attendance, meetingId, activeMemberIdSet);
-    }, [activeMemberIdSet, attendance, meetingId]);
-    const displayStats = React.useMemo(() => getAgendaAttendanceDisplayStats({
-        agenda: currentAgenda,
-        meetingStats,
-        meetingId,
-        attendance,
-        mailElectionVotes,
-        activeMemberIdSet
-    }), [activeMemberIdSet, attendance, currentAgenda, mailElectionVotes, meetingId, meetingStats]);
-
-    // Pass Logic based on Vote Type
-    const normalizeType = (type) => {
-        if (type === 'general') return 'majority';
-        if (type === 'special') return 'twoThirds';
-        return type || 'majority';
-    };
-    const currentAgendaType = normalizeType(currentAgenda?.type);
-    const isSpecialVote = currentAgendaType === 'twoThirds';
-    const totalAttendance = displayStats.total;
-    const passThreshold = isSpecialVote ? Math.ceil(totalAttendance * (2 / 3)) : (totalAttendance / 2);
-    const voteBuckets = getAgendaVoteBuckets(currentAgenda, {
-        mailElectionVotes,
-        activeMemberIdSet
-    });
-    const votesYes = voteBuckets.final.yes;
-    const votesNo = voteBuckets.final.no;
-    const votesAbstain = voteBuckets.final.abstain;
-    const isPassed = votesYes >= passThreshold;
-
-    const totalVotesCast = voteBuckets.final.yes + voteBuckets.final.no + voteBuckets.final.abstain;
-    const isVoteCountValid = totalAttendance === totalVotesCast;
-
-    const handlePublish = () => {
-        if (!isVoteCountValid) {
-            if (!confirm("참석자 수와 투표 수 합계가 일치하지 않습니다. 그래도 송출하시겠습니까?")) return;
-        }
-        actions.setProjectorMode('RESULT', {
-            ...voteData,
-            agendaId: currentAgenda.id,
-            totalAttendance,
-            agendaTitle: currentAgenda.title,
-            declaration: currentAgenda.declaration || '',
-            votesYes,
-            votesNo,
-            votesAbstain,
-            isPassed,
-            timestamp: new Date().toLocaleTimeString()
-        });
-        alert("결과 화면 송출을 시작했습니다.");
-    };
-
-    const handleProjectorWaiting = () => {
-        actions.setProjectorMode('WAITING', {
-            ...voteData,
-            totalAttendance
-        });
-    };
-
-    const handleProjectorPPT = () => {
-        actions.setProjectorMode('PPT', { agendaTitle: currentAgenda.title });
-    };
-
-
-
+    const { state: { dataConnectionError, lastDataSyncAt } } = useStore();
     return (
         <DashboardLayout
             title="총회관리자"

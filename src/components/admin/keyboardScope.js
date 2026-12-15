@@ -7,7 +7,7 @@ export const isEditableKeyTarget = (target) => {
 };
 
 export const shouldHandleGlobalShortcut = (event) => {
-    if (event.isComposing || event.altKey || event.ctrlKey || event.metaKey) {
+    if (document.querySelector('[aria-modal=true]') || event.isComposing || event.altKey || event.ctrlKey || event.metaKey) {
         return false;
     }
 

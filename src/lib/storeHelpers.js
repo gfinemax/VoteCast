@@ -36,3 +36,15 @@ export const getMeetingAdmissionStatus = (voteData = {}, meetingId) => {
     if (!meetingId || !voteData?.meetingAdmissionStatus) return 'idle';
     return voteData.meetingAdmissionStatus[meetingId] || 'idle';
 };
+
+export function getExcludedMemberIds(voteData, meetingId, agendas) {
+    const ids = new Set(getInactiveMemberIds(voteData, meetingId));
+    const folders = agendas.filter(item => item.type === 'folder').map(item => String(item.id));
+    const index = folders.indexOf(String(meetingId));
+    if (index >= 0) {
+        for (const [id, joined] of Object.entries(voteData?.memberJoinedMeetingId || {})) {
+            if (folders.indexOf(String(joined)) > index) ids.add(Number(id));
+        }
+    }
+    return [...ids];
+}

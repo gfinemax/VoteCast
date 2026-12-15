@@ -3,7 +3,6 @@
 import React, { useState, useEffect, useRef, createContext, useContext } from 'react';
 import { buildDefaultDeclaration, calculateAgendaPass } from './voteCalculations';
 import {
-    createInitialState,
     getVoteDataSyncVersion,
     INITIAL_DATA,
     normalizeProjectorModeValue,
@@ -14,12 +13,9 @@ import {
     queryWithRetry,
     updateSystemSettingsWithRetry
 } from './storeSupabase';
-import { reconcileWrittenVoteAgendaCounts } from './storeWrittenVoteReconciliation';
+import { deriveBallots } from './storeWrittenVoteReconciliation';
 import {
     useAttendancePollingFallback,
-    useProjectorSessionPersistence,
-    useProjectorSystemSettingsPolling,
-    useWrittenVoteReconciliationPolling
 } from './storeLifecycleEffects';
 import { useInitialStoreData } from './storeInitialLoad';
 import { useStoreRealtimeSubscriptions } from './storeRealtimeEffects';
@@ -33,10 +29,11 @@ import {
 import {
     getInactiveMemberIds,
     getMeetingAdmissionStatus,
-    getMemberJoinedMeetingId
+    getExcludedMemberIds
 } from './storeHelpers';
 import {
     getAgendaTypeLocks,
+    getAgendaIdsForMeeting,
     getKeyboardNavigableAgendaIds
 } from './storeAgendaUtils';
 import {
@@ -50,7 +47,9 @@ import {
 import {
     deleteAgendaById,
     deleteMemberById,
-    fetchAgendaById,
+    fetchProjectorState,
+    fetchWrittenVotes,
+    trackRevision,
     fetchAgendaOrderRowsFrom,
     fetchAgendas,
     fetchAttendance,
@@ -104,20 +103,20 @@ export {
 export { getKeyboardNavigableAgendaIds } from './storeAgendaUtils';
 
 // Re-export getInactiveMemberIds for consumer pages
-export { getInactiveMemberIds } from './storeHelpers';
+export { getInactiveMemberIds, getExcludedMemberIds } from './storeHelpers';
 
 // Create Context
 const StoreContext = createContext(null);
 
 // Provider Component
-export function StoreProvider({ children }) {
-    const [state, setState] = useState(createInitialState);
+export function StoreProvider({ children, role }) {
+    const [state, setState] = useState(INITIAL_DATA);
     const [isInitialized, setIsInitialized] = useState(false);
     const isReorderingAgendasRef = useRef(false);
-    const suppressAgendaRealtimeUntilRef = useRef(0);
     const stateRef = useRef(state);
     const pendingAttendanceOpsRef = useRef(new Set());
-    const windowSyncIdRef = useRef(`window-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`);
+    const [windowId] = useState(() => crypto.randomUUID?.() || String(Math.random()));
+    const windowSyncIdRef = useRef(windowId);
     const broadcastChannelRef = useRef(null);
     const systemSettingsChannelRef = useRef(null);
     const agendaBroadcastChannelRef = useRef(null);
@@ -129,8 +128,6 @@ export function StoreProvider({ children }) {
     useEffect(() => {
         stateRef.current = state;
     }, [state]);
-
-    useProjectorSessionPersistence(state);
 
     const createNextSystemSyncVersion = React.useCallback(() => {
         const nextVersion = Math.max(
@@ -146,7 +143,7 @@ export function StoreProvider({ children }) {
     const createStampedVoteData = React.useCallback((voteData = {}, syncVersion = createNextSystemSyncVersion()) => {
         lastAppliedSystemSyncVersionRef.current = Math.max(lastAppliedSystemSyncVersionRef.current, syncVersion);
         nextSystemSyncVersionRef.current = Math.max(nextSystemSyncVersionRef.current, syncVersion);
-        return stampVoteDataWithSyncVersion(voteData, syncVersion);
+        return trackRevision(stampVoteDataWithSyncVersion(voteData, syncVersion), getVoteDataSyncVersion(voteData));
     }, [createNextSystemSyncVersion]);
 
     const shouldApplySystemSettings = React.useCallback((settings, options = {}) => {
@@ -199,22 +196,24 @@ export function StoreProvider({ children }) {
     }, [shouldApplySystemSettings]);
 
     const refreshSystemSettingsFromDb = React.useCallback(async (options = {}) => {
-        const settings = await fetchSystemSettingsWithRetry('Failed to refresh system settings');
+        const settings = await fetchSystemSettingsWithRetry('Failed to refresh system settings', { retries: options.retries });
         if (!settings) {
             return null;
         }
 
-        if (settings.projector_mode === 'ADJUSTING') {
-            await updateSystemSettingsWithRetry(
-                { projector_mode: 'RESULT' },
-                'Failed to normalize projector mode'
-            );
-            settings.projector_mode = 'RESULT';
-        }
-
+        if (options.recover) lastAppliedSystemSyncVersionRef.current = 0;
         applySystemSettingsToState(settings, options);
         return settings;
     }, [applySystemSettingsToState]);
+
+    useEffect(() => {
+        const recover = () => {
+            refreshSystemSettingsFromDb({ recover: true, preserveCurrentMeetingId: true });
+            setState(prev => ({ ...prev, saveWarning: '설정 저장 실패. 최신 자료를 다시 확인해 주세요.' }));
+        };
+        window.addEventListener('votecast-settings-conflict', recover);
+        return () => window.removeEventListener('votecast-settings-conflict', recover);
+    }, [refreshSystemSettingsFromDb]);
 
     const broadcastSystemSettingsSync = React.useCallback((overrides = {}) => {
         broadcastSystemSettingsMessage({
@@ -234,11 +233,6 @@ export function StoreProvider({ children }) {
         });
     }, []);
 
-    useProjectorSystemSettingsPolling({
-        isInitialized,
-        refreshSystemSettingsFromDb
-    });
-
     useSystemSettingsWindowSync({
         windowSyncIdRef,
         lastAppliedSystemSyncVersionRef,
@@ -253,7 +247,10 @@ export function StoreProvider({ children }) {
             const editingAgendaIds = Object.keys(prev.declarationEditState || {})
                 .filter((id) => prev.declarationEditState[id]?.isEditing);
 
+            const current = new Map(prev.agendas.map(item => [item.id, item]));
             const mergedAgendas = rows.map((agenda) => {
+                const existing = current.get(agenda.id);
+                if (agenda.vote_revision != null && existing?.vote_revision >= agenda.vote_revision) return existing;
                 const normalizedAgenda = normalizeAgendaRecord(agenda, {
                     mailElectionVotes: stateRef.current.mailElectionVotes
                 });
@@ -293,125 +290,68 @@ export function StoreProvider({ children }) {
         return data;
     }, [applyAgendaRowsToState]);
 
-    const refreshAttendanceFromDb = React.useCallback(async () => {
-        const data = await queryWithRetry(
-            fetchAttendance,
-            'Failed to refresh attendance'
-        );
-
-        if (!data) return null;
-        const rows = (data || []).map(normalizeAttendanceRecord);
-        setState((prev) => {
-            if (areAttendanceListsEqual(prev.attendance, rows)) {
-                return prev;
-            }
-
-            return {
-                ...prev,
-                attendance: rows
-            };
-        });
-
-        return rows;
-    }, []);
-
-    const refreshMailElectionVotesFromDb = React.useCallback(async () => {
-        const data = await queryWithRetry(
-            fetchMailElectionVotes,
-            'Failed to refresh mail election votes',
-            { suppressCodes: ['42P01'] }
-        );
-
-        if (!data) return null;
-        const rows = data || [];
-        setState((prev) => {
-            if (
-                prev.mailElectionVotes.length === rows.length
-                && prev.mailElectionVotes.every((vote, index) => (
-                    vote.id === rows[index]?.id
-                    && vote.choice === rows[index]?.choice
-                ))
-            ) {
-                return prev;
-            }
-
-            return {
-                ...prev,
-                mailElectionVotes: rows
-            };
-        });
-
-        return rows;
-    }, []);
-
-    const reconcileAgendaVoteCountsFromWrittenVotes = React.useCallback((agendaRows = null, context = {}) => (
-        reconcileWrittenVoteAgendaCounts({
-            agendaRows,
-            context,
-            stateSnapshot: stateRef.current,
-            suppressAgendaRealtimeUntilRef
-        })
-    ), []);
-
-    const syncAgendaForWrittenVote = React.useCallback(async (agendaId) => {
-        if (!agendaId) return;
-
-        const targetAgenda = stateRef.current.agendas.find((agenda) => agenda.id === agendaId);
-        if (!targetAgenda) {
-            // Agenda not in local state yet — just refresh everything
-            await refreshAgendasFromDb();
-            return;
+    const inFlight = useRef(null);
+    const refreshBallots = React.useCallback(async () => {
+        // Coalesce event bursts but always fetch once more after an overlapping commit.
+        if (inFlight.current) {
+            inFlight.current.again = true;
+            return inFlight.current.promise;
         }
+        const job = { again: false };
+        inFlight.current = job;
+        job.promise = (async () => {
+            let result;
+            do {
+                job.again = false;
+                const [agendas, rows, mailElectionVotes, writtenVotes] = await Promise.all([
+                    queryWithRetry(fetchAgendas, '안건 조회 실패'),
+                    queryWithRetry(fetchAttendance, '출석 조회 실패'),
+                    queryWithRetry(fetchMailElectionVotes, '우편투표 조회 실패'),
+                    queryWithRetry(fetchWrittenVotes, '서면투표 조회 실패')
+                ]);
+                if (!agendas || !rows || !mailElectionVotes || !writtenVotes) {
+                    result = null;
+                    setState(prev => ({ ...prev, dataConnectionError: '출석·투표 원본을 확인할 수 없어 확정을 중지했습니다.' }));
+                    continue;
+                }
+                const next = { attendance: rows.map(normalizeAttendanceRecord), mailElectionVotes, writtenVotes };
+                result = { ...next, agendas };
+                if (!isReorderingAgendasRef.current) applyAgendaRowsToState(agendas);
+                setState(prev => {
+                    if (!prev.dataConnectionError && areAttendanceListsEqual(prev.attendance, next.attendance)
+                        && areAgendaListsEqual(prev.mailElectionVotes, next.mailElectionVotes)
+                        && areAgendaListsEqual(prev.writtenVotes, next.writtenVotes)) return prev;
+                    return { ...prev, ...next, dataConnectionError: null, lastDataSyncAt: new Date().toISOString() };
+                });
+            } while (job.again);
+            return result;
+        })().finally(() => { inFlight.current = null; });
+        return job.promise;
+    }, [applyAgendaRowsToState]);
 
-        // Reconcile acts as a safety net (e.g. if the RPC didn't update agendas)
-        await reconcileAgendaVoteCountsFromWrittenVotes([targetAgenda]);
-        // Always refresh local state from DB — the RPC may have already updated
-        // agendas correctly (so reconcile found no mismatch), but our local
-        // state still has the old values.
-        await refreshAgendasFromDb();
-    }, [reconcileAgendaVoteCountsFromWrittenVotes, refreshAgendasFromDb]);
-
-    useInitialStoreData({
-        stateRef,
-        setState,
-        setIsInitialized,
-        reconcileAgendaVoteCountsFromWrittenVotes,
-        refreshSystemSettingsFromDb
-    });
+    useInitialStoreData({ setState, setIsInitialized, refreshBallots, refreshSystemSettingsFromDb });
 
     useStoreRealtimeSubscriptions({
         windowSyncIdRef,
         systemSettingsChannelRef,
         attendanceSyncChannelRef,
         isReorderingAgendasRef,
-        suppressAgendaRealtimeUntilRef,
         stateRef,
         setState,
         applySystemSettingsToState,
         refreshAgendasFromDb,
-        refreshMailElectionVotesFromDb,
-        refreshSystemSettingsFromDb,
-        syncAgendaForWrittenVote,
-        reconcileAgendaVoteCountsFromWrittenVotes
+        refreshBallots,
+        refreshSystemSettingsFromDb
     });
-
-    useAttendancePollingFallback({
-        isInitialized,
-        setState,
-        refreshMailElectionVotesFromDb
-    });
-
-    useWrittenVoteReconciliationPolling({
-        isInitialized,
-        stateRef,
-        reconcileAgendaVoteCountsFromWrittenVotes,
-        refreshAgendasFromDb
+    const syncNotice = useAttendancePollingFallback({
+        isInitialized, refreshBallots, refreshSystemSettingsFromDb, setState
     });
 
     const setAgendaById = React.useCallback(async (id) => {
         console.log('[setAgenda] Called with ID:', id);
 
-        const targetAgenda = stateRef.current.agendas.find(a => a.id === id);
+        const ballotState = deriveBallots(stateRef.current);
+        const targetAgenda = ballotState.agendas.find(a => a.id === id);
         if (!targetAgenda) {
             console.log('[setAgenda] ERROR: targetAgenda not found!');
             return;
@@ -423,12 +363,6 @@ export function StoreProvider({ children }) {
 
         const vData = stateRef.current.voteData || {};
         const currentMembers = stateRef.current.members || [];
-        const inactiveMemberIdSet = new Set(getInactiveMemberIds(vData));
-        const activeMemberIdSet = new Set(
-            currentMembers
-                .filter((member) => member.is_active !== false && !inactiveMemberIdSet.has(member.id))
-                .map((member) => member.id)
-        );
         let targetMeetingId = null;
         if (targetAgenda.type === 'folder') {
             targetMeetingId = targetAgenda.id;
@@ -441,16 +375,24 @@ export function StoreProvider({ children }) {
                 }
             }
         }
+        const inactiveMemberIdSet = new Set(getExcludedMemberIds(vData, targetMeetingId, stateRef.current.agendas));
+        const activeMemberIdSet = new Set(
+            currentMembers
+                .filter((member) => member.is_active !== false && !inactiveMemberIdSet.has(member.id))
+                .map((member) => member.id)
+        );
         const meetingStats = getMeetingAttendanceStats(stateRef.current.attendance, targetMeetingId, activeMemberIdSet);
         const attendanceStats = getAgendaAttendanceDisplayStats({
             agenda: targetAgenda,
             meetingStats,
-            mailElectionVotes: stateRef.current.mailElectionVotes,
+            meetingId: targetMeetingId,
+            attendance: stateRef.current.attendance,
+            mailElectionVotes: ballotState.mailElectionVotes,
             activeMemberIdSet
         });
         const total = attendanceStats.total;
         const voteBuckets = getAgendaVoteBuckets(targetAgenda, {
-            mailElectionVotes: stateRef.current.mailElectionVotes,
+            mailElectionVotes: ballotState.mailElectionVotes,
             activeMemberIdSet
         });
         const votesYes = voteBuckets.final.yes;
@@ -463,7 +405,9 @@ export function StoreProvider({ children }) {
         const isDirectSatisfied = newType !== 'election' || attendanceStats.direct >= directTarget;
         const isQuorumSatisfied = total >= quorumTarget && isDirectSatisfied;
 
-        const defaultDecl = buildDefaultDeclaration({
+        const ids = new Set(getAgendaIdsForMeeting(ballotState.agendas, targetMeetingId));
+        const defaultDecl = targetAgenda.vote_snapshot?.declaration ?? buildDefaultDeclaration({
+            electionAgendas: ballotState.agendas.filter(a => ids.has(a.id) && a.type === 'election'),
             agenda: targetAgenda,
             effectiveTotalAttendance: total,
             isElection: isElectionStore,
@@ -523,6 +467,16 @@ export function StoreProvider({ children }) {
         );
     }, [broadcastSystemSettingsSync, createStampedVoteData]);
 
+    const runAttendance = React.useCallback((method, args) => {
+        const handlers = createAttendanceActions({
+            getState: () => stateRef.current,
+            getPending: () => pendingAttendanceOpsRef.current,
+            getChannel: () => attendanceSyncChannelRef.current,
+            refreshBallots
+        });
+        return handlers[method](...args);
+    }, [refreshBallots]);
+
     // Actions
     const actions = React.useMemo(() => ({
         // Local Admin View Switcher
@@ -531,17 +485,6 @@ export function StoreProvider({ children }) {
         },
 
         // Global Admission Control (Admin Only)
-        setActiveMeeting: async (id) => {
-            // Optimistic
-            setState(prev => ({ ...prev, activeMeetingId: id }));
-            // DB Update
-            const { error } = await updateSystemSettings({ active_meeting_id: id });
-            if (error) console.error("Failed to set active meeting:", error);
-            else {
-                broadcastSystemSettingsSync({ active_meeting_id: id });
-            }
-        },
-
         setMeetingAdmissionStatus: async (meetingId, status) => {
             // status: 'idle' | 'open' | 'closed'
             if (!meetingId) return;
@@ -556,32 +499,16 @@ export function StoreProvider({ children }) {
                 }
             });
 
-            if (status === 'open') {
-                // Opening admission: also set as active meeting
-                setState(prev => ({ ...prev, activeMeetingId: meetingId, voteData: newVoteData }));
-                const { error } = await updateSystemSettings({ active_meeting_id: meetingId, vote_data: newVoteData });
-                if (error) console.error('Failed to set meeting admission status:', error);
-                else broadcastSystemSettingsSync({ active_meeting_id: meetingId, vote_data: newVoteData });
-            } else if (status === 'closed') {
-                // Closing admission: clear activeMeetingId if it was this meeting
-                const shouldClear = stateRef.current.activeMeetingId === meetingId;
-                setState(prev => ({
-                    ...prev,
-                    activeMeetingId: shouldClear ? null : prev.activeMeetingId,
-                    voteData: newVoteData
-                }));
-                const updates = { vote_data: newVoteData };
-                if (shouldClear) updates.active_meeting_id = null;
-                const { error } = await updateSystemSettings(updates);
-                if (error) console.error('Failed to set meeting admission status:', error);
-                else broadcastSystemSettingsSync(updates);
-            } else {
-                // idle
-                setState(prev => ({ ...prev, voteData: newVoteData }));
-                const { error } = await updateSystemSettings({ vote_data: newVoteData });
-                if (error) console.error('Failed to set meeting admission status:', error);
-                else broadcastSystemSettingsSync({ vote_data: newVoteData });
+            const active = stateRef.current.activeMeetingId;
+            const nextActive = status === 'open' ? meetingId : (active === meetingId ? null : active);
+            if (status === 'open' && active && active !== meetingId && meetingAdmissionStatus[active] === 'open') {
+                newVoteData.meetingAdmissionStatus[active] = 'closed';
             }
+            const updates = { active_meeting_id: nextActive, vote_data: newVoteData };
+            const { error } = await updateSystemSettings(updates);
+            if (error) return;
+            setState(prev => ({ ...prev, activeMeetingId: nextActive, voteData: newVoteData }));
+            broadcastSystemSettingsSync(updates);
         },
 
         setRosterConfirmedStatus: async (meetingId, isConfirmed) => {
@@ -603,16 +530,10 @@ export function StoreProvider({ children }) {
             else broadcastSystemSettingsSync({ vote_data: newVoteData });
         },
 
-        ...createAttendanceActions({
-            stateRef,
-            setState,
-            pendingAttendanceOpsRef,
-            attendanceSyncChannelRef,
-            refreshAgendasFromDb,
-            refreshAttendanceFromDb,
-            refreshMailElectionVotesFromDb,
-            reconcileAgendaVoteCountsFromWrittenVotes
-        }),
+        checkInMember: (...args) => runAttendance('checkInMember', args),
+        replaceCheckInMember: (...args) => runAttendance('replaceCheckInMember', args),
+        cancelCheckInMember: (...args) => runAttendance('cancelCheckInMember', args),
+        getCheckInDetails: (...args) => runAttendance('getCheckInDetails', args),
         addAgenda: async (newAgenda, insertAfterOrderIndex = null) => {
             // Optimistic ID (temp) - ensuring it doesn't collide with real IDs (usually small integers)
             const tempId = Date.now();
@@ -699,90 +620,18 @@ export function StoreProvider({ children }) {
                 return { ok: true, skipped: true };
             }
 
-            let nextAgendas = null;
+            const { id, ...fields } = normalizedUpdatedAgenda;
+            const { data, error } = await updateAgendaFields(id, fields, currentAgenda);
+            if (error || !data) {
+                await refreshAgendasFromDb();
+                return { ok: false, error: error?.code === 'PGRST116'
+                    ? new Error('다른 단말에서 안건을 수정했습니다. 최신 값을 확인하세요.') : error };
+            }
             setState(prev => ({
                 ...prev,
-                agendas: (() => {
-                    nextAgendas = prev.agendas.map((agenda) => (
-                        agenda.id === updatedAgenda.id ? { ...agenda, ...normalizedAgenda } : agenda
-                    ));
-                    return nextAgendas;
-                })()
+                agendas: prev.agendas.map(a => a.id === id ? data : a)
             }));
-            if (nextAgendas) {
-                broadcastAgendaRowsSync(nextAgendas);
-            }
-
-            // Only send explicitly changed fields to the DB (NOT all agenda fields).
-            // This prevents accidental overwrites of written_yes/no/abstain columns,
-            // which are managed exclusively by the check_in_member RPC and reconcile logic.
-            const { id, ...passedFields } = normalizedUpdatedAgenda;
-            const dbFields = { ...passedFields };
-
-            // When onsite vote fields change, include the derived votes_* totals
-            const onsiteVoteFields = ['onsite_yes', 'onsite_no', 'onsite_abstain'];
-            const legacyVoteFields = ['votes_yes', 'votes_no', 'votes_abstain'];
-            const hasOnsiteChange = onsiteVoteFields.some(f => Object.prototype.hasOwnProperty.call(passedFields, f));
-            const hasLegacyChange = legacyVoteFields.some(f => Object.prototype.hasOwnProperty.call(passedFields, f));
-
-            if (hasOnsiteChange) {
-                // Recompute legacy totals from the merged (up-to-date) values
-                dbFields.votes_yes = normalizedAgenda.votes_yes;
-                dbFields.votes_no = normalizedAgenda.votes_no;
-                dbFields.votes_abstain = normalizedAgenda.votes_abstain;
-            } else if (hasLegacyChange) {
-                // Non-split mode: use the values as-is from the merged agenda
-                dbFields.votes_yes = normalizedAgenda.votes_yes;
-                dbFields.votes_no = normalizedAgenda.votes_no;
-                dbFields.votes_abstain = normalizedAgenda.votes_abstain;
-            }
-
-            suppressAgendaRealtimeUntilRef.current = Date.now() + 1000;
-            const { error } = await updateAgendaFields(id, dbFields);
-            if (error) {
-                console.error("FAILED to update Agenda:", error);
-                let revertedAgendas = null;
-                setState(prev => ({
-                    ...prev,
-                    agendas: (() => {
-                        revertedAgendas = prev.agendas.map((agenda) => (
-                            agenda.id === id ? currentAgenda : agenda
-                        ));
-                        return revertedAgendas;
-                    })()
-                }));
-                if (revertedAgendas) {
-                    broadcastAgendaRowsSync(revertedAgendas);
-                }
-                return { ok: false, error };
-            }
-
-            if (Object.prototype.hasOwnProperty.call(normalizedUpdatedAgenda, 'type')) {
-                const { data: refreshedAgenda, error: refreshError } = await fetchAgendaById(id);
-
-                if (refreshError) {
-                    console.error('FAILED to refresh agenda after type update:', refreshError);
-                } else if (refreshedAgenda) {
-                    const normalizedRefreshedAgenda = normalizeAgendaRecord(refreshedAgenda, {
-                        mailElectionVotes: stateRef.current.mailElectionVotes
-                    });
-                    let refreshedAgendas = null;
-                    setState(prev => ({
-                        ...prev,
-                        agendas: (() => {
-                            refreshedAgendas = prev.agendas.map((agenda) => (
-                                agenda.id === id ? normalizedRefreshedAgenda : agenda
-                            ));
-                            return refreshedAgendas;
-                        })()
-                    }));
-                    if (refreshedAgendas) {
-                        broadcastAgendaRowsSync(refreshedAgendas);
-                    }
-                }
-            }
-
-            return { ok: true };
+            return { ok: true, data };
         },
 
         deleteAgenda: async (id) => {
@@ -996,11 +845,9 @@ export function StoreProvider({ children }) {
                 agendaTypeLocks: nextLocks
             });
 
+            const { error, data } = await updateSystemSettings({ vote_data: newVoteData });
+            if (error || !data) throw error || new Error('저장된 설정을 확인할 수 없습니다.');
             setState(prev => ({ ...prev, voteData: newVoteData }));
-
-            const { error } = await updateSystemSettings({ vote_data: newVoteData });
-
-            if (error) throw error;
             broadcastSystemSettingsSync({ vote_data: newVoteData });
         },
 
@@ -1076,14 +923,10 @@ export function StoreProvider({ children }) {
             const currentVoteData = stateRef.current.voteData;
             const newVoteData = createStampedVoteData({ ...currentVoteData, [field]: value });
 
+            const { error, data } = await updateSystemSettings({ vote_data: newVoteData });
+            if (error || !data) throw error || new Error('저장된 설정을 확인할 수 없습니다.');
             setState(prev => ({ ...prev, voteData: newVoteData }));
-
-            const { error } = await updateSystemSettings({ vote_data: newVoteData });
-
-            if (error) console.error("Update VoteData Error:", error);
-            else {
-                broadcastSystemSettingsSync({ vote_data: newVoteData });
-            }
+            broadcastSystemSettingsSync({ vote_data: newVoteData });
         },
 
         updatePresentationPage: async (delta) => {
@@ -1264,10 +1107,17 @@ export function StoreProvider({ children }) {
         },
 
         resetHelper: async () => { }
-    }), [broadcastAgendaRowsSync, broadcastSystemSettingsSync, createStampedVoteData, reconcileAgendaVoteCountsFromWrittenVotes, refreshAgendasFromDb, refreshAttendanceFromDb, refreshMailElectionVotesFromDb, setAgendaById]); // Actions are stable because they use stateRef to access current state values
+    }), [runAttendance, broadcastSystemSettingsSync, createStampedVoteData, refreshAgendasFromDb, setAgendaById]); // Actions are stable because they use stateRef to access current state values
 
+    const { agendas, members, attendance, writtenVotes, mailElectionVotes, voteData } = state;
+    const resolved = React.useMemo(() => deriveBallots({
+        agendas, members, attendance, writtenVotes, mailElectionVotes, voteData
+    }), [agendas, members, attendance, writtenVotes, mailElectionVotes, voteData]);
+
+    if (!isInitialized) return <div className="p-8 text-center">{state.dataConnectionError || '총회 자료를 확인하고 있습니다…'}</div>;
     return (
-        <StoreContext.Provider value={{ state, actions }}>
+        <StoreContext.Provider value={{ state: { ...state, ...resolved, role, dataConnectionError: syncNotice || state.dataConnectionError }, actions }}>
+            {state.saveWarning && <button className="fixed top-0 inset-x-0 z-[200] bg-rose-700 text-white p-3" onClick={() => setState(prev => ({ ...prev, saveWarning: null }))}>{state.saveWarning} ×</button>}
             {children}
         </StoreContext.Provider>
     );
@@ -1280,4 +1130,35 @@ export function useStore() {
         throw new Error('useStore must be used within a StoreProvider');
     }
     return context;
+}
+
+// The projector never subscribes to individual ballots or the member directory.
+export function ProjectorStoreProvider({ children }) {
+    const [state, setState] = useState(null);
+    const [offline, setOffline] = useState(false);
+    useEffect(() => {
+        let disposed = false;
+        let timer;
+        let previous;
+        const refresh = async () => {
+            const result = await queryWithRetry(fetchProjectorState, '송출 정보 조회 실패', { retries: 0 });
+            if (disposed) return;
+            setOffline(!result);
+            if (result) {
+                const serialized = JSON.stringify(result);
+                if (previous !== serialized) {
+                    previous = serialized;
+                    setState({ ...result, projectorMode: normalizeProjectorModeValue(result.projectorMode) });
+                }
+            }
+            timer = setTimeout(refresh, 1000);
+        };
+        refresh();
+        return () => { disposed = true; clearTimeout(timer); };
+    }, []);
+    if (!state) return <div className="p-6">{offline ? '송출 권한과 네트워크를 확인하세요.' : '송출 준비 중…'}</div>;
+    return <StoreContext.Provider value={{ state }}>
+        {offline && <div className="fixed top-0 z-[200] bg-amber-200 p-2">연결 끊김 · 마지막 수신 화면</div>}
+        {children}
+    </StoreContext.Provider>;
 }

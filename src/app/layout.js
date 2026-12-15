@@ -1,6 +1,5 @@
 import "./globals.css";
-import { StoreProvider } from "@/lib/store";
-import { ProjectorProvider } from "@/components/admin/ProjectorContext";
+import SessionCleanup from '@/components/SessionCleanup';
 import RuntimeAbortErrorGuard from "@/components/RuntimeAbortErrorGuard";
 
 export const metadata = {
@@ -13,11 +12,8 @@ export default function RootLayout({ children }) {
     <html lang="ko">
       <body className="antialiased">
         <RuntimeAbortErrorGuard />
-        <StoreProvider>
-          <ProjectorProvider>
-            {children}
-          </ProjectorProvider>
-        </StoreProvider>
+        <SessionCleanup />
+        {children}
       </body>
     </html>
   );

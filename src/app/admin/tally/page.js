@@ -27,8 +27,7 @@ import AuthStatus from '@/components/ui/AuthStatus';
 import Button from '@/components/ui/Button';
 import Card from '@/components/ui/Card';
 import FullscreenToggle from '@/components/ui/FullscreenToggle';
-import { supabase } from '@/lib/supabase';
-import { useStore, getInactiveMemberIds } from '@/lib/store';
+import { useStore, getExcludedMemberIds } from '@/lib/store';
 import { normalizeAgendaType } from '@/lib/voteCalculations';
 import {
     ATTENDANCE_TYPE_LABELS,
@@ -85,7 +84,7 @@ const isValidTallyTab = (tabId) => TAB_ITEMS.some((tab) => tab.id === tabId);
 const readTallyDrafts = () => {
     if (typeof window === 'undefined') return {};
     try {
-        return JSON.parse(window.localStorage.getItem(TALLY_DRAFTS_KEY) || '{}');
+        return JSON.parse(window.sessionStorage.getItem(TALLY_DRAFTS_KEY) || '{}');
     } catch (error) {
         console.error('Failed to read tally drafts:', error);
         return {};
@@ -114,7 +113,7 @@ const writeLocalStorageValue = (key, value) => {
 const writeTallyDrafts = (drafts) => {
     if (typeof window === 'undefined') return;
     try {
-        window.localStorage.setItem(TALLY_DRAFTS_KEY, JSON.stringify(drafts));
+        window.sessionStorage.setItem(TALLY_DRAFTS_KEY, JSON.stringify(drafts));
     } catch (error) {
         console.error('Failed to save tally drafts:', error);
     }
@@ -901,7 +900,7 @@ function ManualTab({
                 <tbody>
                     {results.map((result) => {
                         const manual = manualResults[result.id] || {};
-                        const editable = sourceType === 'manual';
+                        const editable = sourceType === 'manual' && !result.frozen;
 
                         return (
                             <tr key={result.id} className="border-t border-slate-100">
@@ -1070,7 +1069,10 @@ function CertificatePreview({
             electionMailMemberIds.add(row.member.id);
         }
     });
-    const electionMailCount = electionMailMemberIds.size;
+    const savedDetails = confirmation?.meetingDetails || meetingDetails;
+    const savedCommittee = confirmation?.committeeMembers || committeeMembers;
+    const savedSeal = confirmation ? confirmation.sealImage : sealImage;
+    const electionMailCount = confirmation?.electionMailCount ?? electionMailMemberIds.size;
     const electionOnsiteCount = Math.max((audit.meetingStats.election || 0) - electionMailCount, 0);
 
     return (
@@ -1229,10 +1231,10 @@ function CertificatePreview({
                     <table className="mt-3 w-full border-collapse text-sm">
                         <tbody>
                             {[
-                                ['총회 명칭', meetingDetails.title || '-'],
-                                ['개최 일시', meetingDetails.heldAt || '-'],
-                                ['개최 장소', meetingDetails.location || '-'],
-                                ['선거관리위원장', committeeMembers[0]?.name || '-']
+                                ['총회 명칭', savedDetails.title || '-'],
+                                ['개최 일시', savedDetails.heldAt || '-'],
+                                ['개최 장소', savedDetails.location || '-'],
+                                ['선거관리위원장', savedCommittee[0]?.name || '-']
                             ].map(([label, value]) => (
                                 <tr key={label}>
                                     <th className="w-40 border border-slate-400 bg-slate-100 px-3 py-2 text-left font-bold">{label}</th>
@@ -1256,7 +1258,7 @@ function CertificatePreview({
                         </thead>
                         <tbody>
                             {[
-                                { category: '공통', label: '전체 조합원 수', value: `${formatNumber(audit.activeMembers.length)}명`, total: '-' },
+                                { category: '공통', label: '전체 조합원 수', value: `${formatNumber(confirmation?.activeMemberCount ?? audit.activeMembers.length)}명`, total: '-' },
                                 { category: '일반 의결', label: '직접 출석', value: `${formatNumber(audit.meetingStats.direct)}명`, total: `${formatNumber(audit.meetingStats.total)}명`, totalRowSpan: 3 },
                                 { category: '일반 의결', label: '대리 참석', value: `${formatNumber(audit.meetingStats.proxy)}명` },
                                 { category: '일반 의결', label: '서면결의서 제출', value: `${formatNumber(audit.meetingStats.written)}명` },
@@ -1380,7 +1382,7 @@ function CertificatePreview({
                         집계 과정이 공정하게 관리·운영되었고 위 기재된 집계 내용이 실제 투표 및 의결 결과와
                         다름이 없음을 확인합니다.
                     </p>
-                    <div className="mt-[8cm] text-center text-base font-bold">{meetingDetails.certificateDate || formatKoreanDate(new Date())}</div>
+                    <div className="mt-[8cm] text-center text-base font-bold">{savedDetails.certificateDate || formatKoreanDate(new Date())}</div>
 
 
                     <table className="mt-5 w-2/3 mx-auto border-collapse text-center text-sm">
@@ -1392,7 +1394,7 @@ function CertificatePreview({
                             </tr>
                         </thead>
                         <tbody>
-                            {committeeMembers.map((member, index) => (
+                            {savedCommittee.map((member, index) => (
                                 <tr key={`${member.role}-signature-${index}`}>
                                     <td className="border border-slate-400 px-2 py-4">{member.role || '-'}</td>
                                     <td className="border border-slate-400 px-2 py-4">{member.name || '-'}</td>
@@ -1407,10 +1409,10 @@ function CertificatePreview({
                             <span className="text-[30px] font-black leading-tight">
                                 대방동 지역주택조합 선거관리위원회
                             </span>
-                            {sealImage && (
+                            {savedSeal && (
                                 /* eslint-disable-next-line @next/next/no-img-element */
                                 <img 
-                                    src={sealImage} 
+                                    src={savedSeal}
                                     alt="직인" 
                                     className="absolute left-[calc(100%-45px)] top-1/2 -translate-y-[75%] w-24 h-24 object-contain z-20 pointer-events-none opacity-90"
                                     style={{ mixBlendMode: 'multiply' }}
@@ -1425,8 +1427,7 @@ function CertificatePreview({
 }
 
 export default function AdminTallyPage() {
-    const { state, actions } = useStore();
-    const { agendas, members, attendance, mailElectionVotes, activeMeetingId, currentMeetingId, currentAgendaId, voteData } = state;
+    const { state: { agendas, activeMeetingId, currentMeetingId, currentAgendaId } } = useStore();
     const groups = useMemo(() => buildAgendaGroups(agendas), [agendas]);
     const meetingGroups = useMemo(() => groups.filter((group) => group.folder), [groups]);
     const initialMeetingId = useMemo(() => getDefaultMeetingId({
@@ -1436,199 +1437,61 @@ export default function AdminTallyPage() {
         currentAgendaId
     }), [activeMeetingId, agendas, currentAgendaId, currentMeetingId]);
 
-    const [selectedMeetingId, setSelectedMeetingId] = useState(null);
-    const [activeTab, setActiveTab] = useState('summary');
-    const [hasMounted, setHasMounted] = useState(false);
-    const [writtenVotes, setWrittenVotes] = useState([]);
-    const [writtenVoteError, setWrittenVoteError] = useState('');
-    const hydratedDraftMeetingRef = useRef(null);
-    const suppressNextDraftSaveRef = useRef(false);
-    const activeTabReadyToSaveRef = useRef(false);
-    const selectedMeeting = useMemo(
-        () => meetingGroups.find((group) => isSameMeetingId(group.folder?.id, selectedMeetingId))?.folder || null,
-        [meetingGroups, selectedMeetingId]
-    );
-    const inactiveMemberIds = useMemo(
-        () => getInactiveMemberIds(voteData, selectedMeetingId),
-        [voteData, selectedMeetingId]
-    );
+    const [preferredMeeting, setSelectedMeetingId] = useState(() => readLocalStorageValue(SELECTED_TALLY_MEETING_KEY));
+    const selectedMeetingId = meetingGroups.find(group => isSameMeetingId(group.folder.id, preferredMeeting))?.folder.id
+        ?? meetingGroups.find(group => isSameMeetingId(group.folder.id, initialMeetingId))?.folder.id
+        ?? meetingGroups[0]?.folder.id ?? null;
+    return <MeetingTally key={selectedMeetingId} {...{ selectedMeetingId, setSelectedMeetingId, groups }} />;
+}
 
-    const [sourceType, setSourceType] = useState('auto');
-    const [manualResults, setManualResults] = useState({});
-    const [overrideReason, setOverrideReason] = useState('');
-    const [isSaving, setIsSaving] = useState(false);
-    const [meetingDetails, setMeetingDetails] = useState({
-        title: '',
-        heldAt: formatKoreanDate(new Date()),
-        location: '',
-        certificateDate: formatKoreanDate(new Date())
+function MeetingTally({ selectedMeetingId, setSelectedMeetingId, groups }) {
+    const { state, actions } = useStore();
+    const { agendas, members, attendance, mailElectionVotes, voteData, writtenVotes, dataConnectionError, ballotErrors } = state;
+    const selectedMeeting = agendas.find(agenda => agenda.id === selectedMeetingId);
+    const [activeTab, setActiveTab] = useState(() => {
+        const saved = readLocalStorageValue(ACTIVE_TALLY_TAB_KEY);
+        return isValidTallyTab(saved) ? saved : 'summary';
     });
-    const [committeeMembers, setCommitteeMembers] = useState(normalizeCommitteeMembers());
-    const [sealImage, setSealImage] = useState(null);
+    const confirmation = voteData?.tallyConfirmations?.[selectedMeetingId]
+        || (voteData?.tallyConfirmation && isSameMeetingId(voteData.tallyConfirmation.meetingId, selectedMeetingId) ? voteData.tallyConfirmation : null);
+    const [initial] = useState(() => confirmation || readTallyDrafts()[getMeetingIdKey(selectedMeetingId)] || {});
+    const inactiveMemberIds = useMemo(
+        () => getExcludedMemberIds(voteData, selectedMeetingId, agendas),
+        [voteData, selectedMeetingId, agendas]
+    );
+
+    const [sourceType, setSourceType] = useState(initial.sourceType || 'auto');
+    const [manualEdits, setManualResults] = useState(initial.manualResults || {});
+    const [overrideReason, setOverrideReason] = useState(initial.overrideReason || '');
+    const [isSaving, setIsSaving] = useState(false);
+    const [meetingDetails, setMeetingDetails] = useState(() => ({
+        title: selectedMeeting?.title || '', heldAt: formatKoreanDate(), location: '',
+        certificateDate: formatKoreanDate(), ...initial.meetingDetails
+    }));
+    const [committeeMembers, setCommitteeMembers] = useState(() => normalizeCommitteeMembers(initial.committeeMembers));
+    const [sealImage, setSealImage] = useState(initial.sealImage || null);
 
     useEffect(() => {
-        setHasMounted(true);
-    }, []);
-
-    useEffect(() => {
-        const savedTab = readLocalStorageValue(ACTIVE_TALLY_TAB_KEY);
-        if (isValidTallyTab(savedTab)) {
-            setActiveTab(savedTab);
-        }
-    }, []);
-
-    useEffect(() => {
-        if (meetingGroups.length === 0) {
-            return;
-        }
-
-        const selectedMeetingGroup = selectedMeetingId != null
-            ? meetingGroups.find((group) => isSameMeetingId(group.folder?.id, selectedMeetingId))
-            : null;
-        if (selectedMeetingGroup) {
-            if (!Object.is(selectedMeetingId, selectedMeetingGroup.folder.id)) {
-                setSelectedMeetingId(selectedMeetingGroup.folder.id);
-            }
-            return;
-        }
-
-        const savedMeetingId = readLocalStorageValue(SELECTED_TALLY_MEETING_KEY);
-        const savedMeetingGroup = savedMeetingId
-            ? meetingGroups.find((group) => isSameMeetingId(group.folder?.id, savedMeetingId))
-            : null;
-        const initialMeetingGroup = initialMeetingId
-            ? meetingGroups.find((group) => isSameMeetingId(group.folder?.id, initialMeetingId))
-            : null;
-        const nextMeetingId = savedMeetingGroup?.folder?.id ?? initialMeetingGroup?.folder?.id ?? meetingGroups[0].folder.id;
-
-        setSelectedMeetingId(nextMeetingId);
-    }, [initialMeetingId, meetingGroups, selectedMeetingId]);
-
-    useEffect(() => {
-        const selectedMeetingGroup = meetingGroups.find((group) => isSameMeetingId(group.folder?.id, selectedMeetingId));
-        if (!selectedMeetingGroup) return;
-
-        writeLocalStorageValue(SELECTED_TALLY_MEETING_KEY, getMeetingIdKey(selectedMeetingGroup.folder.id));
-    }, [meetingGroups, selectedMeetingId]);
-
-    useEffect(() => {
-        if (!isValidTallyTab(activeTab)) return;
-        if (!activeTabReadyToSaveRef.current) {
-            activeTabReadyToSaveRef.current = true;
-            return;
-        }
-
         writeLocalStorageValue(ACTIVE_TALLY_TAB_KEY, activeTab);
     }, [activeTab]);
 
     useEffect(() => {
         if (!selectedMeetingId) return;
-
         const meetingKey = getMeetingIdKey(selectedMeetingId);
-        const draft = readTallyDrafts()[meetingKey];
-        const conf = voteData?.tallyConfirmations?.[selectedMeetingId] || voteData?.tallyConfirmations?.[meetingKey] || voteData?.tallyConfirmation;
-        const source = draft || conf;
-
-        suppressNextDraftSaveRef.current = true;
-
-        if (source) {
-            setMeetingDetails({
-                title: source.meetingDetails?.title || selectedMeeting?.title || '',
-                heldAt: source.meetingDetails?.heldAt || formatKoreanDate(new Date()),
-                location: source.meetingDetails?.location || '',
-                certificateDate: source.meetingDetails?.certificateDate || formatKoreanDate(new Date())
-            });
-            setCommitteeMembers(normalizeCommitteeMembers(source.committeeMembers));
-            setSealImage(source.sealImage || null);
-            setSourceType(source.sourceType || 'auto');
-            setManualResults(source.manualResults || {});
-            setOverrideReason(source.overrideReason || '');
-        } else {
-            setMeetingDetails({
-                title: selectedMeeting?.title || '',
-                heldAt: formatKoreanDate(new Date()),
-                location: '',
-                certificateDate: formatKoreanDate(new Date())
-            });
-            setCommitteeMembers(normalizeCommitteeMembers());
-            setSealImage(null);
-            setSourceType('auto');
-            setManualResults({});
-            setOverrideReason('');
-        }
-
-        hydratedDraftMeetingRef.current = meetingKey;
-    }, [selectedMeetingId, voteData?.tallyConfirmations, voteData?.tallyConfirmation, selectedMeeting?.title]);
-
-    useEffect(() => {
-        if (!selectedMeetingId) return;
-
-        const meetingKey = getMeetingIdKey(selectedMeetingId);
-        if (hydratedDraftMeetingRef.current !== meetingKey) return;
-        if (suppressNextDraftSaveRef.current) {
-            suppressNextDraftSaveRef.current = false;
-            return;
-        }
-
+        writeLocalStorageValue(SELECTED_TALLY_MEETING_KEY, meetingKey);
         const drafts = readTallyDrafts();
         writeTallyDrafts({
             ...drafts,
             [meetingKey]: {
                 sourceType,
-                manualResults,
+                manualResults: manualEdits,
                 overrideReason,
                 meetingDetails,
                 committeeMembers,
                 sealImage
             }
         });
-    }, [committeeMembers, manualResults, meetingDetails, overrideReason, sealImage, selectedMeetingId, sourceType]);
-
-    useEffect(() => {
-        if (!meetingDetails.title && selectedMeeting?.title) {
-            setMeetingDetails((prev) => ({ ...prev, title: selectedMeeting.title }));
-        }
-    }, [meetingDetails.title, selectedMeeting]);
-
-    const meetingAgendaIds = useMemo(() => {
-        const group = groups.find((item) => isSameMeetingId(item.folder?.id, selectedMeetingId));
-        return (group?.items || []).map((agenda) => agenda.id);
-    }, [groups, selectedMeetingId]);
-
-    useEffect(() => {
-        let isMounted = true;
-
-        const loadWrittenVotes = async () => {
-            if (!selectedMeetingId || meetingAgendaIds.length === 0) {
-                setWrittenVotes([]);
-                setWrittenVoteError('');
-                return;
-            }
-
-            const { data, error } = await supabase
-                .from('written_votes')
-                .select('meeting_id, agenda_id, member_id, choice')
-                .eq('meeting_id', selectedMeetingId)
-                .in('agenda_id', meetingAgendaIds);
-
-            if (!isMounted) return;
-
-            if (error) {
-                setWrittenVoteError(error.message || '서면결의서 상세 데이터를 불러오지 못했습니다.');
-                setWrittenVotes([]);
-                return;
-            }
-
-            setWrittenVoteError('');
-            setWrittenVotes(data || []);
-        };
-
-        loadWrittenVotes();
-
-        return () => {
-            isMounted = false;
-        };
-    }, [meetingAgendaIds, selectedMeetingId]);
+    }, [committeeMembers, manualEdits, meetingDetails, overrideReason, sealImage, selectedMeetingId, sourceType]);
 
     const audit = useMemo(() => buildTallyAudit({
         agendas,
@@ -1640,20 +1503,27 @@ export default function AdminTallyPage() {
         inactiveMemberIds
     }), [agendas, attendance, inactiveMemberIds, mailElectionVotes, members, selectedMeetingId, writtenVotes]);
 
-    useEffect(() => {
-        if (Object.keys(manualResults || {}).length === 0 && audit.agendaResults.length > 0) {
-            setManualResults(buildManualResultsFromAgendaResults(audit.agendaResults));
-        }
-    }, [audit.agendaResults, manualResults]);
+    const manualResults = useMemo(() => {
+        const defaults = buildManualResultsFromAgendaResults(audit.agendaResults);
+        for (const id of Object.keys(defaults)) defaults[id] = { ...defaults[id], ...manualEdits[id] };
+        return defaults;
+    }, [audit.agendaResults, manualEdits]);
 
     const finalResults = useMemo(
         () => applyManualResults(audit.agendaResults, manualResults, sourceType),
         [audit.agendaResults, manualResults, sourceType]
     );
 
-    const confirmation = voteData?.tallyConfirmations?.[selectedMeetingId] || voteData?.tallyConfirmation || null;
 
-    const handleConfirm = async () => {
+
+    const validationError = dataConnectionError
+        || finalResults.find(row => !row.frozen && !row.isWithdrawn && ballotErrors[row.id]) && '서면·우편투표 원본을 확인하세요.'
+        || (finalResults.some(row => row.mismatch || [row.attendanceCount, ...Object.values(row.final)]
+            .some(count => !Number.isSafeInteger(count) || count < 0)) && '출석 인원과 유효한 표수를 확인하세요.');
+    const handleConfirm = async (metadataOnly = false) => {
+        const preserve = metadataOnly === true && !!confirmation?.finalResults;
+        if (!selectedMeetingId || !finalResults.length || isSaving) return;
+        if (!preserve && validationError) return alert(validationError);
         setIsSaving(true);
         try {
             const payload = {
@@ -1664,6 +1534,7 @@ export default function AdminTallyPage() {
                     id: result.id,
                     title: result.title,
                     type: result.type,
+                    isElection: result.isElection,
                     attendanceCount: result.attendanceCount,
                     final: result.final,
                     result: result.result,
@@ -1671,9 +1542,11 @@ export default function AdminTallyPage() {
                     isWithdrawn: !!result.isWithdrawn,
                     thresholdLabel: result.thresholdLabel
                 })),
+                electionMailCount: audit.memberRows.filter(row => row.electionVotes.some(v => !!v.choice)).length,
                 meetingStats: audit.meetingStats,
                 activeMemberCount: audit.activeMembers.length,
                 overrideReason,
+                ...(preserve ? confirmation : {}),
                 meetingDetails,
                 committeeMembers,
                 sealImage,
@@ -1696,6 +1569,7 @@ export default function AdminTallyPage() {
     };
 
     const handlePrint = () => {
+        if (!confirmation?.finalResults) return alert('확인서 정보를 먼저 저장하세요.');
         window.print();
     };
 
@@ -1731,7 +1605,7 @@ export default function AdminTallyPage() {
                     setSelectedMeetingId={setSelectedMeetingId}
                     audit={audit}
                     confirmation={confirmation}
-                    isMounted={hasMounted}
+                    isMounted={true}
                 />
             )}
             headerContent={headerContent}
@@ -1803,9 +1677,9 @@ export default function AdminTallyPage() {
                     })}
                 </div>
 
-                {writtenVoteError && (
+                {validationError && (
                     <div className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm font-semibold text-amber-700">
-                        서면결의서 상세 데이터를 불러오지 못했습니다. 안건별 합산 검산은 계속 가능하지만 조합원별 서면 선택 표시는 제한됩니다.
+                        {validationError}
                     </div>
                 )}
 
@@ -1833,8 +1707,8 @@ export default function AdminTallyPage() {
 
                 {activeTab === 'certificate' && (
                     <CertificatePreview
-                        audit={audit}
-                        finalResults={finalResults}
+                        audit={confirmation?.finalResults ? { ...audit, meetingStats: confirmation.meetingStats || audit.meetingStats } : audit}
+                        finalResults={confirmation?.finalResults?.map(row => ({ ...row, isElection: row.type === 'election' })) || finalResults}
                         sourceType={sourceType}
                         meetingDetails={meetingDetails}
                         setMeetingDetails={setMeetingDetails}
@@ -1844,7 +1718,7 @@ export default function AdminTallyPage() {
                         setSealImage={setSealImage}
                         confirmation={confirmation}
                         onPrint={handlePrint}
-                        onSave={handleConfirm}
+                        onSave={() => handleConfirm(true)}
                         isSaving={isSaving}
                     />
                 )}

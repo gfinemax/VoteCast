@@ -80,19 +80,6 @@ export default function AgendaList() {
         () => [...agendas].sort((a, b) => a.order_index - b.order_index).map((agenda) => agenda.id),
         [agendas]
     );
-    const currentAgendaFolderId = useMemo(() => {
-        const currentIndex = agendas.findIndex((agenda) => agenda.id === currentAgendaId);
-        if (currentIndex < 0) return null;
-
-        for (let i = currentIndex; i >= 0; i -= 1) {
-            const candidate = agendas[i];
-            if (candidate.type === 'folder') {
-                return candidate.id;
-            }
-        }
-
-        return null;
-    }, [agendas, currentAgendaId]);
     const isAgendaOrderLocked = !!voteData?.agendaOrderLocked;
     const canDragAgendas = editingId === null && !isSubmitting && !isDeleting && !isUploading && !deleteTarget && !isReordering && !isAgendaOrderLocked;
 
@@ -474,20 +461,6 @@ export default function AgendaList() {
     }, [deleteTarget, isDeleting]);
 
     useEffect(() => {
-        if (!currentAgendaFolderId) return;
-        
-        setExpandedFolders((prev) => {
-            // 이미 확정된 상태라면 건드리지 않음 (수동으로 접은 상태 유지)
-            if (prev[currentAgendaFolderId] !== undefined) return prev;
-            
-            return {
-                ...prev,
-                [currentAgendaFolderId]: true
-            };
-        });
-    }, [currentAgendaFolderId]);
-
-    useEffect(() => {
         const frame = window.requestAnimationFrame(() => {
             const currentRow = rowRefs.current.get(String(currentAgendaId));
             currentRow?.scrollIntoView({
@@ -499,10 +472,10 @@ export default function AgendaList() {
         return () => window.cancelAnimationFrame(frame);
     }, [currentAgendaId, expandedFolders]);
 
-    useEffect(() => {
-        if (canDragAgendas) return;
-        resetDragState();
-    }, [canDragAgendas]);
+    if (!canDragAgendas && (draggedAgendaId != null || dropTarget != null)) {
+        setDraggedAgendaId(null);
+        setDropTarget(null);
+    }
 
     return (
         <>

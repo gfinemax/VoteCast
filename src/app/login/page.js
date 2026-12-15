@@ -4,6 +4,8 @@ import React, { useState } from 'react';
 import { createClient } from '@/utils/supabase/client';
 import { Loader2, Mail, Lock, Eye, EyeOff, ArrowRight, CheckCircle, Users, Settings, Monitor, Zap } from 'lucide-react';
 
+const isCheckInEntry = () => new URLSearchParams(window.location.search).get('entry') === 'checkin';
+
 const AUTH_REQUEST_TIMEOUT_MS = 15000;
 
 const AUTH_CONNECTION_ERROR_MESSAGE =
@@ -80,7 +82,6 @@ const withAuthTimeout = (promise) => {
 };
 
 export default function LoginPage() {
-    const [mode, setMode] = useState('login'); // 'login' | 'signup'
     const [isLoading, setIsLoading] = useState(false);
     const [isGoogleLoading, setIsGoogleLoading] = useState(false);
     const [error, setError] = useState(null);
@@ -90,7 +91,6 @@ export default function LoginPage() {
     // Form state
     const [email, setEmail] = useState('');
     const [password, setPassword] = useState('');
-    const [confirmPassword, setConfirmPassword] = useState('');
 
     const redirectAfterAuth = async (supabase) => {
         const {
@@ -103,7 +103,7 @@ export default function LoginPage() {
             throw new Error('로그인은 완료되었지만 브라우저 세션이 생성되지 않았습니다. 새로고침 후 다시 시도해주세요.');
         }
 
-        window.location.replace('/admin');
+        window.location.replace(isCheckInEntry() ? '/checkin' : '/');
     };
 
     const handleEmailAuth = async (e) => {
@@ -117,11 +117,6 @@ export default function LoginPage() {
             return;
         }
 
-        if (mode === 'signup' && password !== confirmPassword) {
-            setError('비밀번호가 일치하지 않습니다.');
-            return;
-        }
-
         if (password.length < 6) {
             setError('비밀번호는 6자 이상이어야 합니다.');
             return;
@@ -131,23 +126,6 @@ export default function LoginPage() {
             setIsLoading(true);
             const supabase = createClient();
 
-            if (mode === 'signup') {
-                // Sign up
-                const { error } = await withAuthTimeout(supabase.auth.signUp({
-                    email,
-                    password,
-                    options: {
-                        emailRedirectTo: `${window.location.origin}/auth/callback?next=/admin`,
-                    },
-                }));
-
-                if (error) throw error;
-
-                setSuccess('회원가입이 완료되었습니다! 이메일을 확인해주세요.');
-                setEmail('');
-                setPassword('');
-                setConfirmPassword('');
-            } else {
                 // Login
                 const { error } = await withAuthTimeout(supabase.auth.signInWithPassword({
                     email,
@@ -157,7 +135,6 @@ export default function LoginPage() {
                 if (error) throw error;
 
                 await redirectAfterAuth(supabase);
-            }
         } catch (err) {
             logAuthError('Auth error:', err);
             setError(getAuthDisplayMessage(err, '인증 중 오류가 발생했습니다.'));
@@ -176,7 +153,7 @@ export default function LoginPage() {
             const { error } = await withAuthTimeout(supabase.auth.signInWithOAuth({
                 provider: 'google',
                 options: {
-                    redirectTo: `${window.location.origin}/auth/callback?next=/admin`,
+                    redirectTo: `${window.location.origin}/auth/callback${isCheckInEntry() ? '?entry=checkin' : ''}`,
                 },
             }));
 
@@ -185,68 +162,6 @@ export default function LoginPage() {
             logAuthError('Google login error:', err);
             setError(getAuthDisplayMessage(err, 'Google 로그인 중 오류가 발생했습니다.'));
             setIsGoogleLoading(false);
-        }
-    };
-
-    const handleDemoLogin = async (demoEmail, demoPassword) => {
-        try {
-            setIsLoading(true);
-            setError(null);
-
-            setEmail(demoEmail);
-            setPassword(demoPassword);
-
-            const supabase = createClient();
-
-            const { error: signInError } = await withAuthTimeout(supabase.auth.signInWithPassword({
-                email: demoEmail,
-                password: demoPassword,
-            }));
-
-            if (signInError) {
-                const signInMessage = getErrorMessage(signInError);
-
-                if (signInMessage.includes('Invalid login credentials')) {
-                    console.log('Demo account not found. Attempting auto-creation...');
-
-                    const { data: signUpData, error: signUpError } = await withAuthTimeout(supabase.auth.signUp({
-                        email: demoEmail,
-                        password: demoPassword,
-                        options: {
-                            data: {
-                                full_name: demoEmail.includes('admin') ? '관리자(Demo)' : '안내데스크(Demo)',
-                            }
-                        }
-                    }));
-
-                    if (signUpError) {
-                        throw signUpError;
-                    }
-
-                    if (signUpData?.session) {
-                        setSuccess('체험용 계정이 생성되고 로그인되었습니다.');
-                        await redirectAfterAuth(supabase);
-                        return;
-                    }
-
-                    if (signUpData?.user && !signUpData?.session) {
-                        throw new Error('계정은 생성되었으나 이메일 인증이 필요합니다. Supabase Authentication 설정에서 "Confirm email" 옵션을 꺼주세요.');
-                    }
-                }
-
-                if (signInMessage.includes('Email not confirmed')) {
-                    throw signInError;
-                }
-
-                throw signInError;
-            }
-
-            await redirectAfterAuth(supabase);
-        } catch (err) {
-            logAuthError('Demo login error:', err);
-            setError(getAuthDisplayMessage(err, '체험 모드 로그인 중 오류가 발생했습니다.'));
-        } finally {
-            setIsLoading(false);
         }
     };
 
@@ -343,7 +258,7 @@ export default function LoginPage() {
                     </div>
                     <p className="text-slate-400 text-xs leading-relaxed">
                         관리자와 안내데스크가 실시간으로 연동됩니다.<br />
-                        두 화면을 나란히 띄워 동시 체험해보세요!
+                        담당 업무에 맞는 계정으로 로그인하세요.
                     </p>
                 </div>
             </div>
@@ -364,28 +279,6 @@ export default function LoginPage() {
                     <div className="mb-4">
                         <h2 className="text-2xl font-bold text-slate-900">로그인</h2>
                         <p className="text-slate-500 text-sm mt-1">시스템 접속을 위해 인증해주세요</p>
-                    </div>
-
-                    {/* Tab Switcher */}
-                    <div className="flex mb-4 bg-slate-50 rounded-xl p-1 border border-slate-100">
-                        <button
-                            onClick={() => { setMode('login'); setError(null); setSuccess(null); }}
-                            className={`flex-1 py-2.5 text-sm font-semibold rounded-lg transition-all ${mode === 'login'
-                                ? 'bg-white text-slate-900 shadow-sm border border-slate-100'
-                                : 'text-slate-500 hover:text-slate-700'
-                                }`}
-                        >
-                            로그인
-                        </button>
-                        <button
-                            onClick={() => { setMode('signup'); setError(null); setSuccess(null); }}
-                            className={`flex-1 py-2.5 text-sm font-semibold rounded-lg transition-all ${mode === 'signup'
-                                ? 'bg-white text-slate-900 shadow-sm border border-slate-100'
-                                : 'text-slate-500 hover:text-slate-700'
-                                }`}
-                        >
-                            회원가입
-                        </button>
                     </div>
 
                     {/* Error Message */}
@@ -441,23 +334,6 @@ export default function LoginPage() {
                             </div>
                         </div>
 
-                        {/* Confirm Password (Signup only) */}
-                        {mode === 'signup' && (
-                            <div>
-                                <label className="block text-sm font-medium text-slate-700 mb-1.5">비밀번호 확인</label>
-                                <div className="relative">
-                                    <Lock className="absolute left-3 top-1/2 -translate-y-1/2 w-5 h-5 text-slate-400" />
-                                    <input
-                                        type={showPassword ? 'text' : 'password'}
-                                        placeholder="••••••••"
-                                        value={confirmPassword}
-                                        onChange={(e) => setConfirmPassword(e.target.value)}
-                                        className="w-full pl-10 pr-4 py-3 bg-slate-50 border border-slate-200 rounded-xl text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-emerald-500/50 focus:border-emerald-500 transition-all"
-                                    />
-                                </div>
-                            </div>
-                        )}
-
                         {/* Submit Button */}
                         <button
                             type="submit"
@@ -468,7 +344,7 @@ export default function LoginPage() {
                                 <Loader2 className="w-5 h-5 animate-spin" />
                             ) : (
                                 <>
-                                    <span>{mode === 'login' ? '로그인' : '가입하기'}</span>
+                                    <span>로그인</span>
                                     <ArrowRight size={18} />
                                 </>
                             )}
@@ -500,36 +376,6 @@ export default function LoginPage() {
                         )}
                         <span>Google로 계속하기</span>
                     </button>
-
-                    {/* Demo Section Card */}
-                    <div className="mt-4 pt-4 border-t border-slate-100">
-                        <div className="bg-gradient-to-r from-slate-50 to-emerald-50/50 rounded-xl p-4 border border-slate-100">
-                            <p className="text-center text-xs text-slate-600 font-medium mb-3">
-                                🎯 심사위원 / 체험용 간편 접속
-                            </p>
-                            <div className="grid grid-cols-2 gap-2">
-                                <button
-                                    onClick={() => handleDemoLogin('admin@demo.com', 'demo1234')}
-                                    disabled={isLoading || isGoogleLoading}
-                                    className="flex items-center justify-center gap-2 bg-white hover:bg-blue-50 text-slate-700 py-2 rounded-lg border border-slate-200 hover:border-blue-300 transition-all text-sm font-medium disabled:opacity-50 shadow-sm"
-                                >
-                                    <Settings size={14} className="text-blue-500" />
-                                    <span>관리자</span>
-                                </button>
-                                <button
-                                    onClick={() => handleDemoLogin('desk@demo.com', 'demo1234')}
-                                    disabled={isLoading || isGoogleLoading}
-                                    className="flex items-center justify-center gap-2 bg-white hover:bg-emerald-50 text-slate-700 py-2 rounded-lg border border-slate-200 hover:border-emerald-300 transition-all text-sm font-medium disabled:opacity-50 shadow-sm"
-                                >
-                                    <Users size={14} className="text-emerald-500" />
-                                    <span>안내데스크</span>
-                                </button>
-                            </div>
-                            <p className="text-center text-[10px] text-slate-400 mt-2">
-                                💡 안내데스크는 스마트폰/태블릿에서 테스트 권장
-                            </p>
-                        </div>
-                    </div>
 
                     {/* Footer - Moved inside card for better encapsulation */}
                     <p className="text-center text-xs text-slate-300 mt-6 font-light">

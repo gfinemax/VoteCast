@@ -29,8 +29,8 @@ const getResultStatusFromAgenda = (agenda) => {
 
 export default function VoteControl() {
     const { state, actions } = useStore();
-    const { updateAgenda, setDeclarationEditMode, setAgendaTypeLock, updateProjectorData, moveAgendaSelection } = actions;
-    const { members, attendance, agendas, currentAgendaId, voteData, projectorMode, projectorData, mailElectionVotes } = state;
+    const { updateAgenda, setDeclarationEditMode, setAgendaTypeLock, moveAgendaSelection } = actions;
+    const { members, attendance, agendas, currentAgendaId, voteData, mailElectionVotes } = state;
     const [confirmReadyAgendaId, setConfirmReadyAgendaId] = useState(null);
     const [localVoteDraft, setLocalVoteDraft] = useState({
         agendaId: null,
@@ -87,6 +87,26 @@ export default function VoteControl() {
         localVoteDraft,
         confirmReadyAgendaId
     });
+    const currentMeetingElectionAgendas = useMemo(() => {
+        const currentIndex = agendas.findIndex((agenda) => agenda.id === currentAgendaId);
+        if (currentIndex < 0) return [];
+
+        let folderIndex = currentIndex;
+        while (folderIndex >= 0 && agendas[folderIndex]?.type !== 'folder') {
+            folderIndex -= 1;
+        }
+
+        const startIndex = folderIndex >= 0 ? folderIndex + 1 : 0;
+        const items = [];
+        for (let index = startIndex; index < agendas.length; index += 1) {
+            const agenda = agendas[index];
+            if (agenda?.type === 'folder') break;
+            if (agenda?.type === 'election') items.push(agenda);
+        }
+        return items;
+    }, [agendas, currentAgendaId]);
+
+    const ballotError = state.dataConnectionError || state.ballotErrors[currentAgendaId];
     const currentAgendaResultSnapshot = currentAgenda?.vote_snapshot;
     const currentAgendaResultDraftId = currentAgenda?.id || null;
     const currentAgendaInitialResultStatus = getResultStatusFromAgenda(currentAgenda);
@@ -104,7 +124,6 @@ export default function VoteControl() {
 
     const {
         generateDefaultDeclaration,
-        syncProjectorDeclaration,
         isEditingDeclaration,
         isAutoCalc,
         localDeclaration,
@@ -113,6 +132,7 @@ export default function VoteControl() {
         handleStartDeclarationEdit,
         handleFinishDeclarationEdit
     } = useVoteDeclarationSync({
+        electionAgendas: currentMeetingElectionAgendas,
         currentAgenda,
         currentAgendaId,
         declaration,
@@ -125,11 +145,7 @@ export default function VoteControl() {
         votesYes,
         votesNo,
         votesAbstain,
-        projectorMode,
-        projectorData,
-        resultAgendaId: voteData?.resultAgendaId,
         updateAgenda,
-        updateProjectorData,
         setDeclarationEditMode
     });
 
@@ -153,6 +169,7 @@ export default function VoteControl() {
         handleAutoSum,
         handleResetEditableVotes
     } = useVoteInputHandlers({
+        isApplyDisabled: !!ballotError || voteCountSummary.isApplyDisabled,
         isConfirmed,
         currentAgenda,
         localVotes,
@@ -166,50 +183,7 @@ export default function VoteControl() {
         setConfirmReadyAgendaId,
         generateDefaultDeclaration,
         updateAgenda,
-        syncProjectorDeclaration
     });
-
-    const {
-        confirmModalState,
-        handleConfirmDecision,
-        handleResetDecision,
-        handleCancelDecisionModal,
-        executeModalAction
-    } = useVoteDecisionModal({
-        currentAgenda,
-        displayStats,
-        effectiveTotalAttendance,
-        votesYes,
-        votesNo,
-        votesAbstain,
-        isPassed,
-        isLocalDirty,
-        resultStatus: activeResultStatus,
-        resultReason: activeResultReason,
-        isElection: isElection,
-        updateAgenda,
-        setConfirmReadyAgendaId
-    });
-    const currentMeetingElectionAgendas = useMemo(() => {
-        const currentIndex = agendas.findIndex((agenda) => agenda.id === currentAgendaId);
-        if (currentIndex < 0) return [];
-
-        let folderIndex = currentIndex;
-        while (folderIndex >= 0 && agendas[folderIndex]?.type !== 'folder') {
-            folderIndex -= 1;
-        }
-
-        const startIndex = folderIndex >= 0 ? folderIndex + 1 : 0;
-        const items = [];
-        for (let index = startIndex; index < agendas.length; index += 1) {
-            const agenda = agendas[index];
-            if (index !== startIndex && agenda?.type === 'folder') break;
-            if (agenda?.type === 'election') items.push(agenda);
-        }
-        return items;
-    }, [agendas, currentAgendaId]);
-
-    if (!currentAgenda) return <div className="p-10 text-center text-slate-400">안건을 선택해주세요.</div>;
 
     const {
         displayTotalVotesCast,
@@ -227,11 +201,36 @@ export default function VoteControl() {
     const resultReasonError = (activeResultStatus === 'withdrawn' || activeResultStatus === 'conditional_approved') && !String(activeResultReason || '').trim()
         ? (activeResultStatus === 'withdrawn' ? '상정 철회 사유를 입력해야 합니다.' : '조건 또는 사유를 입력해야 합니다.')
         : '';
-    const canConfirmDecision = (activeResultStatus === 'withdrawn' || activeResultStatus === 'adjourned')
+    const canConfirmDecision = !isEditingDeclaration && !ballotError && ((activeResultStatus === 'withdrawn' || activeResultStatus === 'adjourned')
         ? isReadyToConfirm && !isLocalDirty && !resultReasonError
         : (activeResultStatus === 'conditional_approved'
             ? isReadyToConfirm && !isLocalDirty && !isApplyDisabled && !resultReasonError
-            : baseCanConfirmDecision);
+            : baseCanConfirmDecision));
+    const {
+        confirmModalState,
+        handleConfirmDecision,
+        handleResetDecision,
+        handleCancelDecisionModal,
+        executeModalAction
+    } = useVoteDecisionModal({
+        canConfirmDecision, isQuorumSatisfied, fixedVoteTotals, totalMembers,
+        electionAgendas: currentMeetingElectionAgendas,
+        declaration: isAutoCalc || isElection ? generateDefaultDeclaration() : declaration || generateDefaultDeclaration(),
+        currentAgenda,
+        displayStats,
+        effectiveTotalAttendance,
+        votesYes,
+        votesNo,
+        votesAbstain,
+        isPassed,
+        isLocalDirty,
+        resultStatus: activeResultStatus,
+        resultReason: activeResultReason,
+        isElection: isElection,
+        updateAgenda,
+        setConfirmReadyAgendaId
+    });
+    if (!currentAgenda || currentAgenda.type === 'folder') return <div className="p-10 text-center">안건을 선택해주세요.</div>;
     const handleResultStatusChange = (status) => {
         setResultDraft((prev) => ({
             agendaId: currentAgendaId,
@@ -251,6 +250,7 @@ export default function VoteControl() {
 
     return (
         <div className="space-y-2 pb-28">
+            {ballotError && <div role="alert" className="bg-red-50 p-3 text-red-800">{ballotError} 입력 적용과 확정을 중지했습니다.</div>}
             {confirmedDecisionToast.isVisible && (
                 <ConfirmedDecisionToast onDismiss={confirmedDecisionToast.dismiss} />
             )}
@@ -281,8 +281,8 @@ export default function VoteControl() {
                         isDirectSatisfied={isDirectSatisfied}
                         currentAgendaType={currentAgendaType}
                         isTypeLocked={isTypeLocked}
-                        onToggleLock={toggleTypeLock}
-                        onTypeChange={handleTypeChange}
+                        onToggleLock={state.role === 'admin' ? toggleTypeLock : undefined}
+                        onTypeChange={state.role === 'admin' ? handleTypeChange : undefined}
                         directTarget={directTarget}
                     />
                 </div>
@@ -293,7 +293,7 @@ export default function VoteControl() {
                         hasSplitVoteColumns={hasSplitVoteColumns}
                         effectiveTotalAttendance={effectiveTotalAttendance}
                         isLocalDirty={isLocalDirty}
-                        isApplyDisabled={isApplyDisabled}
+                        isApplyDisabled={!!ballotError || isApplyDisabled}
                         isAutoCalc={isAutoCalc}
                         onApply={handleApplyLocalVotes}
                         onToggleAutoCalc={setIsAutoCalc}
@@ -363,8 +363,8 @@ export default function VoteControl() {
                 navigableAgendas={navigableAgendas}
                 agendaProgressSummary={agendaProgressSummary}
                 progressPercent={progressPercent}
-                onPrevious={() => moveAgendaSelection(-1)}
-                onNext={() => moveAgendaSelection(1)}
+                onPrevious={state.role === 'admin' ? () => moveAgendaSelection(-1) : undefined}
+                onNext={state.role === 'admin' ? () => moveAgendaSelection(1) : undefined}
                 onApply={handleApplyLocalVotes}
                 onToggleAutoCalc={setIsAutoCalc}
                 isAutoCalc={isAutoCalc}

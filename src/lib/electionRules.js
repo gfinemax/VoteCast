@@ -213,10 +213,6 @@ export const getElectionResultLabel = (agenda, yesCount, attendanceCount, electi
     return Number(yesCount) >= getMajorityThreshold(attendanceCount) ? '당선' : '미선출';
 };
 
-export const getDefaultElectionChoice = (agenda, electionAgendas = []) => (
-    getElectionRule(agenda, electionAgendas).isContest ? 'no' : 'yes'
-);
-
 export const isChairContestAgenda = (agenda, electionAgendas = []) => {
     const rule = getElectionRule(agenda, electionAgendas);
     return rule.role === '조합장' && rule.isContest;

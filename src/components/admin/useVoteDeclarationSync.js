@@ -1,9 +1,10 @@
 'use client';
 
-import { useEffect, useState } from 'react';
-import { buildDefaultDeclaration, calculateAgendaPass } from '@/lib/store';
+import { useState } from 'react';
+import { buildDefaultDeclaration } from '@/lib/store';
 
 export default function useVoteDeclarationSync({
+    electionAgendas,
     currentAgenda,
     currentAgendaId,
     declaration,
@@ -16,11 +17,7 @@ export default function useVoteDeclarationSync({
     votesYes,
     votesNo,
     votesAbstain,
-    projectorMode,
-    projectorData,
-    resultAgendaId,
     updateAgenda,
-    updateProjectorData,
     setDeclarationEditMode
 }) {
     const declarationEditState = declarationEditStateByAgenda?.[currentAgendaId] || { isEditing: false, isAutoCalc: true };
@@ -33,6 +30,7 @@ export default function useVoteDeclarationSync({
 
     const generateDefaultDeclaration = (overrides = {}) => buildDefaultDeclaration({
         agenda: currentAgenda,
+        electionAgendas,
         effectiveTotalAttendance,
         isElection,
         isSpecialVote,
@@ -42,31 +40,6 @@ export default function useVoteDeclarationSync({
         votesAbstain,
         overrides
     });
-    const isCurrentAgendaResultOnAir = projectorMode === 'RESULT'
-        && currentAgenda
-        && String(resultAgendaId || projectorData?.agendaId || '') === String(currentAgenda.id);
-
-    const syncProjectorDeclaration = (nextDeclaration, overrides = {}) => {
-        if (!isCurrentAgendaResultOnAir) return;
-
-        const totalAttendance = overrides.totalAttendance ?? effectiveTotalAttendance;
-        const votesYesForProjector = overrides.yes ?? votesYes;
-        const votesNoForProjector = overrides.no ?? votesNo;
-        const votesAbstainForProjector = overrides.abstain ?? votesAbstain;
-
-        updateProjectorData({
-            ...(projectorData || {}),
-            agendaId: currentAgenda.id,
-            agendaTitle: currentAgenda.title,
-            declaration: nextDeclaration,
-            votesYes: votesYesForProjector,
-            votesNo: votesNoForProjector,
-            votesAbstain: votesAbstainForProjector,
-            totalAttendance,
-            isPassed: isQuorumSatisfied && calculateAgendaPass(votesYesForProjector, totalAttendance, isSpecialVote)
-        });
-    };
-
     const setIsEditingDeclaration = (value) => {
         if (!currentAgendaId) return;
         setDeclarationEditMode(currentAgendaId, value, isAutoCalc);
@@ -74,13 +47,13 @@ export default function useVoteDeclarationSync({
 
     const setIsAutoCalc = (value) => {
         if (!currentAgendaId) return;
-        setDeclarationEditMode(currentAgendaId, isEditingDeclaration, value);
+        setDeclarationEditMode(currentAgendaId, isEditingDeclaration, typeof value === 'function' ? value(isAutoCalc) : value);
     };
 
-    const saveDeclaration = () => {
+    const saveDeclaration = async () => {
         if (currentAgenda && localDeclaration !== declaration) {
-            updateAgenda({ id: currentAgenda.id, declaration: localDeclaration });
-            syncProjectorDeclaration(localDeclaration);
+            const result = await updateAgenda({ id: currentAgenda.id, declaration: localDeclaration });
+            if (!result?.ok) { alert(result?.error?.message || '선포문 저장 실패'); return false; }
         }
     };
 
@@ -96,49 +69,16 @@ export default function useVoteDeclarationSync({
         setDeclarationDraft({ agendaId: currentAgendaId, value });
     };
 
-    const handleFinishDeclarationEdit = () => {
-        saveDeclaration();
+    const handleFinishDeclarationEdit = async () => {
+        if (await saveDeclaration() === false) return;
         setIsEditingDeclaration(false);
     };
 
-    useEffect(() => {
-        if (!currentAgenda || isEditingDeclaration || isConfirmed || !isAutoCalc) return;
-
-        const newDeclaration = buildDefaultDeclaration({
-            agenda: currentAgenda,
-            effectiveTotalAttendance,
-            isElection,
-            isSpecialVote,
-            isQuorumSatisfied,
-            votesYes,
-            votesNo,
-            votesAbstain
-        });
-
-        if (newDeclaration !== currentAgenda.declaration) {
-            updateAgenda({ id: currentAgenda.id, declaration: newDeclaration });
-            if (isCurrentAgendaResultOnAir) {
-                updateProjectorData({
-                    ...(projectorData || {}),
-                    agendaId: currentAgenda.id,
-                    agendaTitle: currentAgenda.title,
-                    declaration: newDeclaration,
-                    votesYes,
-                    votesNo,
-                    votesAbstain,
-                    totalAttendance: effectiveTotalAttendance,
-                    isPassed: isQuorumSatisfied && calculateAgendaPass(votesYes, effectiveTotalAttendance, isSpecialVote)
-                });
-            }
-        }
-    }, [currentAgenda, effectiveTotalAttendance, isAutoCalc, isConfirmed, isCurrentAgendaResultOnAir, isEditingDeclaration, isElection, isQuorumSatisfied, isSpecialVote, projectorData, updateAgenda, updateProjectorData, votesAbstain, votesNo, votesYes]);
-
     return {
         generateDefaultDeclaration,
-        syncProjectorDeclaration,
         isEditingDeclaration,
         isAutoCalc,
-        localDeclaration,
+        localDeclaration: isAutoCalc && !isConfirmed && !isEditingDeclaration ? generateDefaultDeclaration() : localDeclaration,
         setIsAutoCalc,
         handleDeclarationDraftChange,
         handleStartDeclarationEdit,

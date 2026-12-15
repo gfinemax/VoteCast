@@ -1,11 +1,11 @@
 'use client';
 
-import React, { useState, useMemo, useEffect } from 'react';
+import React, { useState, useMemo } from 'react';
 import Link from 'next/link';
 import { useStore } from '@/lib/store';
 import {
     getElectionAgendaValidationStats,
-    getInactiveMemberIds,
+    getExcludedMemberIds,
     getMajorityThreshold,
     getMeetingAttendanceStats,
     getUniqueAttendanceRecords,
@@ -14,7 +14,6 @@ import {
     sanitizeElectionModeForMeetingType
 } from '@/lib/store';
 import {
-    getDefaultElectionChoice,
     getElectionChoiceLabel,
     getElectionRule,
     isChairContestAgenda
@@ -50,21 +49,6 @@ const ELECTION_MODE_OPTIONS = [
     { value: 'none', label: '없음', description: '선거 불참', tone: 'bg-slate-100 text-slate-700 border-slate-200' }
 ];
 
-const buildInitialWrittenVotes = (agendas = []) => {
-    const initialVotes = {};
-    agendas.forEach((agenda) => {
-        initialVotes[agenda.id] = 'yes';
-    });
-    return initialVotes;
-};
-
-const buildInitialElectionVotes = (agendas = []) => {
-    const initialVotes = {};
-    agendas.forEach((agenda) => {
-        initialVotes[agenda.id] = getDefaultElectionChoice(agenda, agendas);
-    });
-    return initialVotes;
-};
 const countVotes = (votes = {}) => Object.keys(votes || {}).length;
 const toCheckInStateFromDetail = (detail = null) => ({
     meetingType: detail?.meetingType || 'none',
@@ -191,6 +175,13 @@ const getAttendanceBadges = (record, options = {}) => {
 };
 
 export default function CheckInPage() {
+    const { state } = useStore();
+    const id = state.activeMeetingId;
+    // Close any pending dialog if the operator closes or switches the meeting.
+    return <CheckInSession key={String(id) + '/' + state.voteData?.meetingAdmissionStatus?.[id]} />;
+}
+
+function CheckInSession() {
     const { state, actions } = useStore();
     const { members, attendance, activeMeetingId, agendas, voteData, mailElectionVotes, currentAgendaId, dataConnectionError, lastDataSyncAt } = state; // activeMeetingId is Global
 
@@ -238,17 +229,17 @@ export default function CheckInPage() {
     const displayAdmissionStatus = displayMeetingId
         ? voteData?.meetingAdmissionStatus?.[displayMeetingId] || 'idle'
         : 'idle';
-    const isDisplayedMeetingOpen = activeMeetingId === displayMeetingId;
+    const isDisplayedMeetingOpen = !!displayMeetingId && activeMeetingId === displayMeetingId && displayAdmissionStatus === 'open';
     const displayMeetingStatusLabel = isDisplayedMeetingOpen
         ? '진행 중'
         : displayAdmissionStatus === 'closed'
             ? '총회 종료'
             : '총회 시작 전';
-    const canRegisterForDisplayedMeeting = !!displayMeetingId && displayAdmissionStatus !== 'closed';
+    const canRegisterForDisplayedMeeting = isDisplayedMeetingOpen && !dataConnectionError;
 
     const inactiveMemberIds = useMemo(
-        () => getInactiveMemberIds(voteData, displayMeetingId),
-        [voteData, displayMeetingId]
+        () => getExcludedMemberIds(voteData, displayMeetingId, agendas),
+        [voteData, displayMeetingId, agendas]
     );
     const activeMemberIdSet = useMemo(() => {
         const inactiveMemberIdSet = new Set(inactiveMemberIds);
@@ -329,7 +320,7 @@ export default function CheckInPage() {
         const writtenCount = meetingStats.written;
         const electionValidation = hasElectionAgenda
             ? getElectionAgendaValidationStats({
-                agenda: electionAgendas[0],
+                agenda: electionAgendas.find(agenda => agenda.id === currentAgendaId) || electionAgendas[0],
                 meetingId: displayMeetingId,
                 attendance,
                 mailElectionVotes,
@@ -340,9 +331,7 @@ export default function CheckInPage() {
             ? electionValidation.expectedTotalVotes
             : meetingStats.election;
         const checkedInCount = meetingStats.total;
-        const participantCount = hasElectionAgenda
-            ? Math.max(meetingStats.participantTotal, electionCount)
-            : meetingStats.participantTotal;
+        const participantCount = meetingStats.participantTotal;
 
         // Total Members in DB
         const total = activeMembers.length;
@@ -363,6 +352,7 @@ export default function CheckInPage() {
             proxyCount,
             writtenCount,
             electionCount,
+            electionDirect: electionValidation?.directCount ?? 0,
             rate,
             participantRate,
             electionRate,
@@ -373,7 +363,10 @@ export default function CheckInPage() {
             isMajorityMet: checkedInCount >= majorityTarget,
             isTwoThirdsMet: checkedInCount >= twoThirdsTarget
         };
-    }, [displayMeetingId, activeMemberIdSet, activeMembers.length, attendance, electionAgendas, hasElectionAgenda, mailElectionVotes]);
+    }, [displayMeetingId, activeMemberIdSet, activeMembers.length, attendance, electionAgendas, hasElectionAgenda, mailElectionVotes, currentAgendaId]);
+    const showingElection = hasElectionAgenda && counterMode === 'election';
+    const displayedTotal = showingElection ? stats.electionCount : stats.checkedIn;
+    const displayedDirect = showingElection ? stats.electionDirect : stats.directCount;
 
     const filteredMembers = useMemo(() => {
         if (!searchTerm) return activeMembers;
@@ -428,8 +421,8 @@ export default function CheckInPage() {
             electionMode: hasElectionAgenda ? 'onsite' : 'none',
             ballotIssued: false,
             proxyName: member.proxy || "",
-            writtenVotes: buildInitialWrittenVotes(writtenAgendas),
-            electionVotes: hasElectionAgenda ? buildInitialElectionVotes(electionAgendas) : {}
+            writtenVotes: {},
+            electionVotes: {}
         });
         setIsCheckInModalOpen(true);
     };
@@ -482,11 +475,13 @@ export default function CheckInPage() {
 
     const handleCancelCheckIn = (memberId) => {
         if (!canRegisterForDisplayedMeeting) return;
-        setCancelMemberId(memberId);
+        setCancelRecord(attendanceRecordByMemberId.get(memberId));
         setIsCancelModalOpen(true);
     };
     const [isCancelModalOpen, setIsCancelModalOpen] = useState(false);
-    const [cancelMemberId, setCancelMemberId] = useState(null);
+    const [cancelRecord, setCancelRecord] = useState(null);
+    const cancelMemberId = cancelRecord?.member_id;
+    const staleCancel = !!cancelRecord && attendanceRecordByMemberId.get(cancelMemberId)?.id !== cancelRecord.id;
 
     const electionAgendaIdSet = useMemo(
         () => new Set(electionAgendas.map((agenda) => agenda.id)),
@@ -528,8 +523,15 @@ export default function CheckInPage() {
         && isChairContestSelectionValid
     );
 
+    const latestRecord = attendanceRecordByMemberId.get(checkInForm.memberId);
+    const staleForm = !isCheckInModalLoading && !!checkInForm.memberId && (
+        !activeMemberIdSet.has(checkInForm.memberId)
+        || (checkInModalMode === 'edit' ? !latestRecord || checkInDetail?.attendanceRecord.id !== latestRecord.id : !!latestRecord)
+    );
+    const formWarning = dataConnectionError || (staleForm ? '다른 단말에서 접수 또는 명부가 변경되었습니다. 창을 닫고 다시 확인하세요.' : null);
     const isSubmitDisabled = (
-        !checkInForm.memberId
+        !canRegisterForDisplayedMeeting || staleForm
+        || !checkInForm.memberId
         || (checkInForm.electionMode === 'none' && checkInForm.meetingType === 'none')
         || !isElectionModeAllowedForMeetingType(checkInForm.meetingType, checkInForm.electionMode)
         || !isWrittenComplete
@@ -553,7 +555,7 @@ export default function CheckInPage() {
                 meetingType: nextMeetingType,
                 electionMode: nextElectionMode,
                 electionVotes: nextElectionMode === 'mail'
-                    ? (Object.keys(prev.electionVotes || {}).length ? prev.electionVotes : buildInitialElectionVotes(electionAgendas))
+                    ? (Object.keys(prev.electionVotes || {}).length ? prev.electionVotes : {})
                     : prev.electionVotes
             };
         });
@@ -576,6 +578,7 @@ export default function CheckInPage() {
     };
 
     const executeCheckInSave = async (payload) => {
+        if (isSubmitDisabled || payload.meetingId !== displayMeetingId) return;
         setIsCheckInSubmitting(true);
         try {
             const result = checkInModalMode === 'edit'
@@ -617,7 +620,7 @@ export default function CheckInPage() {
     };
 
     const handleConfirmCheckIn = async () => {
-        if (!checkInForm.memberId) return;
+        if (isSubmitDisabled) return;
         if (!displayMeetingId) {
             alert("⚠️ 등록할 총회가 없습니다.\n관리자에게 문의하세요.");
             return;
@@ -645,6 +648,7 @@ export default function CheckInPage() {
 
         const payload = {
             meetingId: displayMeetingId,
+            expectedId: checkInDetail?.attendanceRecord.id,
             meetingType: checkInForm.meetingType === 'none' ? null : checkInForm.meetingType,
             electionMode: checkInForm.electionMode,
             ballotIssued: checkInForm.ballotIssued,
@@ -674,11 +678,17 @@ export default function CheckInPage() {
         await executeCheckInSave(payload);
     };
 
-    const handleConfirmCancelCheckIn = () => {
-        if (!cancelMemberId) return;
-        actions.cancelCheckInMember(cancelMemberId, displayMeetingId);
-        setIsCancelModalOpen(false);
-        setCancelMemberId(null);
+    const handleConfirmCancelCheckIn = async () => {
+        if (!cancelRecord || !canRegisterForDisplayedMeeting || staleCancel || isCheckInSubmitting) return;
+        setIsCheckInSubmitting(true);
+        try {
+            const result = await actions.cancelCheckInMember(cancelMemberId, cancelRecord.meeting_id, cancelRecord.id);
+            if (!result.ok) return alert(result.error?.message || '접수 취소에 실패했습니다.');
+            setIsCancelModalOpen(false);
+            setCancelRecord(null);
+        } finally {
+            setIsCheckInSubmitting(false);
+        }
     };
 
     const cancelMember = useMemo(
@@ -687,7 +697,7 @@ export default function CheckInPage() {
     );
 
     return (
-        <div className="flex flex-col h-screen bg-slate-100 font-sans">
+        <div className="flex flex-col h-dvh bg-slate-100 font-sans">
             {/* 1. Header & Active Meeting Banner (Compact) */}
             <header className="bg-white border-b border-slate-200 sticky top-0 z-20 shadow-sm">
                 <div className="max-w-4xl mx-auto">
@@ -705,13 +715,13 @@ export default function CheckInPage() {
                                 <span className={`hidden sm:inline-flex shrink-0 rounded-full px-2 py-0.5 text-[11px] font-bold ${isDisplayedMeetingOpen ? 'bg-emerald-50 text-emerald-700' : 'bg-slate-100 text-slate-500'}`}>
                                     {displayMeetingStatusLabel}
                                 </span>
-                                <Link
+                                {state.role === 'admin' && <Link
                                     href="/admin"
                                     className="hidden md:inline-flex shrink-0 items-center gap-1.5 rounded-full border border-blue-200 bg-blue-50 px-3 py-1.5 text-xs font-bold text-blue-700 transition-colors hover:border-blue-300 hover:bg-blue-100 hover:text-blue-800"
                                 >
                                     <Settings size={14} />
                                     총회관리자
-                                </Link>
+                                </Link>}
                             </div>
                         ) : (
                             <span className="text-xs font-bold text-red-500 flex items-center gap-1"><AlertCircle size={12} /> 입장 중단됨</span>
@@ -723,13 +733,18 @@ export default function CheckInPage() {
                         <AuthStatus />
                     </div>
 
+                    {!isDisplayedMeetingOpen && currentMeeting && (
+                        <div role="status" className="sm:hidden bg-slate-100 px-4 py-1 text-xs font-semibold text-slate-700">
+                            {displayMeetingStatusLabel} · 접수 중지
+                        </div>
+                    )}
                     {dataConnectionError && (
                         <div className="flex items-center gap-2 border-b border-amber-200 bg-amber-50 px-4 py-2 text-xs font-bold text-amber-800">
                             <AlertCircle size={14} className="shrink-0" />
                             <span className="min-w-0 flex-1">{dataConnectionError}</span>
                             {lastDataSyncAt && (
                                 <span className="hidden shrink-0 text-amber-700 sm:inline">
-                                    저장 시각 {new Date(lastDataSyncAt).toLocaleString('ko-KR')}
+                                    최근 변경 확인 {new Date(lastDataSyncAt).toLocaleString('ko-KR')}
                                 </span>
                             )}
                         </div>
@@ -745,8 +760,8 @@ export default function CheckInPage() {
                                     <div className="flex items-center gap-2 text-[13px] md:text-sm font-black text-slate-500 tracking-tighter leading-none font-sans">
                                         <span>전체 {stats.total}명</span>
                                         <div className="w-1 h-1 rounded-full bg-slate-300 hidden md:block"></div>
-                                        <span className={counterMode === 'election' ? "text-orange-600" : "text-emerald-600"}>
-                                            <span className="hidden md:inline">{counterMode === 'election' ? '선거투표율' : '총회출석율'}</span> {counterMode === 'election' ? stats.electionRate : stats.rate}%
+                                        <span className={showingElection ? "text-orange-600" : "text-emerald-600"}>
+                                            <span className="hidden md:inline">{showingElection ? '선거투표율' : '총회출석률'}</span> {showingElection ? stats.electionRate : stats.rate}%
                                         </span>
                                     </div>
                                     
@@ -792,10 +807,10 @@ export default function CheckInPage() {
                                     </div>
 
                                     {/* Flip Counter */}
-                                    <div className="transform scale-[0.80] origin-right shrink-0">
+                                    <div className="transform scale-[0.80] origin-right shrink-0" role="status" aria-label={(showingElection ? '선거 참여 ' : '총회 성원 ') + displayedTotal + '명'}>
                                         <FlipNumber 
-                                            value={counterMode === 'general' || !hasElectionAgenda ? stats.checkedIn : stats.electionCount} 
-                                            colorTheme={counterMode === 'general' || !hasElectionAgenda ? 'emerald' : 'orange'}
+                                            value={displayedTotal}
+                                            colorTheme={showingElection ? 'orange' : 'emerald'}
                                         />
                                     </div>
                                 </div>
@@ -834,21 +849,21 @@ export default function CheckInPage() {
                                     <div className="space-y-4">
                                         <div className="space-y-1.5">
                                             <div className="flex justify-between text-sm font-bold text-slate-700">
-                                                <span>직접참석 <span className="text-xs font-medium text-slate-500">({stats.directTarget}명 목표)</span></span>
-                                                <span className={stats.isDirectMet ? "text-cyan-600" : ""}>{stats.directCount}/{stats.directTarget}</span>
+                                                <span>{showingElection ? '선거 현장 참여' : '직접참석'} <span className="text-xs font-medium text-slate-500">({stats.directTarget}명 목표)</span></span>
+                                                <span className={displayedDirect >= stats.directTarget ? "text-cyan-600" : ""}>{displayedDirect}/{stats.directTarget}</span>
                                             </div>
                                             <div className="h-1.5 w-full bg-slate-100 rounded-full overflow-hidden">
-                                                <div className={`h-full ${stats.isDirectMet ? 'bg-cyan-500' : 'bg-slate-300'}`} style={{ width: `${Math.min(100, (stats.directCount / (stats.directTarget || 1)) * 100)}%` }}></div>
+                                                <div className={`h-full ${displayedDirect >= stats.directTarget ? 'bg-cyan-500' : 'bg-slate-300'}`} style={{ width: `${Math.min(100, (displayedDirect / (stats.directTarget || 1)) * 100)}%` }}></div>
                                             </div>
                                         </div>
                                         <div className="space-y-1.5">
                                             <div className="flex justify-between text-sm font-bold text-slate-700">
-                                                <span>전체 성원 <span className="text-xs font-medium text-slate-500">(과반 {stats.majorityTarget})</span></span>
-                                                <span className={stats.isMajorityMet ? "text-blue-600" : ""}>{stats.checkedIn}/{stats.majorityTarget}</span>
+                                                <span>{showingElection ? '선거 참여' : '전체 성원'} <span className="text-xs font-medium text-slate-500">(과반 {stats.majorityTarget})</span></span>
+                                                <span className={displayedTotal >= stats.majorityTarget ? "text-blue-600" : ""}>{displayedTotal}/{stats.majorityTarget}</span>
                                             </div>
                                             <div className="h-1.5 w-full bg-slate-100 rounded-full overflow-hidden relative">
                                                 <div className="absolute top-0 bottom-0 w-[1px] bg-slate-300 left-1/2"></div>
-                                                <div className="h-full bg-blue-500" style={{ width: `${Math.min(100, (stats.checkedIn / stats.total) * 100)}%` }}></div>
+                                                <div className="h-full bg-blue-500" style={{ width: `${Math.min(100, (displayedTotal / (stats.total || 1)) * 100)}%` }}></div>
                                             </div>
                                         </div>
                                     </div>
@@ -930,6 +945,7 @@ export default function CheckInPage() {
                                         ) : (
                                             <div className="flex items-center gap-1.5">
                                                 <button
+                                                    aria-label={member.unit + ' 접수 수정'}
                                                     onClick={() => handleOpenEditCheckInModal(member, record)}
                                                     disabled={!canRegisterForDisplayedMeeting}
                                                     className="w-10 h-10 md:w-12 md:h-12 rounded-lg bg-white border border-slate-200 text-slate-400 active:text-blue-600 active:bg-blue-50 disabled:opacity-30 disabled:cursor-not-allowed flex items-center justify-center transition-colors shadow-sm"
@@ -937,6 +953,7 @@ export default function CheckInPage() {
                                                     <Pencil size={18} className="md:w-5 md:h-5" />
                                                 </button>
                                                 <button
+                                                    aria-label={member.unit + ' 접수 취소'}
                                                     onClick={() => handleCancelCheckIn(member.id)}
                                                     disabled={!canRegisterForDisplayedMeeting}
                                                     className="w-10 h-10 md:w-12 md:h-12 rounded-lg bg-white border border-slate-200 text-slate-400 active:text-red-500 active:bg-red-50 disabled:opacity-30 disabled:cursor-not-allowed flex items-center justify-center transition-colors shadow-sm"
@@ -954,7 +971,7 @@ export default function CheckInPage() {
             </main>
             {isCheckInModalOpen && selectedCheckInMember && (
                 <div className="fixed inset-0 z-50 bg-black/60 flex items-end md:items-center justify-center animate-in fade-in duration-200">
-                    <div className="bg-white rounded-t-3xl md:rounded-2xl shadow-2xl w-full max-w-lg overflow-hidden animate-in slide-in-from-bottom-8 md:zoom-in-95 duration-200 flex flex-col max-h-[92vh]">
+                    <div className="bg-white rounded-t-3xl md:rounded-2xl shadow-2xl w-full max-w-lg overflow-hidden animate-in slide-in-from-bottom-8 md:zoom-in-95 duration-200 flex flex-col max-h-[92dvh]">
                         <div className="p-5 border-b border-slate-100 bg-slate-50">
                             <div className="flex items-start justify-between gap-3">
                                 <div>
@@ -1002,10 +1019,10 @@ export default function CheckInPage() {
                                                         electionMode: nextElectionMode,
                                                         proxyName: nextProxyName,
                                                         writtenVotes: nextMeetingType === 'written'
-                                                            ? (Object.keys(prev.writtenVotes || {}).length ? prev.writtenVotes : buildInitialWrittenVotes(writtenAgendas))
+                                                            ? (Object.keys(prev.writtenVotes || {}).length ? prev.writtenVotes : {})
                                                             : prev.writtenVotes,
                                                         electionVotes: nextElectionMode === 'mail'
-                                                            ? (Object.keys(prev.electionVotes || {}).length ? prev.electionVotes : buildInitialElectionVotes(electionAgendas))
+                                                            ? (Object.keys(prev.electionVotes || {}).length ? prev.electionVotes : {})
                                                             : prev.electionVotes
                                                     };
                                                 })}
@@ -1099,10 +1116,10 @@ export default function CheckInPage() {
                                             <p className="text-xs text-slate-500">선거 안건을 제외한 총회 안건만 반영됩니다.</p>
                                         </div>
                                         <button
-                                            onClick={() => setCheckInForm((prev) => ({ ...prev, writtenVotes: buildInitialWrittenVotes(writtenAgendas) }))}
+                                            onClick={() => setCheckInForm((prev) => ({ ...prev, writtenVotes: {} }))}
                                             className="px-3 py-1.5 bg-emerald-100 text-emerald-700 rounded-lg text-xs font-bold hover:bg-emerald-200 transition-colors"
                                         >
-                                            전체 찬성
+                                            선택 초기화
                                         </button>
                                     </div>
 
@@ -1151,12 +1168,12 @@ export default function CheckInPage() {
                                         </div>
                                         <button
                                             onClick={() => setCheckInForm((prev) => {
-                                                const nextVotes = buildInitialElectionVotes(electionAgendas);
+                                                const nextVotes = {};
                                                 return { ...prev, electionVotes: nextVotes };
                                             })}
                                             className="px-3 py-1.5 bg-amber-100 text-amber-700 rounded-lg text-xs font-bold hover:bg-amber-200 transition-colors"
                                         >
-                                            기본값 적용
+                                            선택 초기화
                                         </button>
                                     </div>
 
@@ -1237,8 +1254,10 @@ export default function CheckInPage() {
                             </section>
                         </div>
 
+                        {formWarning && !isCheckInSubmitting && <p role="status" className="bg-amber-50 text-amber-900 text-sm px-4 py-2">{formWarning}</p>}
                         <div className="flex items-center gap-3 border-t border-slate-200/60 bg-white/90 backdrop-blur-2xl px-5 py-4 pb-5 md:pb-4 w-full shadow-[0_-12px_36px_-6px_rgba(0,0,0,0.12)] relative z-10">
                             <button
+                                disabled={isCheckInSubmitting || isCheckInModalLoading}
                                 onClick={closeCheckInModal}
                                 className="flex-1 rounded-2xl border-none bg-slate-100/80 px-4 py-4 text-[15px] font-bold text-slate-600 shadow-sm transition-all hover:bg-slate-200/80 active:bg-slate-300 active:scale-95 flex items-center justify-center"
                             >
@@ -1264,9 +1283,11 @@ export default function CheckInPage() {
                             <p className="text-sm text-slate-500 whitespace-pre-wrap leading-relaxed">
                                 {transitionModal.message}
                             </p>
+                            {formWarning && <p role="status" className="text-amber-900 text-sm mt-2">{formWarning}</p>}
                         </div>
                         <div className="p-4 bg-slate-50 flex flex-col gap-2">
                             <button
+                                disabled={isSubmitDisabled}
                                 onClick={handleConfirmTransition}
                                 className="w-full rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-bold py-3 transition-colors"
                             >
@@ -1298,11 +1319,15 @@ export default function CheckInPage() {
                                 {cancelMember.unit} {cancelMember.name} 조합원의 입장을 취소하시겠습니까?
                             </p>
                         </div>
+                        {(dataConnectionError || staleCancel) && !isCheckInSubmitting && (
+                            <p role="status" className="bg-amber-50 text-amber-900 text-sm px-4 py-2">{dataConnectionError || '접수가 변경되었습니다. 창을 닫고 다시 확인하세요.'}</p>
+                        )}
                         <div className="flex border-t border-slate-100">
                             <button
+                                disabled={isCheckInSubmitting}
                                 onClick={() => {
                                     setIsCancelModalOpen(false);
-                                    setCancelMemberId(null);
+                                    setCancelRecord(null);
                                 }}
                                 className="flex-1 py-4 text-base font-bold text-slate-500 hover:bg-slate-50 active:bg-slate-100 transition-colors"
                             >
@@ -1310,8 +1335,9 @@ export default function CheckInPage() {
                             </button>
                             <div className="w-[1px] bg-slate-100"></div>
                             <button
+                                disabled={!canRegisterForDisplayedMeeting || staleCancel || isCheckInSubmitting}
                                 onClick={handleConfirmCancelCheckIn}
-                                className="flex-1 py-4 text-base font-bold text-red-600 hover:bg-red-50 active:bg-red-100 transition-colors"
+                                className="flex-1 py-4 text-base font-bold text-red-600 hover:bg-red-50 active:bg-red-100 disabled:opacity-40 transition-colors"
                             >
                                 확인
                             </button>

@@ -6,7 +6,7 @@ export default function DecisionConfirmModal({ type, onCancel, onConfirm }) {
     const isConfirm = type === 'confirm';
 
     return (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 backdrop-blur-sm p-4 animate-in fade-in duration-200">
+        <div role="dialog" aria-modal="true" className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 backdrop-blur-sm p-4 animate-in fade-in duration-200">
             <div className="bg-white rounded-2xl p-6 shadow-2xl max-w-sm w-full animate-in zoom-in-95 duration-200">
                 <div className="flex items-center gap-3 text-slate-800 mb-4">
                     {isConfirm ? (

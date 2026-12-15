@@ -6,11 +6,11 @@ import {
     getMeetingAttendanceStats,
     getUniqueAttendanceRecords,
     normalizeAgendaType
-} from '@/lib/voteCalculations';
+} from './voteCalculations.js';
 import {
     getElectionResultLabel,
     getElectionThresholdLabel
-} from '@/lib/electionRules';
+} from './electionRules.js';
 
 export const VOTE_CHOICE_LABELS = {
     yes: '찬성',
@@ -123,6 +123,7 @@ const buildVoteLookup = (votes = []) => {
 
 const getAgendaSpecialResult = (agenda = {}) => {
     const snapshot = agenda?.vote_snapshot || {};
+    if (snapshot.result === 'ADJOURNED') return { result: '유회 (성원 미달)', resultReason: snapshot.resultReason || '' };
     if (snapshot.result === 'WITHDRAWN' || agenda?.is_withdrawn) {
         return {
             result: '상정 철회',
@@ -140,11 +141,11 @@ const getAgendaSpecialResult = (agenda = {}) => {
     return null;
 };
 
-const getResultLabel = (agenda, yesCount, attendanceCount, electionAgendas = [], quorumTarget = 0) => {
+const getResultLabel = (agenda, yesCount, attendanceCount, electionAgendas = [], quorumTarget = 0, directSatisfied = true) => {
     const specialResult = getAgendaSpecialResult(agenda);
     if (specialResult) return specialResult.result;
 
-    if (attendanceCount < quorumTarget) {
+    if (!directSatisfied || attendanceCount < quorumTarget || !attendanceCount) {
         return '유회 (성원 미달)';
     }
 
@@ -190,6 +191,8 @@ export const buildTallyAudit = ({
     const meetingAttendanceRecords = getUniqueAttendanceRecords(attendance, meetingId, activeMemberIdSet);
     const attendanceByMemberId = new Map(meetingAttendanceRecords.map((record) => [record.member_id, record]));
     const meetingStats = getMeetingAttendanceStats(attendance, meetingId, activeMemberIdSet);
+    writtenVotes = writtenVotes.filter(row => row.meeting_id === meetingId);
+    mailElectionVotes = mailElectionVotes.filter(row => row.meeting_id === meetingId);
     const writtenVoteLookup = buildVoteLookup(writtenVotes);
     const mailElectionVoteLookup = buildVoteLookup(mailElectionVotes);
 
@@ -209,19 +212,29 @@ export const buildTallyAudit = ({
         });
         const writtenVotesForAgenda = writtenVotes.filter((vote) => vote.agenda_id === agenda.id && activeMemberIdSet.has(vote.member_id));
         const writtenDetailCounts = getChoiceCounts(writtenVotesForAgenda);
-        const finalTotals = {
+        const snapshot = agenda.vote_snapshot;
+        const frozen = !!snapshot?.votes && snapshot?.stats?.total != null;
+        const finalTotals = frozen ? snapshot.votes : {
             yes: buckets.final.yes,
             no: buckets.final.no,
             abstain: buckets.final.abstain
         };
         const totalVotes = finalTotals.yes + finalTotals.no + finalTotals.abstain;
-        const attendanceCount = displayStats.total;
+        const attendanceCount = frozen ? snapshot.stats.total : displayStats.total;
         const specialResult = getAgendaSpecialResult(agenda);
-        const mismatch = specialResult?.isWithdrawn ? false : totalVotes !== attendanceCount;
+        const mismatch = specialResult?.isWithdrawn || snapshot?.result === 'ADJOURNED' ? false : totalVotes !== attendanceCount;
         const isElection = agendaType === 'election';
 
         const quorumTarget = getAttendanceQuorumTarget(agendaType, activeMembers.length);
-        const result = getResultLabel(agenda, finalTotals.yes, attendanceCount, electionAgendas, quorumTarget);
+        const directSatisfied = !isElection || displayStats.direct >= Math.ceil(activeMembers.length * 0.2);
+        const liveResult = getResultLabel(agenda, finalTotals.yes, attendanceCount, electionAgendas, quorumTarget, directSatisfied);
+        const result = specialResult?.result || (frozen && snapshot.result === 'PASSED'
+            ? (isElection ? '당선' : '가결')
+            : frozen && snapshot.result === 'FAILED'
+                ? (isElection ? '미선출' : '미가결')
+                : frozen && snapshot.resultLabel ? snapshot.resultLabel : liveResult);
+        const changedSinceConfirmation = frozen && (displayStats.total !== attendanceCount
+            || ['yes', 'no', 'abstain'].some(key => buckets.final[key] !== finalTotals[key]));
 
         return {
             id: agenda.id,
@@ -231,8 +244,9 @@ export const buildTallyAudit = ({
             isElection,
             attendanceCount,
             fixedLabel: buckets.fixedLabel,
-            fixed: buckets.fixed,
-            onsite: buckets.onsite,
+            frozen, changedSinceConfirmation, directSatisfied,
+            fixed: snapshot?.fixed || buckets.fixed,
+            onsite: snapshot?.onsite || buckets.onsite,
             writtenDetailCounts,
             final: finalTotals,
             totalVotes,
@@ -304,6 +318,9 @@ export const buildTallyAudit = ({
     }
 
     agendaResults.forEach((result) => {
+        if (result.changedSinceConfirmation) {
+            issueList.push({ level: 'warning', title: result.title + ' 확정 후 변동', detail: '확정 당시의 출석 또는 표수와 현재 자료가 다릅니다. 확정값을 표시합니다.' });
+        }
         if (result.mismatch) {
             issueList.push({
                 level: 'danger',
@@ -354,7 +371,7 @@ export const buildManualResultsFromAgendaResults = (agendaResults = []) => (
 export const applyManualResults = (agendaResults = [], manualResults = {}, sourceType = 'auto') => (
     agendaResults.map((result) => {
         const manual = manualResults[result.id] || {};
-        if (sourceType !== 'manual') return result;
+        if (sourceType !== 'manual' || result.frozen) return result;
 
         const attendanceCount = toNumber(manual.attendanceCount);
         const final = {
@@ -370,7 +387,7 @@ export const applyManualResults = (agendaResults = [], manualResults = {}, sourc
             final,
             totalVotes,
             mismatch: result.isWithdrawn ? false : totalVotes !== attendanceCount,
-            result: getResultLabel(result.agenda, final.yes, attendanceCount, agendaResults.filter((item) => item.isElection).map((item) => item.agenda), result.quorumTarget),
+            result: getResultLabel(result.agenda, final.yes, attendanceCount, agendaResults.filter((item) => item.isElection).map((item) => item.agenda), result.quorumTarget, result.directSatisfied),
             thresholdLabel: getThresholdLabel(result.agenda, attendanceCount, agendaResults.filter((item) => item.isElection).map((item) => item.agenda))
         };
     })

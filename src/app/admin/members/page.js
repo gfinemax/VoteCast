@@ -45,32 +45,11 @@ export default function AdminMembersPage() {
         () => agendas.filter((agenda) => agenda.type === 'folder'),
         [agendas]
     );
-    const [selectedMeetingId, setSelectedMeetingId] = useState(null);
-
-    useEffect(() => {
-        if (meetingFolders.length === 0) {
-            setSelectedMeetingId(null);
-            return;
-        }
-
-        if (selectedMeetingId != null && findMeetingFolderById(meetingFolders, selectedMeetingId)) {
-            return;
-        }
-
-        let savedMeetingId = null;
-        try {
-            savedMeetingId = window.localStorage.getItem(SELECTED_MEMBER_MEETING_KEY);
-        } catch (error) {
-            console.error('Failed to read selected member meeting:', error);
-        }
-
-        const savedMeetingFolder = savedMeetingId
-            ? findMeetingFolderById(meetingFolders, savedMeetingId)
-            : null;
-        const nextMeetingId = savedMeetingFolder?.id ?? meetingFolders[0].id;
-
-        setSelectedMeetingId(nextMeetingId);
-    }, [meetingFolders, selectedMeetingId]);
+    const [preferredMeetingId, setSelectedMeetingId] = useState(() => {
+        try { return window.localStorage.getItem(SELECTED_MEMBER_MEETING_KEY); }
+        catch { return null; }
+    });
+    const selectedMeetingId = findMeetingFolderById(meetingFolders, preferredMeetingId)?.id ?? meetingFolders[0]?.id ?? null;
 
     useEffect(() => {
         const selectedMeetingFolder = findMeetingFolderById(meetingFolders, selectedMeetingId);

@@ -218,7 +218,7 @@ function loadPdfjs() {
         pdfjsPromise = import(/* webpackIgnore: true */ '/pdfjs/pdf.min.mjs').then((pdfjs) => {
             pdfjs.GlobalWorkerOptions.workerSrc = '/pdfjs/pdf.worker.min.mjs';
             return pdfjs;
-        });
+        }).catch(error => { pdfjsPromise = null; throw error; });
     }
 
     return pdfjsPromise;
@@ -235,6 +235,15 @@ function getPdfDocument(url) {
             disableStream: false
         }).promise);
         pdfDocumentCache.set(url, documentPromise);
+        documentPromise.catch(() => {
+            if (pdfDocumentCache.get(url) === documentPromise) pdfDocumentCache.delete(url);
+        });
+        while (pdfDocumentCache.size > 8) {
+            const oldest = pdfDocumentCache.keys().next().value;
+            const evicted = pdfDocumentCache.get(oldest);
+            pdfDocumentCache.delete(oldest);
+            evicted.then(doc => doc.destroy()).catch(() => {});
+        }
     }
 
     return documentPromise;

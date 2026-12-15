@@ -7,7 +7,7 @@ import {
     getAgendaVoteBuckets,
     getAttendanceQuorumTarget,
     getElectionAgendaValidationStats,
-    getInactiveMemberIds,
+    getExcludedMemberIds,
     getMeetingAttendanceStats,
     normalizeAgendaType
 } from '@/lib/store';
@@ -104,8 +104,8 @@ export default function useVoteControlDerivedContext({
         return null;
     }, [agendas, currentAgenda, currentAgendaId]);
     const inactiveMemberIds = useMemo(
-        () => getInactiveMemberIds(voteData, meetingId),
-        [voteData, meetingId]
+        () => getExcludedMemberIds(voteData, meetingId, agendas),
+        [voteData, meetingId, agendas]
     );
     const activeMemberIdSet = useMemo(() => {
         const inactiveMemberIdSet = new Set(inactiveMemberIds);
@@ -128,9 +128,9 @@ export default function useVoteControlDerivedContext({
         activeMemberIdSet
     }), [activeMemberIdSet, currentAgenda, mailElectionVotes]);
     const hasSplitVoteColumns = liveVoteBuckets.hasSplitVoteColumns;
-    const fixedVoteTotals = liveVoteBuckets.fixed;
+    const fixedVoteTotals = snapshot?.fixed ?? liveVoteBuckets.fixed;
     const fixedVoteLabel = liveVoteBuckets.fixedLabel;
-    const onsiteVoteTotals = hasSplitVoteColumns ? liveVoteBuckets.onsite : liveVoteBuckets.final;
+    const onsiteVoteTotals = snapshot?.onsite ?? (hasSplitVoteColumns ? liveVoteBuckets.onsite : liveVoteBuckets.final);
     const finalVoteTotals = liveVoteBuckets.final;
     const realtimeStats = useMemo(() => getAgendaAttendanceDisplayStats({
         agenda: currentAgenda,
@@ -144,7 +144,7 @@ export default function useVoteControlDerivedContext({
         ? {
             ...realtimeStats,
             ...(snapshot.stats || {}),
-            total: (snapshot?.stats?.total > 0 ? snapshot.stats.total : realtimeStats.total)
+            total: (snapshot?.stats?.total ?? realtimeStats.total)
         }
         : realtimeStats;
     const votesYes = isConfirmed ? snapshot.votes.yes : finalVoteTotals.yes;
@@ -158,7 +158,7 @@ export default function useVoteControlDerivedContext({
         abstain: onsiteVoteTotals.abstain
     };
     const isDraftForCurrentAgenda = localVoteDraft.agendaId === currentAgendaId;
-    const localVotes = isDraftForCurrentAgenda ? localVoteDraft.values : syncedLocalVotes;
+    const localVotes = isDraftForCurrentAgenda && localVoteDraft.dirty && !isConfirmed ? localVoteDraft.values : syncedLocalVotes;
     const isLocalDirty = isDraftForCurrentAgenda && localVoteDraft.dirty;
     const isReadyToConfirm = confirmReadyAgendaId === currentAgendaId;
     const currentAgendaType = normalizeAgendaType(currentAgenda?.type);
@@ -185,7 +185,7 @@ export default function useVoteControlDerivedContext({
         [currentAgendaId, meetingAgendas]
     );
     const progressPercent = agendaProgressSummary.progressPercent;
-    const totalMembers = activeMembers.length;
+    const totalMembers = snapshot?.totalMembers ?? activeMembers.length;
     const quorumTarget = getAttendanceQuorumTarget(currentAgendaType, totalMembers);
     const directTarget = Math.ceil(totalMembers * 0.2);
     const isDirectSatisfied = !isElection || (displayStats.direct >= directTarget);

@@ -1,3 +1,4 @@
+import { fetchAllRows } from './pagination';
 import { supabase } from '@/lib/supabase';
 
 export const fetchSystemSettings = () => (
@@ -8,18 +9,40 @@ export const fetchSystemSettings = () => (
         .single()
 );
 
-export const updateSystemSettings = (fields) => (
-    supabase
-        .from('system_settings')
-        .update(fields)
-        .eq('id', 1)
-);
+// Serialize writes on one terminal. Compare the previous server revision on other terminals.
+const expectedVersions = new WeakMap();
+export function trackRevision(data, expected) {
+    expectedVersions.set(data, expected);
+    return data;
+}
 
-export const fetchAgendas = () => (
-    supabase
-        .from('agendas')
-        .select('*')
-        .order('order_index', { ascending: true })
+let queue = Promise.resolve();
+export function updateSystemSettings(fields) {
+    const run = async () => {
+        const expected = expectedVersions.get(fields.vote_data);
+        const request = supabase.from('system_settings').update(fields).eq('id', 1);
+        if (expected != null) {
+            if (expected === 0) request.or('vote_data->>__syncVersion.is.null,vote_data->>__syncVersion.eq.0');
+            else request.eq('vote_data->>__syncVersion', String(expected));
+        }
+        const result = await request.select('id').single();
+        if (result.error && expected != null) {
+            window.dispatchEvent(new Event('votecast-settings-conflict'));
+            if (result.error.code === 'PGRST116') {
+                return { error: new Error('다른 단말에서 설정이 변경되었습니다. 최신 자료를 확인한 후 다시 저장하세요.') };
+            }
+        }
+        return result;
+    };
+    const result = queue.then(run, run);
+    queue = result.catch(() => {});
+    return result;
+}
+
+export const fetchProjectorState = () => supabase.rpc('votecast_projector');
+
+export const fetchAgendas = () => fetchAllRows(
+    () => supabase.from('agendas').select('*', { count: 'exact' }), 'order_index'
 );
 
 export const fetchAgendaById = (id) => (
@@ -66,12 +89,11 @@ export const insertAgenda = (agenda) => (
         .single()
 );
 
-export const updateAgendaFields = (id, fields) => (
-    supabase
-        .from('agendas')
-        .update(fields)
-        .eq('id', id)
-);
+export function updateAgendaFields(id, fields, previous) {
+    const request = supabase.from('agendas').update(fields).eq('id', id);
+    if (previous?.vote_revision != null) request.eq('vote_revision', previous.vote_revision);
+    return request.select().single();
+}
 
 export const deleteAgendaById = (id) => (
     supabase
@@ -80,11 +102,8 @@ export const deleteAgendaById = (id) => (
         .eq('id', id)
 );
 
-export const fetchMembers = () => (
-    supabase
-        .from('members')
-        .select('*')
-        .order('id', { ascending: true })
+export const fetchMembers = () => fetchAllRows(
+    () => supabase.from('members').select('*', { count: 'exact' })
 );
 
 export const fetchMaxMemberId = () => (
@@ -119,127 +138,26 @@ export const deleteMemberById = (id) => (
         .eq('id', id)
 );
 
-export const fetchAttendance = () => (
-    supabase
-        .from('attendance')
-        .select('*')
+export const fetchAttendance = () => fetchAllRows(
+    () => supabase.from('attendance').select('*', { count: 'exact' })
 );
 
-export const fetchAttendanceForMeetings = (meetingIds) => (
-    supabase
-        .from('attendance')
-        .select('id, created_at, meeting_id, member_id, type, proxy_name, has_election')
-        .in('meeting_id', meetingIds)
+export const fetchMailElectionVotes = () => fetchAllRows(
+    () => supabase.from('mail_election_votes').select('*', { count: 'exact' })
 );
 
-export const insertAttendance = (attendance) => (
-    supabase
-        .from('attendance')
-        .insert(attendance)
+export const fetchWrittenVotes = () => fetchAllRows(
+    () => supabase.from('written_votes').select('id, meeting_id, agenda_id, member_id, choice', { count: 'exact' })
 );
 
-export const deleteAttendanceByMemberMeeting = (memberId, meetingId) => (
-    supabase
-        .from('attendance')
-        .delete()
-        .eq('member_id', memberId)
-        .eq('meeting_id', meetingId)
-);
+function saveAdmission(mode, { memberId, meetingId, expectedId, type, hasElection, proxyName, ballotIssued, votes, electionVotes }) {
+    return supabase.rpc('votecast_admit', {
+        mode, member: memberId, mid: meetingId, expected_id: expectedId == null ? null : String(expectedId),
+        kind: type, election: hasElection,
+        proxy: proxyName, issued: ballotIssued, written: votes, mail: electionVotes
+    });
+}
 
-export const fetchWrittenAttendanceForMeetings = (meetingIds) => (
-    supabase
-        .from('attendance')
-        .select('meeting_id, member_id')
-        .in('meeting_id', meetingIds)
-        .eq('type', 'written')
-);
-
-export const fetchMailElectionVotes = () => (
-    supabase
-        .from('mail_election_votes')
-        .select('*')
-        .order('created_at', { ascending: true })
-);
-
-export const fetchWrittenVotesForAgendas = (agendaIds) => (
-    supabase
-        .from('written_votes')
-        .select('agenda_id, member_id, choice')
-        .in('agenda_id', agendaIds)
-);
-
-export const upsertWrittenVotes = (votes) => (
-    supabase
-        .from('written_votes')
-        .upsert(votes, {
-            onConflict: 'member_id,meeting_id,agenda_id',
-            ignoreDuplicates: true
-        })
-);
-
-export const fetchWrittenVotesForMemberMeeting = (memberId, meetingId) => (
-    supabase
-        .from('written_votes')
-        .select('agenda_id, choice')
-        .eq('member_id', memberId)
-        .eq('meeting_id', meetingId)
-);
-
-export const fetchMailElectionVotesForMemberMeeting = (memberId, meetingId) => (
-    supabase
-        .from('mail_election_votes')
-        .select('agenda_id, choice')
-        .eq('member_id', memberId)
-        .eq('meeting_id', meetingId)
-);
-
-export const checkInMember = ({
-    memberId,
-    meetingId,
-    type,
-    hasElection,
-    proxyName,
-    ballotIssued,
-    votes,
-    electionVotes
-}) => (
-    supabase.rpc('check_in_member', {
-        p_member_id: memberId,
-        p_meeting_id: meetingId,
-        p_type: type,
-        p_has_election: hasElection,
-        p_proxy_name: proxyName,
-        p_ballot_issued: ballotIssued,
-        p_votes: votes,
-        p_election_votes: electionVotes
-    })
-);
-
-export const replaceCheckInMember = ({
-    memberId,
-    meetingId,
-    type,
-    hasElection,
-    proxyName,
-    ballotIssued,
-    votes,
-    electionVotes
-}) => (
-    supabase.rpc('replace_check_in_member', {
-        p_member_id: memberId,
-        p_meeting_id: meetingId,
-        p_type: type,
-        p_has_election: hasElection,
-        p_proxy_name: proxyName,
-        p_ballot_issued: ballotIssued,
-        p_votes: votes,
-        p_election_votes: electionVotes
-    })
-);
-
-export const cancelCheckInMember = (memberId, meetingId) => (
-    supabase.rpc('cancel_check_in_member', {
-        p_member_id: memberId,
-        p_meeting_id: meetingId
-    })
-);
+export const checkInMember = payload => saveAdmission('new', payload);
+export const replaceCheckInMember = payload => saveAdmission('edit', payload);
+export const cancelCheckInMember = (memberId, meetingId, expectedId) => saveAdmission('cancel', { memberId, meetingId, expectedId });

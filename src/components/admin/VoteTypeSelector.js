@@ -34,7 +34,7 @@ export default function VoteTypeSelector({
                     <button
                         type="button"
                         onClick={onToggleLock}
-                        disabled={isConfirmed}
+                        disabled={isConfirmed || !onToggleLock}
                         title={isTypeLocked ? '투표 유형 잠금 해제' : '투표 유형 잠금'}
                         className={`flex h-7 w-8 items-center justify-center rounded-md transition-all ${
                             isTypeLocked
@@ -54,7 +54,7 @@ export default function VoteTypeSelector({
                                 <button
                                     key={option.value}
                                     onClick={() => onTypeChange(option.value)}
-                                    disabled={isConfirmed || isTypeLocked}
+                                    disabled={isConfirmed || isTypeLocked || !onTypeChange}
                                     className={`rounded-md px-3.5 py-1 text-[11px] whitespace-nowrap transition-all border ${
                                         isActive
                                             ? option.activeClass

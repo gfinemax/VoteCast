@@ -1,3 +1,5 @@
+import { getElectionRule, getElectionResultLabel } from './electionRules.js';
+
 export const EMPTY_VOTE_TOTALS = Object.freeze({ yes: 0, no: 0, abstain: 0 });
 
 export const toVoteNumber = (value) => {
@@ -6,6 +8,7 @@ export const toVoteNumber = (value) => {
 };
 
 export const calculateAgendaPass = (yesCount, totalCount, isSpecialVote) => {
+    if (totalCount <= 0) return false;
     if (isSpecialVote) {
         return yesCount >= Math.ceil(totalCount * (2 / 3));
     }
@@ -21,9 +24,10 @@ export const buildDefaultDeclaration = ({
     votesYes,
     votesNo,
     votesAbstain,
+    electionAgendas = [],
     overrides = {}
 }) => {
-    if (!agenda || effectiveTotalAttendance === 0) return '';
+    if (!agenda || (effectiveTotalAttendance === 0 && isQuorumSatisfied)) return '';
 
     const fixedSourceText = isElection ? '우편투표를 포함한' : '서면결의서를 포함한';
     const totalAttendanceText = `${effectiveTotalAttendance.toLocaleString()}명`;
@@ -35,6 +39,11 @@ export const buildDefaultDeclaration = ({
     const yesCount = overrides.yes ?? votesYes;
     const noCount = overrides.no ?? votesNo;
     const abstainCount = overrides.abstain ?? votesAbstain;
+    if (isElection && getElectionRule(agenda, electionAgendas).isContest) {
+        const status = getElectionResultLabel(agenda, yesCount, effectiveTotalAttendance, electionAgendas);
+        return '"' + agenda.title + '"은 ' + fixedSourceText + ' 총 ' + totalAttendanceText
+            + ' 중 ' + yesCount + '표를 얻었습니다. ' + status + ' 단계입니다. 최종 당락은 선거관리위원회 확인 후 발표합니다.';
+    }
     const criterion = isSpecialVote ? "3분의 2 이상" : "과반수 이상";
     const passed = calculateAgendaPass(yesCount, effectiveTotalAttendance, isSpecialVote);
 
@@ -116,7 +125,7 @@ export const getAgendaVoteBuckets = (agenda = {}, options = {}) => {
         'onsite_yes',
         'onsite_no',
         'onsite_abstain'
-    ].some((field) => Object.prototype.hasOwnProperty.call(agenda, field));
+    ].some((field) => Object.prototype.hasOwnProperty.call(agenda ?? {}, field));
 
     const mailVoteStats = isElectionAgenda
         ? getMailElectionVoteStats(options.mailElectionVotes, agenda?.id, options.activeMemberIdSet)
@@ -151,7 +160,7 @@ export const getAgendaVoteBuckets = (agenda = {}, options = {}) => {
     return {
         hasSplitVoteColumns,
         isElectionAgenda,
-        fixedLabel: isElectionAgenda ? '우편투표' : '서면',
+        fixedLabel: isElectionAgenda ? '우편투표' : '서면결의서',
         fixedParticipantCount: isElectionAgenda ? (mailVoteStats?.participantCount || 0) : null,
         fixed,
         written: fixed,
@@ -336,7 +345,7 @@ export const getAgendaAttendanceDisplayStats = ({
         return {
             ...baseStats,
             isElectionAgenda,
-            fixedAttendanceLabel: '서면',
+            fixedAttendanceLabel: '서면결의서',
             fixedAttendanceCount: baseStats.written,
             mailParticipantCount: 0,
             onsiteEligibleCount: baseStats.direct + baseStats.proxy

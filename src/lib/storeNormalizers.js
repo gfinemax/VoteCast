@@ -78,6 +78,9 @@ export const areAttendanceListsEqual = (list1, list2) => {
         record.id === list2[index]?.id
         && record.type === list2[index]?.type
         && record.has_election === list2[index]?.has_election
+        && record.ballot_issued === list2[index]?.ballot_issued
+        && record.member_id === list2[index]?.member_id
+        && record.meeting_id === list2[index]?.meeting_id
         && record.proxy_name === list2[index]?.proxy_name
     ));
 };

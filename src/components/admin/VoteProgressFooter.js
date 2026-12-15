@@ -22,7 +22,7 @@ export default function VoteProgressFooter({
     isAutoCalc
 }) {
     const handleKeyDown = useCallback((e) => {
-        if (e.isComposing || e.altKey || e.ctrlKey || e.metaKey) return;
+        if (document.querySelector('[aria-modal=true]') || e.repeat || e.isComposing || e.altKey || e.ctrlKey || e.metaKey) return;
 
         const isInputFocused = isEditableKeyTarget(e.target || document.activeElement);
 
@@ -78,6 +78,7 @@ export default function VoteProgressFooter({
                 {/* Right: Agenda navigation in a single row */}
                 <div className="flex items-center gap-2 flex-shrink-0">
                     <button
+                        disabled={!onPrevious}
                         onClick={onPrevious}
                         className="px-4 py-2 border border-slate-200 bg-white hover:bg-slate-50 text-slate-600 rounded-xl font-bold flex items-center gap-1.5 transition-colors shadow-sm text-sm"
                     >
@@ -97,6 +98,7 @@ export default function VoteProgressFooter({
                     </div>
 
                     <button
+                        disabled={!onNext}
                         onClick={onNext}
                         className="px-4 py-2 border border-slate-200 bg-white hover:bg-slate-50 text-slate-600 rounded-xl font-bold flex items-center gap-1.5 transition-colors shadow-sm text-sm"
                     >

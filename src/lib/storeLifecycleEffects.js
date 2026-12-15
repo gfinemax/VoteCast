@@ -1,151 +1,64 @@
 'use client';
 
-import { useEffect } from 'react';
-import { PROJECTOR_SESSION_STORAGE_KEY } from './storeState';
-import { isAbortError, queryWithRetry } from './storeSupabase';
-import { areAttendanceListsEqual, normalizeAttendanceRecord } from './storeNormalizers';
-import { fetchAttendance } from './votecastRepository';
+import { useEffect, useState } from 'react';
+import { queryWithRetry } from './storeSupabase';
+import { fetchMembers } from './votecastRepository';
+import { areAgendaListsEqual } from './storeNormalizers';
 
-export const useProjectorSessionPersistence = (state) => {
+// A suspended mobile tab can miss the admission status, roster and ballot broadcasts.
+export function useAttendancePollingFallback({ isInitialized, refreshBallots, refreshSystemSettingsFromDb, setState }) {
+    const [notice, setNotice] = useState(null);
     useEffect(() => {
-        if (typeof window === 'undefined') return undefined;
-        if (!window.location.pathname.startsWith('/projector')) return undefined;
-
-        const sessionSnapshot = {
-            agendas: state.agendas,
-            voteData: state.voteData,
-            currentAgendaId: state.currentAgendaId,
-            projectorMode: state.projectorMode,
-            projectorData: state.projectorData,
-            masterPresentationSource: state.masterPresentationSource
-        };
-
-        try {
-            window.sessionStorage.setItem(PROJECTOR_SESSION_STORAGE_KEY, JSON.stringify(sessionSnapshot));
-        } catch (error) {
-            console.error('Failed to persist projector session state:', error);
-        }
-
-        return undefined;
-    }, [
-        state.agendas,
-        state.currentAgendaId,
-        state.masterPresentationSource,
-        state.projectorData,
-        state.projectorMode,
-        state.voteData
-    ]);
-};
-
-export const useProjectorSystemSettingsPolling = ({
-    isInitialized,
-    refreshSystemSettingsFromDb
-}) => {
-    useEffect(() => {
-        if (!isInitialized || typeof window === 'undefined') return undefined;
-        if (!window.location.pathname.startsWith('/projector')) return undefined;
-
-        const pollId = window.setInterval(() => {
-            refreshSystemSettingsFromDb({ preserveCurrentMeetingId: true });
-        }, 1000);
-
-        return () => {
-            window.clearInterval(pollId);
-        };
-    }, [isInitialized, refreshSystemSettingsFromDb]);
-};
-
-export const useAttendancePollingFallback = ({
-    isInitialized,
-    setState,
-    refreshMailElectionVotesFromDb
-}) => {
-    useEffect(() => {
-        if (!isInitialized || typeof document === 'undefined') return undefined;
-
-        let lastHiddenAt = 0;
-        const STALE_THRESHOLD_MS = 3000;
-        const POLL_INTERVAL_MS = 2000;
-
-        const refetchAttendance = async () => {
-            try {
-                const data = await queryWithRetry(fetchAttendance, 'Failed to refetch attendance');
-                if (data) {
-                    setState((prev) => {
-                        const normalizedAttendance = data.map(normalizeAttendanceRecord);
-                        if (areAttendanceListsEqual(prev.attendance, normalizedAttendance)) {
-                            return prev;
-                        }
-                        return { ...prev, attendance: normalizedAttendance };
-                    });
-                }
-                await refreshMailElectionVotesFromDb();
-            } catch (error) {
-                if (isAbortError(error)) return;
-                throw error;
-            }
-        };
-
-        const handleVisibilityChange = async () => {
-            if (document.visibilityState === 'hidden') {
-                lastHiddenAt = Date.now();
+        if (!isInitialized) return;
+        let disposed = false;
+        let busy = false;
+        let repeat = false;
+        const offline = () => setNotice('연결이 끊겼습니다. 다시 연결되면 최신 접수 내역을 확인합니다.');
+        const refresh = async (resume = false) => {
+            if (document.hidden || disposed) return;
+            if (!navigator.onLine) return offline();
+            if (resume) setNotice('총회와 접수 내역을 다시 확인하고 있습니다…');
+            if (busy) {
+                if (resume) repeat = true;
                 return;
             }
-
-            const hiddenDuration = lastHiddenAt > 0 ? Date.now() - lastHiddenAt : 0;
-            if (hiddenDuration < STALE_THRESHOLD_MS) return;
-
-            console.log(`[Visibility] Tab restored after ${Math.round(hiddenDuration / 1000)}s - refetching attendance`);
-            await refetchAttendance();
-        };
-
-        document.addEventListener('visibilitychange', handleVisibilityChange);
-
-        const pollId = window.setInterval(() => {
-            if (document.visibilityState === 'visible') {
-                refetchAttendance();
-            }
-        }, POLL_INTERVAL_MS);
-
-        return () => {
-            document.removeEventListener('visibilitychange', handleVisibilityChange);
-            window.clearInterval(pollId);
-        };
-    }, [isInitialized, refreshMailElectionVotesFromDb, setState]);
-};
-
-export const useWrittenVoteReconciliationPolling = ({
-    isInitialized,
-    stateRef,
-    reconcileAgendaVoteCountsFromWrittenVotes,
-    refreshAgendasFromDb
-}) => {
-    useEffect(() => {
-        if (!isInitialized || typeof document === 'undefined') return undefined;
-
-        const RECONCILE_POLL_MS = 3000;
-
-        const reconcileWrittenVotes = async () => {
+            busy = true;
             try {
-                const currentAgendas = stateRef.current.agendas;
-                if (!currentAgendas.length) return;
-
-                const didReconcile = await reconcileAgendaVoteCountsFromWrittenVotes(currentAgendas);
-                if (didReconcile) {
-                    await refreshAgendasFromDb();
+                const [settings, members, ballots] = await Promise.all([
+                    refreshSystemSettingsFromDb({ preserveCurrentMeetingId: true, retries: 0 }),
+                    queryWithRetry(fetchMembers, '명부 재조회 실패', { retries: 0 }),
+                    refreshBallots()
+                ]);
+                if (disposed || repeat || !navigator.onLine) return;
+                if (!settings || !members || !ballots) {
+                    setNotice('최신 총회 정보를 확인할 수 없습니다. 연결을 확인하세요. 자동 재시도 중입니다.');
+                    return;
                 }
-            } catch (error) {
-                if (isAbortError(error)) return;
-                throw error;
+                setState(prev => areAgendaListsEqual(prev.members, members) ? prev : { ...prev, members });
+                setNotice(null);
+            } finally {
+                busy = false;
+                if (repeat && !disposed) {
+                    repeat = false;
+                    refresh(true);
+                }
             }
         };
-
-        const pollId = window.setInterval(() => {
-            if (document.visibilityState === 'visible') {
-                reconcileWrittenVotes();
-            }
-        }, RECONCILE_POLL_MS);
-
-        return () => window.clearInterval(pollId);
-    }, [isInitialized, reconcileAgendaVoteCountsFromWrittenVotes, refreshAgendasFromDb, stateRef]);
-};
+        const resume = () => refresh(true);
+        const show = event => { if (event.persisted) resume(); };
+        const id = setInterval(() => refresh(), 15000);
+        document.addEventListener('visibilitychange', resume);
+        window.addEventListener('pageshow', show);
+        window.addEventListener('online', resume);
+        window.addEventListener('offline', offline);
+        return () => {
+            disposed = true;
+            clearInterval(id);
+            document.removeEventListener('visibilitychange', resume);
+            window.removeEventListener('pageshow', show);
+            window.removeEventListener('online', resume);
+            window.removeEventListener('offline', offline);
+        };
+    }, [isInitialized, refreshBallots, refreshSystemSettingsFromDb, setState]);
+    return notice;
+}

@@ -19,31 +19,40 @@ export default function BgmPlayer() {
     const [duration, setDuration] = useState(0);
 
     // Data State
-    const [isLoading, setIsLoading] = useState(false);
+    const [isLoading, setIsLoading] = useState(true);
     const [isUploading, setIsUploading] = useState(false);
 
-    // Initial Load
     useEffect(() => {
-        fetchPlaylist();
+        let cancelled = false;
+        supabase.from('bgm_tracks').select('*').order('created_at', { ascending: false })
+            .then(({ data, error }) => {
+                if (cancelled) return;
+                if (error) console.error('Error fetching playlist:', error);
+                setPlaylist(data || []);
+                setIsLoading(false);
+            });
+        return () => { cancelled = true; };
     }, []);
 
-    const fetchPlaylist = async () => {
+    const handleDelete = async (e, id, url) => {
+        e.stopPropagation();
+        if (!confirm('삭제하시겠습니까?')) return;
+
         try {
-            setIsLoading(true);
-            const { data, error } = await supabase
-                .from('bgm_tracks')
-                .select('*')
-                .order('created_at', { ascending: false });
+            // Logic to delete from storage could be added here parsing the URL
+            // ...
 
+            const { error } = await supabase.from('bgm_tracks').delete().eq('id', id);
             if (error) throw error;
-            setPlaylist(data || []);
 
-            // Auto-select first track if none selected logic could go here
+            setPlaylist(playlist.filter(t => t.id !== id));
+            if (currentTrack?.id === id) {
+                setIsPlaying(false);
+                setCurrentTrack(null);
+                if (audioRef.current) audioRef.current.src = "";
+            }
         } catch (error) {
-            console.error('Error fetching playlist:', error);
-            // Fallback for demo if table missing?
-        } finally {
-            setIsLoading(false);
+            console.error('Delete failed:', error);
         }
     };
 
@@ -54,7 +63,7 @@ export default function BgmPlayer() {
         try {
             setIsUploading(true);
             const fileExt = file.name.split('.').pop();
-            const fileName = `${Date.now()}_${Math.random().toString(36).substring(2, 7)}.${fileExt}`;
+            const fileName = `${crypto.randomUUID()}.${fileExt}`;
             const filePath = `tracks/${fileName}`;
 
             // 1. Upload to Storage
@@ -96,29 +105,7 @@ export default function BgmPlayer() {
         }
     };
 
-    const handleDelete = async (e, id, url) => {
-        e.stopPropagation();
-        if (!confirm('삭제하시겠습니까?')) return;
-
-        try {
-            // Logic to delete from storage could be added here parsing the URL
-            // ...
-
-            const { error } = await supabase.from('bgm_tracks').delete().eq('id', id);
-            if (error) throw error;
-
-            setPlaylist(playlist.filter(t => t.id !== id));
-            if (currentTrack?.id === id) {
-                setIsPlaying(false);
-                setCurrentTrack(null);
-                if (audioRef.current) audioRef.current.src = "";
-            }
-        } catch (error) {
-            console.error('Delete failed:', error);
-        }
-    };
-
-    const playTrack = (track) => {
+    function playTrack(track) {
         if (currentTrack?.id === track.id) {
             togglePlay();
             return;

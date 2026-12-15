@@ -3,6 +3,7 @@ export const INITIAL_DATA = {
     members: [],
     attendance: [],
     mailElectionVotes: [],
+    writtenVotes: [],
     dataConnectionError: null,
     lastDataSyncAt: null,
     currentMeetingId: null,
@@ -41,7 +42,6 @@ export const WINDOW_SYNC_CHANNEL = 'votecast-system-settings-sync';
 export const WINDOW_SYNC_STORAGE_KEY = '__votecast_system_settings_sync__';
 export const WINDOW_AGENDAS_SYNC_CHANNEL = 'votecast-agendas-sync';
 export const WINDOW_AGENDAS_SYNC_STORAGE_KEY = '__votecast_agendas_sync__';
-export const PROJECTOR_SESSION_STORAGE_KEY = '__votecast_projector_session__';
 
 export const normalizeProjectorModeValue = (mode) => mode === 'ADJUSTING' ? 'RESULT' : (mode || 'IDLE');
 
@@ -54,44 +54,3 @@ export const stampVoteDataWithSyncVersion = (voteData = {}, syncVersion) => ({
     ...voteData,
     __syncVersion: syncVersion
 });
-
-export const readProjectorSessionState = () => {
-    if (typeof window === 'undefined') return null;
-    if (!window.location.pathname.startsWith('/projector')) return null;
-
-    try {
-        const raw = window.sessionStorage.getItem(PROJECTOR_SESSION_STORAGE_KEY);
-        if (!raw) return null;
-
-        const parsed = JSON.parse(raw);
-        if (!parsed || typeof parsed !== 'object') return null;
-
-        return {
-            agendas: Array.isArray(parsed.agendas) ? parsed.agendas : INITIAL_DATA.agendas,
-            voteData: { ...INITIAL_DATA.voteData, ...(parsed.voteData || {}) },
-            currentAgendaId: parsed.currentAgendaId || INITIAL_DATA.currentAgendaId,
-            projectorMode: normalizeProjectorModeValue(parsed.projectorMode),
-            projectorData: Object.prototype.hasOwnProperty.call(parsed, 'projectorData')
-                ? parsed.projectorData
-                : INITIAL_DATA.projectorData,
-            masterPresentationSource: parsed.masterPresentationSource || INITIAL_DATA.masterPresentationSource
-        };
-    } catch (error) {
-        console.error('Failed to restore projector session state:', error);
-        return null;
-    }
-};
-
-export const createInitialState = () => {
-    const projectorSessionState = readProjectorSessionState();
-    if (!projectorSessionState) return INITIAL_DATA;
-
-    return {
-        ...INITIAL_DATA,
-        ...projectorSessionState,
-        voteData: {
-            ...INITIAL_DATA.voteData,
-            ...(projectorSessionState.voteData || {})
-        }
-    };
-};
