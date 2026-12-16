@@ -508,6 +508,7 @@ export function StoreProvider({ children, role }) {
         },
 
         checkInMember: (...args) => runAttendance('checkInMember', args),
+        saveWrittenAdmission: (...args) => runAttendance('saveWrittenAdmission', args),
         replaceCheckInMember: (...args) => runAttendance('replaceCheckInMember', args),
         cancelCheckInMember: (...args) => runAttendance('cancelCheckInMember', args),
         getCheckInDetails: (...args) => runAttendance('getCheckInDetails', args),

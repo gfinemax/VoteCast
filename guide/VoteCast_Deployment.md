@@ -45,8 +45,9 @@ having count(*) > 1;
 2. 이어서 [운영자 관리 마이그레이션](../supabase/migrations/20261215221519_manage_votecast_operators.sql)을 한 번 적용합니다. 기존 역할은 유지됩니다. 앱에 별도 관리자 키를 설정할 필요가 없습니다.
 3. [총회·안건 삭제 보호 마이그레이션](../supabase/migrations/20261215223230_protect_agenda_deletion.sql)을 적용합니다. `pgcrypto`를 `extensions` 스키마에서 사용합니다. 적용 후에는 구버전 앱의 직접 삭제 요청이 차단되므로 새 앱을 배포하고 열어 둔 탭을 새로고침하세요.
 4. [방송 화면 SQL](../supabase/migrations/20261215232014_broadcast_program.sql)을 적용합니다. 앞의 세 파일을 적용했다면 이 파일만 실행하세요. 진단 결과가 `APPLY_BASE_FIRST`이면 1번부터 적용 여부를 확인하세요. `projector_data` 열 추가만으로는 기본 권한 구성이 설치되지 않습니다. 새 앱과 함께 관리자와 송출창을 모두 새로고침합니다. 새 송출 기능은 DB 응답에 `broadcastVersion`이 1로 표시된 뒤 활성화됩니다.
-5. **이미 로그인 가능한 관리자가 있다면 아래 SQL을 건너뛰세요.** 첫 관리자는 Google로 한 번 로그인하거나 이메일 인증을 마칩니다. Supabase 프로젝트 관리자가 Authentication → Users에서 담당자의 이메일과 UUID를 대조합니다.
-6. 프로젝트 관리자가 SQL Editor에서 아래 UUID를 바꿔 한 번 실행합니다. 반환된 이메일이 본인이고 역할이 `admin`인지 확인한 뒤 VoteCast에서 로그아웃하고 다시 로그인합니다. 혼자 운영한다면 이 계정만으로 모든 화면을 사용할 수 있습니다.
+5. [선관위 서면 접수 SQL](../supabase/migrations/20261216101934_commission_written_admission.sql)을 적용합니다. 4번까지 적용한 프로젝트는 이 파일만 추가로 실행합니다. 기존 접수 함수에 서면 저장과 취소를 추가합니다. 앱을 배포한 뒤 관리자와 선관위 화면을 새로고침하세요.
+6. **이미 로그인 가능한 관리자가 있다면 아래 SQL을 건너뛰세요.** 첫 관리자는 Google로 한 번 로그인하거나 이메일 인증을 마칩니다. Supabase 프로젝트 관리자가 Authentication → Users에서 담당자의 이메일과 UUID를 대조합니다.
+7. 프로젝트 관리자가 SQL Editor에서 아래 UUID를 바꿔 한 번 실행합니다. 반환된 이메일이 본인이고 역할이 `admin`인지 확인한 뒤 VoteCast에서 로그아웃하고 다시 로그인합니다. 혼자 운영한다면 이 계정만으로 모든 화면을 사용할 수 있습니다.
 
 ```sql
 update auth.users
@@ -82,7 +83,7 @@ where singleton;
 | 역할 | 저장할 값 | 기본 화면과 가능한 작업 |
 | --- | --- | --- |
 | 관리자 | `admin` | `/admin`에서 명부·총회·안건·접수 상태·검산·발표 및 송출을 관리합니다. 모든 운영 화면에 접근할 수 있습니다. |
-| 선관위 | `commission` | `/commission`에서 선택된 안건의 현장 표수와 선포문을 입력하고 의결을 확정하거나 취소합니다. |
+| 선관위 | `commission` | `/commission`에서 진행 중인 총회의 서면결의서를 접수·수정·취소합니다. 선택된 안건의 현장 표수와 선포문을 입력하고 의결을 확정하거나 취소합니다. |
 | 접수 | `checkin` | `/checkin`에서 현재 접수 중인 총회의 출석 및 서면·우편표를 등록·수정·취소합니다. |
 | 송출 | `projector` | `/projector`와 `/projector/quorum`에서 안건·발표 자료·공개 집계 및 송출 결과를 표시합니다. 명부와 개인별 표는 조회할 수 없습니다. |
 

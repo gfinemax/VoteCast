@@ -138,9 +138,9 @@ export default function LandingPageClient({ initialUser }) {
               </div>
               <h2 className="text-xl font-bold text-white mb-3">선거관리위원회</h2>
               <p className="text-slate-400 mb-8 text-sm flex-1 leading-relaxed">
-                투표 결과를 집계하고 입력합니다.
+                조합원별 서면결의서를 접수합니다.
                 <br />
-                결과(Result) 화면을 송출할 수 있습니다.
+                현장 표수를 입력하고 의결을 확정합니다.
               </p>
               <Link href="/commission" className="w-full mt-auto">
                 <button className="w-full py-3 bg-white/10 hover:bg-orange-500 text-white font-semibold rounded-xl border border-white/10 hover:border-orange-500 transition-all duration-300 shadow-lg hover:shadow-orange-500/20">

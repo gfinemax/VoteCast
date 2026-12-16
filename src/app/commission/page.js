@@ -6,10 +6,11 @@ import FullscreenToggle from '@/components/ui/FullscreenToggle';
 import DashboardLayout from '@/components/admin/DashboardLayout';
 import LiveMonitor from '@/components/admin/LiveMonitor';
 import VoteControl from '@/components/admin/VoteControl';
+import WrittenAdmission from '@/components/admin/WrittenAdmission';
 import AuthStatus from '@/components/ui/AuthStatus';
 
 export default function CommissionPage() {
-    const { state: { agendas, currentAgendaId } } = useStore();
+    const { state: { agendas, currentAgendaId, activeMeetingId } } = useStore();
     return (
         <DashboardLayout
             title="선거관리위원회"
@@ -31,6 +32,9 @@ export default function CommissionPage() {
             }
         >
             <div className="grid grid-cols-12 gap-8">
+                <div className="col-span-12">
+                    <WrittenAdmission key={activeMeetingId} meetingId={activeMeetingId}/>
+                </div>
                 <div className="col-span-12">
                     {/* Read-Only Live Monitor (Safety) */}
                     <LiveMonitor mode="commission" />

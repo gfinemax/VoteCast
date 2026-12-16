@@ -47,12 +47,72 @@ test('Supabase migration, role boundaries, atomic check-in, aggregate and frozen
     for (const file of ['create_written_votes_and_rpc.sql','supabase/migrations/20261215135251_protect_votecast.sql',
         'supabase/migrations/20261215221519_manage_votecast_operators.sql',
         'supabase/migrations/20261215223230_protect_agenda_deletion.sql',
-        'supabase/migrations/20261215232014_broadcast_program.sql']) {
+        'supabase/migrations/20261215232014_broadcast_program.sql',
+        'supabase/migrations/20261216101934_commission_written_admission.sql']) {
         await db.exec(await readFile(new URL('../' + file, import.meta.url), 'utf8'));
     }
     const row = async sql => (await db.query(sql)).rows[0];
     const assume = role => db.exec("set role authenticated; set test.role = '" + role + "'");
     const votes = '[{"agenda_id":2,"choice":"no"},{"agenda_id":3,"choice":"yes"}]';
+    await t.test('commission records one written attendance with all answers and preserves mail ballots', async () => {
+        const submit = (id = null, answers = votes) => db.query(
+            "select public.votecast_admit($1,1,1,'proxy',true,true,'invalid',$2::jsonb,'[{\"agenda_id\":4,\"choice\":\"yes\"}]',$3)",
+            [answers === null ? 'written_cancel' : 'written_save', answers, id]);
+        const current = () => row('select id::text,type,has_election,ballot_issued from attendance where member_id=1');
+        const stats = async () => (await row('select public.votecast_projector() as feed')).feed.displayStats;
+        await assume('admin');
+        await db.exec(`update system_settings set projector_data='{"program":{"kind":"quorum","agendaId":1}}'`);
+        await assume('projector');
+        await assert.rejects(submit(), /권한/);
+        await assume('commission');
+        await assert.rejects(db.exec("select public.votecast_admit('new',1,1,'direct')"), /권한/);
+        await assert.rejects(submit(null,'[]'), /누락/);
+        await assert.rejects(submit(null,votes.replace('"agenda_id":3','"agenda_id":2')), /누락/);
+        await assert.rejects(submit(null,votes.replace('"agenda_id":3','"agenda_id":4')), /누락/);
+        assert.equal(await current(),undefined);
+        await submit();
+        const first = await current();
+        assert.equal(first.type,'written');
+        assert.equal(first.has_election,false);
+        assert.equal(first.ballot_issued,false);
+        assert.equal((await row('select written_no from agendas where id=2')).written_no,1);
+        assert.equal((await row('select written_yes from agendas where id=3')).written_yes,1);
+        await assert.rejects(submit(), /접수 상태/);
+        await submit(first.id,votes.replace('no','abstain'));
+        await assert.rejects(submit(first.id,null), /접수 상태/);
+        assert.equal((await row('select written_abstain from agendas where id=2')).written_abstain,1);
+        await assume('projector');
+        const display = await stats();
+        assert.deepEqual([display.total,display.fixedAttendanceCount],[1,1]);
+        await assume('commission');
+        await submit((await current()).id,null);
+        assert.equal(await current(),undefined);
+        await assume('checkin');
+        await db.exec(`select public.votecast_admit('new',1,1,null,true,mail=>'[{"agenda_id":4,"choice":"no"}]')`);
+        const mail = await row('select * from mail_election_votes');
+        await assume('commission');
+        await submit((await current()).id);
+        assert.equal((await current()).has_election,true);
+        await submit((await current()).id,null);
+        assert.equal((await current()).type,null);
+        assert.deepEqual(await row('select * from mail_election_votes'),mail);
+        await assume('admin');
+        assert.equal((await stats()).total,0);
+        for (const kind of ['proxy','direct']) {
+            await db.query("select public.votecast_admit('edit',1,1,$1,expected_id=>$2)",[kind,(await current()).id]);
+            await assume('commission');
+            const id = (await current()).id;
+            await assert.rejects(submit(id), /접수 유형/);
+            await assert.rejects(submit(id,null), /접수 유형/);
+            await assume('admin');
+        }
+        await db.query("select public.votecast_admit('cancel',1,1,expected_id=>$1)",[(await current()).id]);
+        await db.exec("update system_settings set projector_data='{}',active_meeting_id=null");
+        await assume('commission');
+        await assert.rejects(submit(), /마감/);
+        await assume('admin');
+        await db.exec('update system_settings set active_meeting_id=1');
+    });
     const admit = (mode, ballots, expectedId = null) => db.query("select public.votecast_admit($1,1,1,'written',true,true,null,$2::jsonb,'[{\"agenda_id\":4,\"choice\":\"no\"}]',$3)", [mode,ballots,expectedId]);
     await assume('unassigned');
     assert.equal((await row('select count(*)::int as n from system_settings')).n,0);

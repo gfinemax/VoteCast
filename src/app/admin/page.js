@@ -9,6 +9,7 @@ import { getMeetingAdmissionStatus } from '@/lib/storeHelpers';
 import { useProjector } from '@/components/admin/ProjectorContext';
 import AgendaList from '@/components/admin/AgendaList';
 import VoteControl from '@/components/admin/VoteControl';
+import WrittenAdmission from '@/components/admin/WrittenAdmission';
 import BroadcastDesk from '@/components/admin/BroadcastDesk';
 import Rundown from '@/components/admin/Rundown';
 import CueEditor from '@/components/admin/CueEditor';
@@ -66,6 +67,8 @@ export default function AdminPage() {
     const live = publishedProgram(feed);
     const index = rows.findIndex(row=>row.id===live.id);
     const selected = rows.find(row=>row.id===next) || rows[index+1] || rows[0];
+    const reportId = meeting?.id + ':quorum';
+    const showReport = meeting && (selected?.id === reportId || live.id === reportId);
     const status = meeting && activeMeetingId===meeting.id ? 'open' : getMeetingAdmissionStatus(voteData,meeting?.id);
     const tallyUrl = meeting ? '/admin/tally?meeting='+meeting.id : '/admin/tally';
     const connected = !!(state.projectorConnectedCount || projector.isProjectorOpen);
@@ -159,6 +162,9 @@ export default function AdminPage() {
                     }
                 }}/>
             <div className="vc-right">
+                {showReport && <div className="p-3">
+                    <WrittenAdmission key={meeting.id} meetingId={meeting.id}/>
+                </div>}
                 {meeting && <div className="vc-work">
                     <select aria-label="관리할 안건" value={work?.id || ''} onChange={async e=>{
                         if (!await actions.setAgenda(Number(e.target.value))) setError('안건을 다시 선택하세요.');

@@ -1,7 +1,7 @@
 import { normalizeCheckInPayload } from './storeNormalizers';
 import { getAgendaIdsForMeeting, isElectionModeAllowedForMeetingType } from './voteCalculations';
 import { getExcludedMemberIds, getMeetingAdmissionStatus } from './storeHelpers';
-import { checkInMember, replaceCheckInMember, cancelCheckInMember } from './votecastRepository';
+import { checkInMember, replaceCheckInMember, cancelCheckInMember, saveWrittenAdmission } from './votecastRepository';
 
 function validateBallots(agendas, rows) {
     const ids = new Set(agendas.map(a => a.id));
@@ -29,6 +29,9 @@ export function createAttendanceActions({ getState, getPending, getChannel, refr
         if (mode === 'new' ? !!existing : expectedId == null || existing?.id !== expectedId) {
             return fail('접수 상태가 변경되었습니다. 목록에서 다시 확인하세요.');
         }
+        if (input?.writtenOnly && existing?.type && existing.type !== 'written') {
+            return fail('본인 또는 대리로 접수된 조합원입니다.');
+        }
         const { meetingType, electionMode, hasElection, writtenVotes, electionVotes } = payload;
         if (mode !== 'cancel') {
             if (getExcludedMemberIds(state.voteData, meetingId, state.agendas).includes(memberId)
@@ -46,7 +49,9 @@ export function createAttendanceActions({ getState, getPending, getChannel, refr
         pending.add(key);
         try {
             const save = mode === 'edit' ? replaceCheckInMember : checkInMember;
-            const { error } = mode === 'cancel'
+            const { error } = input?.writtenOnly
+                ? await saveWrittenAdmission(memberId, meetingId, expectedId, mode === 'cancel' ? null : writtenVotes)
+                : mode === 'cancel'
                 ? await cancelCheckInMember(memberId, meetingId, expectedId)
                 : await save({ memberId, meetingId, expectedId, type: meetingType, hasElection,
                     proxyName: payload.proxyName, ballotIssued: payload.ballotIssued,
@@ -68,6 +73,10 @@ export function createAttendanceActions({ getState, getPending, getChannel, refr
         }
     }
     return {
+        saveWrittenAdmission: (memberId, meetingId, expectedId, writtenVotes) =>
+            commit(writtenVotes === null ? 'cancel' : expectedId == null ? 'new' : 'edit', memberId, {
+                writtenOnly: true, meetingType: 'written', meetingId, expectedId, writtenVotes
+            }),
         checkInMember: (...args) => commit('new', ...args),
         replaceCheckInMember: (...args) => commit('edit', ...args),
         cancelCheckInMember: (memberId, meetingId, expectedId) => commit('cancel', memberId, { meetingId, expectedId }),

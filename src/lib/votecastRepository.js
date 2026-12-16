@@ -170,3 +170,5 @@ function saveAdmission(mode, { memberId, meetingId, expectedId, type, hasElectio
 export const checkInMember = payload => saveAdmission('new', payload);
 export const replaceCheckInMember = payload => saveAdmission('edit', payload);
 export const cancelCheckInMember = (memberId, meetingId, expectedId) => saveAdmission('cancel', { memberId, meetingId, expectedId });
+export const saveWrittenAdmission = (memberId, meetingId, expectedId, votes) =>
+    saveAdmission(votes === null ? 'written_cancel' : 'written_save', { memberId, meetingId, expectedId, votes });
