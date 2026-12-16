@@ -23,6 +23,8 @@ import {
     Users
 } from 'lucide-react';
 import DashboardLayout from '@/components/admin/DashboardLayout';
+import CertificateSeal, { useCertificateSeal } from '@/components/admin/CertificateSeal';
+import { certificateSeal } from '@/lib/votecastRepository';
 import AuthStatus from '@/components/ui/AuthStatus';
 import Button from '@/components/ui/Button';
 import Card from '@/components/ui/Card';
@@ -1035,8 +1037,7 @@ function CertificatePreview({
     setMeetingDetails,
     committeeMembers,
     setCommitteeMembers,
-    sealImage,
-    setSealImage,
+    onApplySeal,
     confirmation,
     onPrint,
     onSave,
@@ -1071,7 +1072,8 @@ function CertificatePreview({
     });
     const savedDetails = confirmation?.meetingDetails || meetingDetails;
     const savedCommittee = confirmation?.committeeMembers || committeeMembers;
-    const savedSeal = confirmation ? confirmation.sealImage : sealImage;
+    const seal = useCertificateSeal(confirmation);
+    const savedSeal = seal.printImage;
     const electionMailCount = confirmation?.electionMailCount ?? electionMailMemberIds.size;
     const electionOnsiteCount = Math.max((audit.meetingStats.election || 0) - electionMailCount, 0);
 
@@ -1159,49 +1161,15 @@ function CertificatePreview({
                                 <h3 className="text-sm font-black text-slate-800">작업</h3>
                             </div>
 
-                            <div className="rounded-lg border border-slate-100 bg-slate-50 p-2.5">
-                                <div className="mb-2 text-[12px] font-black text-slate-800">직인 미리보기</div>
-                                <div className="flex items-center gap-2.5">
-                                    <div className="relative shrink-0">
-                                        {sealImage ? (
-                                            <div className="group relative flex h-16 w-16 items-center justify-center overflow-hidden rounded-md border border-slate-200 bg-white p-1 shadow-sm">
-                                                {/* eslint-disable-next-line @next/next/no-img-element */}
-                                                <img src={sealImage} alt="직인" className="max-h-full max-w-full object-contain" />
-                                                <button
-                                                    onClick={() => setSealImage(null)}
-                                                    className="absolute inset-0 flex items-center justify-center bg-slate-900/80 text-[10px] font-bold text-white opacity-0 backdrop-blur-[2px] transition-all group-hover:opacity-100"
-                                                >
-                                                    삭제
-                                                </button>
-                                            </div>
-                                        ) : (
-                                            <label className="group flex h-16 w-16 cursor-pointer flex-col items-center justify-center rounded-md border-2 border-dashed border-slate-300 bg-white transition-all hover:border-blue-400 hover:bg-slate-50">
-                                                <RotateCcw size={17} className="text-slate-400 transition-colors group-hover:text-blue-500" />
-                                                <span className="mt-1 text-[10px] font-black leading-tight text-slate-500">업로드</span>
-                                                <input type="file" className="hidden" accept="image/*" onChange={(e) => {
-                                                    const file = e.target.files[0];
-                                                    if (file) {
-                                                        const reader = new FileReader();
-                                                        reader.onloadend = () => setSealImage(reader.result);
-                                                        reader.readAsDataURL(file);
-                                                    }
-                                                }} />
-                                            </label>
-                                        )}
-                                    </div>
-                                    <div className="text-[11px] leading-relaxed text-slate-500">
-                                        확인서 하단 위원회명 옆에 표시
-                                    </div>
-                                </div>
-                            </div>
+                            <CertificateSeal seal={seal} onApply={onApplySeal} isSaving={isSaving} />
                         </div>
 
                         <div className="mt-4 space-y-2">
                             <Button 
                                 variant="primary" 
                                 className="h-9 w-full rounded-md !bg-blue-600 text-xs font-black !text-white shadow-md shadow-blue-200 transition-all active:scale-[0.98] hover:!bg-blue-700"
-                                onClick={onSave}
-                                disabled={isSaving}
+                                onClick={() => onSave(seal.id)}
+                                disabled={isSaving || !seal.ready}
                             >
                                 <Save size={16} className="mr-2" />
                                 {isSaving ? '저장 중...' : '확인서 정보 저장'}
@@ -1211,6 +1179,7 @@ function CertificatePreview({
                                 variant="secondary"
                                 className="h-9 w-full rounded-md border-slate-200 text-xs font-black transition-all active:scale-[0.98] hover:bg-slate-50"
                                 onClick={onPrint}
+                                disabled={isSaving || !seal.ready}
                             >
                                 <Printer size={16} className="mr-2" />
                                 확인서 PDF 저장 / 인쇄
@@ -1471,7 +1440,6 @@ function MeetingTally({ selectedMeetingId, setSelectedMeetingId, groups }) {
         certificateDate: formatKoreanDate(), ...initial.meetingDetails
     }));
     const [committeeMembers, setCommitteeMembers] = useState(() => normalizeCommitteeMembers(initial.committeeMembers));
-    const [sealImage, setSealImage] = useState(initial.sealImage || null);
 
     useEffect(() => {
         writeLocalStorageValue(ACTIVE_TALLY_TAB_KEY, activeTab);
@@ -1489,11 +1457,10 @@ function MeetingTally({ selectedMeetingId, setSelectedMeetingId, groups }) {
                 manualResults: manualEdits,
                 overrideReason,
                 meetingDetails,
-                committeeMembers,
-                sealImage
+                committeeMembers
             }
         });
-    }, [committeeMembers, manualEdits, meetingDetails, overrideReason, sealImage, selectedMeetingId, sourceType]);
+    }, [committeeMembers, manualEdits, meetingDetails, overrideReason, selectedMeetingId, sourceType]);
 
     const audit = useMemo(() => buildTallyAudit({
         agendas,
@@ -1522,7 +1489,35 @@ function MeetingTally({ selectedMeetingId, setSelectedMeetingId, groups }) {
         || finalResults.find(row => !row.frozen && !row.isWithdrawn && ballotErrors[row.id]) && '서면·우편투표 원본을 확인하세요.'
         || (finalResults.some(row => row.mismatch || [row.attendanceCount, ...Object.values(row.final)]
             .some(count => !Number.isSafeInteger(count) || count < 0)) && '출석 인원과 유효한 표수를 확인하세요.');
-    const handleConfirm = async (metadataOnly = false) => {
+    const currentSealId = async previewId => {
+        const { id } = await certificateSeal('status');
+        if (previewId !== undefined && previewId !== id) {
+            throw new Error('다른 창에서 기본 직인이 변경되었습니다. 직인을 다시 불러온 후 확인하세요.');
+        }
+        return id;
+    };
+
+    const saveCertificate = payload => actions.updateVoteData('tallyConfirmations', {
+        ...(voteData.tallyConfirmations || {}),
+        [selectedMeetingId]: payload
+    });
+
+    const handleApplySeal = async id => {
+        if (!confirmation || isSaving || !window.confirm(id
+            ? '이 확인서에 현재 기본 직인을 적용하고 저장할까요?'
+            : '이 확인서에서 직인을 제거하고 저장할까요?')) return;
+        setIsSaving(true);
+        try {
+            await saveCertificate({ ...confirmation, sealId: await currentSealId(id) });
+            alert('이 확인서의 직인을 변경했습니다.');
+        } catch (error) {
+            alert(error.message || '확인서 직인 변경에 실패했습니다.');
+        } finally {
+            setIsSaving(false);
+        }
+    };
+
+    const handleConfirm = async (metadataOnly = false, previewSealId) => {
         const preserve = metadataOnly === true && !!confirmation?.finalResults;
         if (!selectedMeetingId || !finalResults.length || isSaving) return;
         if (!preserve && validationError) return alert(validationError);
@@ -1551,16 +1546,12 @@ function MeetingTally({ selectedMeetingId, setSelectedMeetingId, groups }) {
                 ...(preserve ? confirmation : {}),
                 meetingDetails,
                 committeeMembers,
-                sealImage,
+                sealId: confirmation ? confirmation.sealId ?? null : await currentSealId(previewSealId),
                 certificateDate: new Date().toISOString(),
                 confirmedAt: new Date().toISOString()
             };
 
-            const updatedConfirmations = {
-                ...(voteData.tallyConfirmations || {}),
-                [selectedMeetingId]: payload
-            };
-            await actions.updateVoteData('tallyConfirmations', updatedConfirmations);
+            await saveCertificate(payload);
             alert('검산 결과와 확인서 정보가 최종 확정 저장되었습니다.');
         } catch (error) {
             console.error('Failed to save tally confirmation:', error);
@@ -1570,8 +1561,16 @@ function MeetingTally({ selectedMeetingId, setSelectedMeetingId, groups }) {
         }
     };
 
-    const handlePrint = () => {
+    const handlePrint = async () => {
         if (!confirmation?.finalResults) return alert('확인서 정보를 먼저 저장하세요.');
+        if (confirmation.sealId) {
+            const image = document.querySelector('#certificate-print-area img[alt="직인"]');
+            try {
+                await image.decode();
+            } catch {
+                return alert('직인을 표시할 수 없습니다. 다시 불러온 후 인쇄하세요.');
+            }
+        }
         window.print();
     };
 
@@ -1716,11 +1715,10 @@ function MeetingTally({ selectedMeetingId, setSelectedMeetingId, groups }) {
                         setMeetingDetails={setMeetingDetails}
                         committeeMembers={committeeMembers}
                         setCommitteeMembers={setCommitteeMembers}
-                        sealImage={sealImage}
-                        setSealImage={setSealImage}
+                        onApplySeal={handleApplySeal}
                         confirmation={confirmation}
                         onPrint={handlePrint}
-                        onSave={() => handleConfirm(true)}
+                        onSave={sealId => handleConfirm(true, sealId)}
                         isSaving={isSaving}
                     />
                 )}

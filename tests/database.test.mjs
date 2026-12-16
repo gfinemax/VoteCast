@@ -53,6 +53,55 @@ test('Supabase migration, role boundaries, atomic check-in, aggregate and frozen
     }
     const row = async sql => (await db.query(sql)).rows[0];
     const assume = role => db.exec("set role authenticated; set test.role = '" + role + "'");
+    await t.test('only admins manage the shared seal and reprints keep their saved versions', async () => {
+        const png = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=';
+        const newer = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a1ZkAAAAASUVORK5CYII=';
+        const old = {meetingId:1,sealImage:png,confirmedAt:'2026-12-01',finalResults:[{yes:12}]};
+        await db.query("update system_settings set vote_data=vote_data || $1::jsonb", [JSON.stringify({
+            tallyConfirmations:{1:old,5:{...old,meetingId:5},9:{sealImage:null}},tallyConfirmation:old
+        })]);
+        await db.exec(await readFile(new URL('../supabase/migrations/20261216113643_certificate_seals.sql', import.meta.url), 'utf8'));
+        const seal = async (action='read', expected=null, image=null, saved=null) =>
+            (await db.query("select public.votecast_certificate_seal($1,$2,$3,$4) as data",[action,expected,image,saved])).rows[0].data;
+        const data = async () => (await row('select vote_data from system_settings where id=1')).vote_data;
+        const settings = await data();
+        const id = settings.tallyConfirmations[1].sealId;
+        assert.ok(id);
+        assert.deepEqual(settings.tallyConfirmations[1].finalResults,old.finalResults);
+        assert.equal(settings.tallyConfirmation.sealId,id);
+        assert.equal(settings.tallyConfirmations[5].sealId,id);
+        assert.equal(settings.tallyConfirmations[9].sealId,null);
+        assert.equal((await row('select count(*)::int as n from votecast_private.certificate_seals')).n,1);
+        assert.ok(!JSON.stringify(settings).includes('base64'));
+        await db.exec('set role anon');
+        await assert.rejects(seal(),/permission denied/);
+        for (const role of ['unassigned','commission','checkin','projector']) {
+            await assume(role);
+            await assert.rejects(seal(), /관리자/);
+            await assert.rejects(seal('delete',id), /관리자/);
+            await assert.rejects(seal('save',id,newer), /관리자/);
+            await assert.rejects(db.query('select * from votecast_private.certificate_seals'),/permission denied/);
+        }
+        await assume('admin');
+        assert.equal((await seal()).image,png);
+        await assert.rejects(seal('save',id,'data:image/svg+xml;base64,AAAA'), /PNG/);
+        await assert.rejects(seal('save',id,'data:image/png;base64,AAAA'), /형식/);
+        const updated = await seal('save',id,newer,id);
+        assert.notEqual(updated.id,id);
+        assert.equal(updated.savedImage,png);
+        assert.equal((await seal()).image,newer);
+        await assert.rejects(seal('delete',id), /다른 창/);
+        await assert.rejects(db.query("update system_settings set vote_data=jsonb_set(vote_data,'{tallyConfirmation}',$1::jsonb)",[JSON.stringify(old)]), /새로고침/);
+        await db.query("update system_settings set vote_data=jsonb_set(vote_data,'{tallyConfirmations,5,sealId}',to_jsonb($1::uuid))",[updated.id]);
+        await seal('delete',updated.id);
+        assert.equal((await seal('status')).id,null);
+        assert.equal((await seal('read',null,null,id)).savedImage,png);
+        assert.equal((await seal('read',null,null,updated.id)).savedImage,newer);
+        const reset = await seal('save',null,png);
+        assert.equal(reset.id,id);
+        await seal('delete',id);
+        await db.exec('reset role');
+    });
     const votes = '[{"agenda_id":2,"choice":"no"},{"agenda_id":3,"choice":"yes"}]';
     await t.test('commission records one written attendance with all answers and preserves mail ballots', async () => {
         const submit = (id = null, answers = votes) => db.query(

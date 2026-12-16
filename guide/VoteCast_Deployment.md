@@ -47,8 +47,9 @@ having count(*) > 1;
 4. [방송 화면 SQL](../supabase/migrations/20261215232014_broadcast_program.sql)을 적용합니다. 앞의 세 파일을 적용했다면 이 파일만 실행하세요. 진단 결과가 `APPLY_BASE_FIRST`이면 1번부터 적용 여부를 확인하세요. `projector_data` 열 추가만으로는 기본 권한 구성이 설치되지 않습니다. 새 앱과 함께 관리자와 송출창을 모두 새로고침합니다. 새 송출 기능은 DB 응답에 `broadcastVersion`이 1로 표시된 뒤 활성화됩니다.
 5. [선관위 서면 접수 SQL](../supabase/migrations/20261216101934_commission_written_admission.sql)을 적용합니다. 4번까지 적용한 프로젝트는 이 파일만 추가로 실행합니다. 기존 접수 함수에 서면 저장과 취소를 추가합니다. 앱을 배포한 뒤 관리자와 선관위 화면을 새로고침하세요.
 6. [서면 명단과 개표 분리 SQL](../supabase/migrations/20261216111420_separate_written_counting.sql)을 적용하고 새 앱을 배포합니다. 기존 서면·우편표와 출석, 접수 마감 상태는 유지됩니다. 모든 운영 단말을 새로고침하세요. 기존 접수 중인 총회는 개표 가능 상태로 시작하며, 이전에 마감된 총회는 관리자가 개표를 별도로 열 수 있습니다.
-7. **이미 로그인 가능한 관리자가 있다면 아래 SQL을 건너뛰세요.** 첫 관리자는 Google로 한 번 로그인하거나 이메일 인증을 마칩니다. Supabase 프로젝트 관리자가 Authentication → Users에서 담당자의 이메일과 UUID를 대조합니다.
-8. 프로젝트 관리자가 SQL Editor에서 아래 UUID를 바꿔 한 번 실행합니다. 반환된 이메일이 본인이고 역할이 `admin`인지 확인한 뒤 VoteCast에서 로그아웃하고 다시 로그인합니다. 혼자 운영한다면 이 계정만으로 모든 화면을 사용할 수 있습니다.
+7. [확인서 직인 관리 SQL](../supabase/migrations/20261216113643_certificate_seals.sql)을 적용한 뒤 새 앱을 배포하고 운영 단말을 새로고침합니다. 기존 확인서의 직인 이미지는 관리자 전용 저장소로 옮겨지고 `vote_data`에는 참조 ID만 남습니다. 직인이 있는 확인서 중 가장 최근에 확정한 직인이 기본값입니다.
+8. **이미 로그인 가능한 관리자가 있다면 아래 SQL을 건너뛰세요.** 첫 관리자는 Google로 한 번 로그인하거나 이메일 인증을 마칩니다. Supabase 프로젝트 관리자가 Authentication → Users에서 담당자의 이메일과 UUID를 대조합니다.
+9. 프로젝트 관리자가 SQL Editor에서 아래 UUID를 바꿔 한 번 실행합니다. 반환된 이메일이 본인이고 역할이 `admin`인지 확인한 뒤 VoteCast에서 로그아웃하고 다시 로그인합니다. 혼자 운영한다면 이 계정만으로 모든 화면을 사용할 수 있습니다.
 
 ```sql
 update auth.users

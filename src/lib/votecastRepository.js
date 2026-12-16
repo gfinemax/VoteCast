@@ -41,6 +41,18 @@ export function updateSystemSettings(fields) {
 
 export const fetchProjectorState = () => supabase.rpc('votecast_projector');
 
+export async function certificateSeal(action, { expectedId, image, savedId } = {}) {
+    const { data, error } = await supabase.rpc('votecast_certificate_seal', {
+        p_action: action, p_expected_id: expectedId, p_image: image, p_saved_id: savedId
+    });
+    if (error || !data) {
+        const message = ['VC001', 'P0001', '42501'].includes(error?.code)
+            ? error.message : '직인 저장소에 연결할 수 없습니다. 다시 불러와 주세요.';
+        throw new Error(message);
+    }
+    return data;
+}
+
 export const fetchAgendas = () => fetchAllRows(
     () => supabase.from('agendas').select('*', { count: 'exact' }), 'order_index'
 );
