@@ -7,7 +7,9 @@ export default function useVoteInputHandlers({
     isConfirmed,
     currentAgenda,
     localVotes,
+    entryTotals,
     isAutoCalc,
+    automaticDeclaration,
     hasSplitVoteColumns,
     effectiveTotalAttendance,
     totalFixedVotes,
@@ -58,14 +60,6 @@ export default function useVoteInputHandlers({
         const y = toVoteNumber(localVotes.yes);
         const n = toVoteNumber(localVotes.no);
         const a = toVoteNumber(localVotes.abstain);
-        const appliedTotals = hasSplitVoteColumns
-            ? {
-                yes: fixedVoteTotals.yes + y,
-                no: fixedVoteTotals.no + n,
-                abstain: fixedVoteTotals.abstain + a
-            }
-            : { yes: y, no: n, abstain: a };
-
         let updates = {};
         if (hasSplitVoteColumns) {
             updates.onsite_yes = y;
@@ -77,8 +71,8 @@ export default function useVoteInputHandlers({
             updates.votes_abstain = a;
         }
 
-        if (isAutoCalc && !isEditingDeclaration) {
-            updates.declaration = generateDefaultDeclaration(appliedTotals);
+        if (automaticDeclaration && !isEditingDeclaration) {
+            updates.declaration = generateDefaultDeclaration(entryTotals);
         }
 
         const result = await updateAgenda({ id: currentAgenda.id, ...updates });
@@ -116,7 +110,7 @@ export default function useVoteInputHandlers({
                 votes_abstain: 0
             };
 
-        if (isAutoCalc && !isEditingDeclaration) {
+        if (automaticDeclaration && !isEditingDeclaration) {
             updates.declaration = generateDefaultDeclaration({
                 yes: fixedVoteTotals.yes,
                 no: fixedVoteTotals.no,

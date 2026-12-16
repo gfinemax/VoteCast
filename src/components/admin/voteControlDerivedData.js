@@ -1,5 +1,26 @@
 export const toVoteNumber = (value) => parseInt(value) || 0;
 
+// The preview and the explicit apply action must use the same per-choice totals.
+export function getEntryTotals(localVotes, fixedVotes) {
+    return {
+        yes: toVoteNumber(localVotes.yes) + (fixedVotes?.yes ?? 0),
+        no: toVoteNumber(localVotes.no) + (fixedVotes?.no ?? 0),
+        abstain: toVoteNumber(localVotes.abstain) + (fixedVotes?.abstain ?? 0)
+    };
+}
+
+export function getDeclarationPreview({
+    confirmed, saved, editing, draft, automatic, totals, blocked, generate
+}) {
+    if (confirmed) return saved;
+    if (editing) return draft;
+    if (!automatic) return saved;
+    if (blocked) {
+        return `찬성 ${totals.yes}표, 반대 ${totals.no}표, 기권 ${totals.abstain}표\n집계를 확인한 뒤 선포 결과를 표시합니다.`;
+    }
+    return generate(totals);
+}
+
 export function getVoteCountSummary({
     votesYes,
     votesNo,

@@ -18,6 +18,7 @@ import useVoteDecisionModal from '@/components/admin/useVoteDecisionModal';
 import useVoteDeclarationSync from '@/components/admin/useVoteDeclarationSync';
 import useVoteInputHandlers from '@/components/admin/useVoteInputHandlers';
 import useSplitVoteAutoFocus from '@/components/admin/useSplitVoteAutoFocus';
+import { getEntryTotals } from './voteControlDerivedData';
 
 const getResultStatusFromAgenda = (agenda) => {
     const snapshotResult = agenda?.vote_snapshot?.result;
@@ -124,16 +125,21 @@ export default function VoteControl({ compact = false, onStep, onPrepareResult }
         isConfirmed
     });
 
+    const entryTotals = getEntryTotals(localVotes, hasSplitVoteColumns ? fixedVoteTotals : null);
+    const previewBlocked = isQuorumSatisfied && (!!ballotError || voteCountSummary.isApplyDisabled);
     const {
         generateDefaultDeclaration,
         isEditingDeclaration,
         isAutoCalc,
-        localDeclaration,
+        automaticDeclaration,
+        preview,
         setIsAutoCalc,
         handleDeclarationDraftChange,
         handleStartDeclarationEdit,
         handleFinishDeclarationEdit
     } = useVoteDeclarationSync({
+        entryTotals,
+        previewBlocked,
         electionAgendas: currentMeetingElectionAgendas,
         currentAgenda,
         currentAgendaId,
@@ -171,6 +177,8 @@ export default function VoteControl({ compact = false, onStep, onPrepareResult }
         handleAutoSum,
         handleResetEditableVotes
     } = useVoteInputHandlers({
+        entryTotals,
+        automaticDeclaration,
         isApplyDisabled: !!ballotError || voteCountSummary.isApplyDisabled,
         isConfirmed,
         currentAgenda,
@@ -217,7 +225,7 @@ export default function VoteControl({ compact = false, onStep, onPrepareResult }
     } = useVoteDecisionModal({
         canConfirmDecision, isQuorumSatisfied, fixedVoteTotals, totalMembers,
         electionAgendas: currentMeetingElectionAgendas,
-        declaration: isAutoCalc || isElection ? generateDefaultDeclaration() : declaration || generateDefaultDeclaration(),
+        declaration: automaticDeclaration ? generateDefaultDeclaration() : declaration,
         currentAgenda,
         displayStats,
         effectiveTotalAttendance,
@@ -261,7 +269,7 @@ export default function VoteControl({ compact = false, onStep, onPrepareResult }
             summary={voteCountSummary} eligible={effectiveOnsiteEligibleCount} dirty={isLocalDirty}
             auto={isAutoCalc} onAuto={setIsAutoCalc} onChange={handleLocalVoteChange}
             onApply={handleApplyLocalVotes} onReset={handleResetEditableVotes} onSum={handleAutoSum}
-            editing={isEditingDeclaration} declaration={isConfirmed ? declaration : isElection && !isEditingDeclaration ? generateDefaultDeclaration() : localDeclaration}
+            editing={isEditingDeclaration} declaration={preview} automaticDeclaration={automaticDeclaration}
             onEdit={handleStartDeclarationEdit} onDraft={handleDeclarationDraftChange} onFinish={handleFinishDeclarationEdit}
             status={activeResultStatus} reason={activeResultReason} reasonError={resultReasonError}
             onReason={handleResultReasonChange} onStatus={handleResultStatusChange} ready={isReadyToConfirm}
@@ -354,8 +362,9 @@ export default function VoteControl({ compact = false, onStep, onPrepareResult }
                     <DeclarationEditor
                         isEditing={isEditingDeclaration}
                         isConfirmed={isConfirmed}
-                        declaration={declaration}
-                        localDeclaration={localDeclaration}
+                        declaration={preview}
+                        isLocalDirty={isLocalDirty}
+                        automaticDeclaration={automaticDeclaration}
                         onChange={handleDeclarationDraftChange}
                         onStartEdit={handleStartDeclarationEdit}
                         onFinishEdit={handleFinishDeclarationEdit}

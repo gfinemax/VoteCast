@@ -125,10 +125,10 @@ export default function FinalConfirmationPanel({
                             <div className="w-full rounded-xl border border-amber-300 bg-amber-50/80 px-4 py-2.5 text-center text-sm font-bold text-amber-800 shadow-sm animate-pulse">
                                 <div className="flex items-center justify-center gap-2 mb-1">
                                     <AlertTriangle size={18} className="text-amber-600" />
-                                    <span>현장 투표 입력값 미반영</span>
+                                    <span>현장 투표 입력값 미저장</span>
                                 </div>
                                 <p className="text-xs font-semibold leading-relaxed">
-                                    위의 <span className="text-blue-700 underline underline-offset-2">[입력 완료 (선포문구 반영)]</span> 버튼을 반드시 눌러야 선포 문구에 숫자가 기록되고 확정이 가능해집니다.
+                                    집계를 확인하고 <span className="text-blue-700">[입력 적용]</span>을 눌러야 결과를 확정할 수 있습니다.
                                 </p>
                             </div>
                         )}
@@ -140,7 +140,7 @@ export default function FinalConfirmationPanel({
                                 </div>
                                 <p className="text-xs font-semibold leading-relaxed">
                                     총 투표수({displayTotalVotesCast}표)가 성원 인원({effectiveTotalAttendance}명)과 일치해야 확정할 수 있습니다. <br />
-                                    입력칸의 숫자를 조정한 후 다시 [입력 완료]를 눌러주세요.
+                                    입력칸의 숫자를 조정한 후 다시 [입력 적용]을 눌러주세요.
                                 </p>
                             </div>
                         )}

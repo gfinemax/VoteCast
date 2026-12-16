@@ -4,18 +4,22 @@ export default function DeclarationEditor({
     isEditing,
     isConfirmed,
     declaration,
-    localDeclaration,
+    isLocalDirty,
+    automaticDeclaration,
     onChange,
     onStartEdit,
     onFinishEdit
 }) {
-    const displayValue = isEditing ? localDeclaration : (declaration || '');
+    const displayValue = declaration || '';
 
     return (
         <section>
             <div className="flex justify-between items-center mb-1 mt-1">
                 <h3 className="text-base font-bold text-slate-600 uppercase tracking-wider">
                     03. 선포 문구
+                    {!isConfirmed && !isEditing && isLocalDirty && <span className="ml-2 text-xs text-amber-700">
+                        {automaticDeclaration ? '미리보기 · 미저장' : '수동 문구 · 표수 확인 필요'}
+                    </span>}
                 </h3>
                 {isEditing && !isConfirmed ? (
                     <button

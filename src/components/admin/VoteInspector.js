@@ -9,7 +9,7 @@ export default function VoteInspector({
     onPrepareResult, agenda, confirmed, error, attendance, totalMembers, quorumCount, quorumTarget, directTarget, quorum, stats,
     type, locked, onLock, onType, election, electionAgendas, validation, members,
     fixed, split, localVotes, summary, eligible, dirty, auto, onAuto, onChange, onApply, onReset, onSum,
-    editing, declaration, onEdit, onDraft, onFinish, status, reason, reasonError, onReason, onStatus,
+    editing, declaration, automaticDeclaration, onEdit, onDraft, onFinish, status, reason, reasonError, onReason, onStatus,
     ready, setReady, canConfirm, onConfirm, onUndo, passed, votesYes
 }) {
     const valid = !summary.isApplyDisabled && !error;
@@ -70,19 +70,27 @@ export default function VoteInspector({
             {!confirmed && <div className="mt-2 flex flex-wrap items-center gap-2 text-xs font-medium">
                 <span className={'mr-auto flex items-center gap-1 '+(valid?'text-emerald-700':'text-amber-700')}>
                     {valid ? <CircleCheck size={14}/> : <TriangleAlert size={14}/>}
-                    {valid ? '출석 인원과 일치' : summary.isVoteCountValid ? '집계 확인' : summary.voteCountStatusText}
+                    {valid ? '출석 인원과 일치' : summary.isOnsiteOverflow ? `현장 ${summary.onsiteVotesCast - eligible}표 초과`
+                        : summary.isVoteCountValid ? '집계 확인' : summary.voteCountStatusText}
                 </span>
                 <button title="현장 입력 초기화" aria-label="현장 입력 초기화" onClick={()=>{if(window.confirm('저장된 현장 표수를 초기화할까요?')) onReset();}}><RotateCcw size={14}/></button>
                 <button onClick={onSum}>잔여 찬성</button>
                 <button className="rounded-md bg-blue-50 px-2 py-1.5 text-blue-800" onClick={onApply} disabled={!valid}>입력 적용</button>
             </div>}
+            {!confirmed && !election && summary.isOnsiteOverflow && <p role="alert" className="mt-2 rounded-lg bg-amber-50 p-2 text-xs font-medium text-amber-900">
+                현장 {summary.onsiteVotesCast}표를 입력했습니다. 본인·대리 참석은 {eligible}명입니다.
+                {stats.fixedAttendanceCount > fixedCount && ' 서면결의서는 서면 개표에서 별도로 입력하세요.'}
+            </p>}
             {!confirmed && summary.hasElectionValidationIssue && <div className="mt-2 rounded-xl bg-slate-900">
                 <VoteValidationAlert {...summary} isVisible isElection={election} electionValidation={validation} members={members} effectiveOnsiteEligibleCount={eligible}/>
             </div>}
         </section>
         <section>
             <div className="mb-2 flex justify-between font-semibold">선포 문구
-                {!confirmed && election && !editing && <span className="text-xs text-slate-500">선거 기준 자동 생성</span>}
+                {!confirmed && !editing && dirty && <span className="text-xs text-amber-700">
+                    {automaticDeclaration ? '미리보기 · 미저장' : '수동 문구 · 표수 확인 필요'}
+                </span>}
+                {!confirmed && election && !editing && !dirty && <span className="text-xs text-slate-500">선거 기준 자동 생성</span>}
                 {!confirmed && (!election || editing) && <button className="flex items-center gap-1 text-xs font-medium text-blue-800" onClick={editing?onFinish:onEdit}>
                     <PencilLine size={14}/>{editing?'저장':'편집'}
                 </button>}
@@ -108,7 +116,7 @@ export default function VoteInspector({
                 <button className="w-full rounded-lg border border-slate-200 p-2 font-medium" onClick={onUndo}>확정 취소 및 수정</button>
             </> : <>
                 <label className="flex items-center gap-2 text-xs font-medium"><input type="checkbox" checked={ready} disabled={dirty || editing || !!error} onChange={e=>setReady(e.target.checked)}/>
-                    {dirty ? '먼저 입력 적용을 눌러 주세요' : '현재 본인 직접 참석 인원과 집계 결과를 확인했습니다'}</label>
+                    {dirty ? (valid ? '먼저 입력 적용을 눌러 주세요' : '집계를 확인한 후 입력을 적용해 주세요') : '현재 본인 직접 참석 인원과 집계 결과를 확인했습니다'}</label>
                 <button className="flex w-full items-center justify-center gap-2 rounded-lg bg-blue-600 py-3 font-semibold text-white disabled:bg-slate-300" disabled={!canConfirm} onClick={onConfirm}><Check size={17}/>투표 결과 확정</button>
             </>}
             <p className="text-center text-xs text-slate-500">결과를 변경해도 현재 송출 화면은 유지됩니다.</p>

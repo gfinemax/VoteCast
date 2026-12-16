@@ -8,7 +8,7 @@ import { getExcludedMemberIds, isWrittenCountingOpen } from '../src/lib/storeHel
 import { writtenCells, writtenReport } from '../src/lib/writtenCounting.js';
 import { areAttendanceListsEqual } from '../src/lib/storeNormalizers.js';
 import { canAccess, homeFor } from '../src/lib/roles.js';
-import { getVoteCountSummary } from '../src/components/admin/voteControlDerivedData.js';
+import { getDeclarationPreview, getEntryTotals, getVoteCountSummary } from '../src/components/admin/voteControlDerivedData.js';
 
 const folder = { id: 1, type: 'folder', order_index: 1 };
 const general = { id: 2, order_index: 2, type: 'majority', title: '일반 안건',
@@ -16,6 +16,39 @@ const general = { id: 2, order_index: 2, type: 'majority', title: '일반 안건
 const voters = count => Array.from({ length: count }, (_, i) => ({ id: i + 1 }));
 const attending = (n, type = 'direct', has_election = false) => voters(n).map(({ id }) =>
     ({ id, member_id: id, meeting_id: 1, type, has_election }));
+
+test('declaration previews follow typed and fixed votes without changing the saved count', () => {
+    const generate = overrides => buildDefaultDeclaration({
+        agenda: general, effectiveTotalAttendance: 69, isSpecialVote: true,
+        votesYes: 0, votesNo: 0, votesAbstain: 0, overrides
+    });
+    const preview = totals => getDeclarationPreview({ totals, automatic: true, generate });
+    const fixed = {yes: 25, no: 9, abstain: 0};
+    const totals = getEntryTotals({yes: 25, no: 10, abstain: 0}, fixed);
+    assert.deepEqual(totals, {yes: 50, no: 19, abstain: 0});
+    assert.match(preview(totals), /찬성 50표, 반대 19표, 기권 0표.*\n가결/);
+    assert.match(preview(getEntryTotals({yes: 20, no: 14, abstain: 1}, fixed)), /찬성 45표, 반대 23표, 기권 1표.*\n부결/);
+    assert.match(preview(getEntryTotals({yes: '46', no: '23', abstain: ''})), /찬성 46표.*\n가결/);
+    assert.match(generate(), /찬성 0표/);
+});
+
+test('the 69 onsite votes for 35 eligible attendees are visible but cannot be applied or declared', () => {
+    const localVotes = {yes: 50, no: 19, abstain: 0};
+    const summary = getVoteCountSummary({ localVotes, isLocalDirty: true, hasSplitVoteColumns: true,
+        totalFixedVotes: 0, effectiveTotalAttendance: 69, effectiveOnsiteEligibleCount: 35 });
+    assert.equal(summary.isOnsiteOverflow, true);
+    assert.equal(summary.isApplyDisabled, true);
+    const preview = getDeclarationPreview({automatic: true, totals: getEntryTotals(localVotes), blocked: summary.isApplyDisabled});
+    assert.match(preview, /찬성 50표, 반대 19표, 기권 0표/);
+    assert.doesNotMatch(preview, /가결|부결|선포합니다/);
+});
+
+test('a confirmed declaration, active manual draft or saved custom wording takes precedence', () => {
+    const options = { saved: '저장 문구', draft: '입력 중인 문구', editing: true, automatic: true, blocked: true };
+    assert.equal(getDeclarationPreview({...options, confirmed: true}), options.saved);
+    assert.equal(getDeclarationPreview(options), options.draft);
+    assert.equal(getDeclarationPreview({...options, editing: false, automatic: false}), options.saved);
+});
 
 test('24-agenda written report agrees in both directions and blocks only incomplete agendas', () => {
     const items = Array.from({length:24}, (_,i) => ({...general,id:i+2,title:'Item '+i}));

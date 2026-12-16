@@ -2,6 +2,7 @@
 
 import { useState } from 'react';
 import { buildDefaultDeclaration } from '@/lib/store';
+import { getDeclarationPreview } from './voteControlDerivedData';
 
 export default function useVoteDeclarationSync({
     electionAgendas,
@@ -14,6 +15,8 @@ export default function useVoteDeclarationSync({
     isSpecialVote,
     isQuorumSatisfied,
     isConfirmed,
+    entryTotals,
+    previewBlocked,
     votesYes,
     votesNo,
     votesAbstain,
@@ -40,6 +43,12 @@ export default function useVoteDeclarationSync({
         votesAbstain,
         overrides
     });
+    // Turning off automatic vote balancing should not freeze a generated declaration.
+    const automaticDeclaration = isElection || isAutoCalc || !declaration || declaration === generateDefaultDeclaration();
+    const preview = getDeclarationPreview({
+        confirmed: isConfirmed, saved: declaration, editing: isEditingDeclaration, draft: localDeclaration,
+        automatic: automaticDeclaration, totals: entryTotals, blocked: previewBlocked, generate: generateDefaultDeclaration
+    });
     const setIsEditingDeclaration = (value) => {
         if (!currentAgendaId) return;
         setDeclarationEditMode(currentAgendaId, value, isAutoCalc);
@@ -60,7 +69,7 @@ export default function useVoteDeclarationSync({
     const handleStartDeclarationEdit = () => {
         if (isConfirmed) return;
 
-        const initialDeclaration = declaration || generateDefaultDeclaration();
+        const initialDeclaration = automaticDeclaration && !previewBlocked ? preview : declaration || '';
         setDeclarationDraft({ agendaId: currentAgendaId, value: initialDeclaration });
         setDeclarationEditMode(currentAgendaId, true, false);
     };
@@ -78,7 +87,8 @@ export default function useVoteDeclarationSync({
         generateDefaultDeclaration,
         isEditingDeclaration,
         isAutoCalc,
-        localDeclaration: isAutoCalc && !isConfirmed && !isEditingDeclaration ? generateDefaultDeclaration() : localDeclaration,
+        automaticDeclaration,
+        preview,
         setIsAutoCalc,
         handleDeclarationDraftChange,
         handleStartDeclarationEdit,

@@ -41,7 +41,7 @@ export default function VoteActionBar({
                         isApplyDisabled ? styles.applyDisabled : styles.applyEnabled
                     }`}
                 >
-                    <Save size={14} /> 입력 완료 (선포문구 반영)
+                    <Save size={14} /> 입력 적용
                 </button>
             )}
             {!isConfirmed && (
