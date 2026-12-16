@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { makeRundown, meetingGroups, prepareProgram, programSettings, publishedProgram } from '../src/lib/broadcast.js';
+import { makeRundown, meetingGroups, prepareProgram, programSettings, publishedProgram, showsQuorumFooter } from '../src/lib/broadcast.js';
 
 const meetings = () => meetingGroups([
     { id:1, type:'folder', title:'A', presentation_source:'master.pdf' },
@@ -20,6 +20,19 @@ test('the agenda sequence supports interludes and separate meeting and election 
     assert.equal(makeRundown(b).some(row=>row.agenda),false);
     a.items.shift();
     assert.equal(makeRundown(a,[cue]).filter(row=>row.id===cue.id).length,1);
+});
+
+test('only opening, agenda slides and voting/counting notices show live quorum', () => {
+    const [a] = meetings();
+    const cues = makeRundown(a,[{ id:'extra', after:'1:open', kind:'notice', title:'공지' }]);
+    const programs = cues.map(cue=>prepareProgram(cue,a));
+    assert.deepEqual(programs.filter(showsQuorumFooter).map(p=>p.id),
+        ['1:open','1:2:slides','1:2:vote','1:2:count','1:3:slides','1:3:vote','1:3:count']);
+    a.presentation_source = '';
+    const fallback = prepareProgram(cues.find(c=>c.id==='1:2:slides'),a);
+    assert.equal(fallback.kind,'notice');
+    assert.equal(showsQuorumFooter(fallback),true);
+    assert.equal(showsQuorumFooter({id:'1:2:result',kind:'result',agendaId:2}),false);
 });
 
 test('selecting another agenda or page does not change the published PDF or announcement', () => {

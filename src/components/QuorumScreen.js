@@ -1,5 +1,29 @@
 import { quorumReport } from '@/lib/quorum';
 
+export function QuorumFooter({ stats }) {
+    const bar = 'flex h-[9%] w-full shrink-0 items-center justify-evenly border-t border-white/15 bg-[#041334] text-[2cqw] leading-none font-semibold whitespace-nowrap tabular-nums';
+    if (!stats?.quorumScope || !stats.totalMembers) {
+        return <div className={bar + ' text-amber-300'}>성원 집계 확인 필요</div>;
+    }
+    const { scope, q, rows } = quorumReport(stats);
+    const opening = scope === 'opening';
+    const status = opening ? '개의 기준' : '출석 기준';
+    const color = met => met ? 'text-emerald-300' : 'text-amber-300';
+    const divider = <span aria-hidden="true" className="h-[38%] w-[.1cqw] bg-white/60"/>;
+    return <div aria-label="성원 현황" className={bar} style={{fontSize:q.members >= 1000 ? '1.7cqw' : undefined}}>
+        <span className={'flex items-center gap-[1.2cqw] font-bold ' + color(q.ready)}>
+            <span className="size-[1.3cqw] rounded-full bg-current"/>
+            {status} {q.ready ? '충족' : '미달'}
+        </span>
+        {divider}
+        <span>재적 {q.members}명</span>
+        {divider}
+        <span>{scope === 'election' ? '선거 참여' : '전체 참석'} <b className={color(q.totalMet)}>{q.included}</b> / {q.target}명</span>
+        {divider}
+        <span>직접 참석 <b className={color(rows[1].met)}>{q.direct}</b> / {rows[1].target}명</span>
+    </div>;
+}
+
 function Meter({ row, members }) {
     const { label, count, target, met } = row;
     const percent = n => Math.min(100, 100 * n / (members || 1)) + '%';

@@ -78,6 +78,13 @@ export function programSettings(program) {
     };
 }
 
+// Built-in cues keep their IDs even when an agenda has no PDF and falls back to a notice.
+export function showsQuorumFooter(program) {
+    if (!program?.agendaId || !['notice', 'slides'].includes(program.kind)) return false;
+    return program.id === program.agendaId + ':open'
+        || /^[0-9]+:[0-9]+:(slides|vote|count)$/.test(program.id);
+}
+
 // Older projectors used an explicit result or presentation pointer. Never use an
 // administrator's draft declaration or the currently selected agenda for a new slide.
 export function publishedProgram(feed) {

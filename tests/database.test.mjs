@@ -228,6 +228,7 @@ test('Supabase migration, role boundaries, atomic check-in, aggregate and frozen
     await db.exec(await readFile(new URL('../supabase/migrations/20261216111420_separate_written_counting.sql', import.meta.url), 'utf8'));
     await db.exec(await readFile(new URL('../supabase/migrations/20261216125347_temporary_desk_accounts.sql', import.meta.url), 'utf8'));
     await db.exec(await readFile(new URL('../supabase/migrations/20261216131712_meeting_quorum_rules.sql', import.meta.url), 'utf8'));
+    await db.exec(await readFile(new URL('../supabase/migrations/20261216135936_published_quorum_footer.sql', import.meta.url), 'utf8'));
     await t.test('opening, direct attendance and bylaw thresholds are enforced independently at publication and decision', async () => {
         await db.exec('begin');
         try {
@@ -259,6 +260,8 @@ test('Supabase migration, role boundaries, atomic check-in, aggregate and frozen
             await db.exec("reset role; insert into attendance(meeting_id,member_id,type) select 800,id,'proxy' from generate_series(43,46) id");
             await assume('admin');
             await publishCue('800:open',800);
+            assert.equal((await inspect()).scope,'opening');
+            assert.equal((await inspect()).q.ready,true);
             await publishCue('800:quorum',800);
             const report = await inspect();
             assert.deepEqual(report.rows.map(r=>[r.label,r.count,r.target,r.met]),
@@ -272,10 +275,12 @@ test('Supabase migration, role boundaries, atomic check-in, aggregate and frozen
             await db.exec("reset role; insert into attendance(meeting_id,member_id,type) select 800,id,'direct' from generate_series(47,53) id");
             await assume('admin');
             await publishCue('800:802:vote',802);
+            assert.equal((await inspect()).scope,'majority');
             await deny(()=>publishCue('800:801:vote',801),/출석/);
             await db.exec("reset role; insert into attendance(meeting_id,member_id,type) select 800,id,'direct' from generate_series(54,57) id");
             await assume('admin');
             await publishCue('800:801:vote',801);
+            assert.equal((await inspect()).q.target,57);
             await publishCue('800:quorum',800);
             assert.equal((await inspect()).met,true);
             await db.exec('update agendas set onsite_yes=57 where id=801');
@@ -518,6 +523,16 @@ test('Supabase migration, role boundaries, atomic check-in, aggregate and frozen
         assert.equal(general.broadcastVersion,1);
         assert.equal(general.displayStats.total,58);
         assert.equal(general.currentAgendaId,5);
+        await publish({kind:'slides',id:'5:7:slides',agendaId:7});
+        await db.exec('update system_settings set current_agenda_id=6');
+        const election = await feed();
+        assert.equal(election.currentAgendaId,7);
+        assert.equal(election.displayStats.quorumScope,'election');
+        assert.equal(election.displayStats.total,37);
+        assert.equal('fixed' in election.displayStats,false);
+        await publish({kind:'notice',id:'5:6:count',agendaId:6});
+        await db.exec('update system_settings set current_agenda_id=7');
+        assert.equal((await feed()).displayStats.total,58);
         await publish({kind:'notice',title:'개표 안내',draft:'private cue',yes:23});
         const {revision} = await row('select vote_revision::int as revision from agendas where id=3');
         const result = {kind:'result',agendaId:3,title:'two',body:'가결',total:2,yes:2,no:0,abstain:0};

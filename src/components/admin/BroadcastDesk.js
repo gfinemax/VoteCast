@@ -4,7 +4,7 @@ import { useCallback, useEffect, useEffectEvent, useRef, useState } from 'react'
 import { ChevronLeft, ChevronRight, Coffee, ExternalLink, FileText, Lock, Maximize2, Monitor, MonitorOff, Play, Radio, Users, X } from 'lucide-react';
 import { useStore, getMeetingAttendanceStats, getAgendaAttendanceDisplayStats, getExcludedMemberIds } from '@/lib/store';
 import { configuredRule, specialLabel, evaluateQuorum } from '@/lib/quorum';
-import { prepareProgram } from '@/lib/broadcast';
+import { prepareProgram, showsQuorumFooter } from '@/lib/broadcast';
 import { shouldHandleGlobalShortcut } from './keyboardScope';
 import ProgramScreen from '@/components/ProgramScreen';
 import AudioPlayer from './AudioPlayer';
@@ -60,7 +60,8 @@ export default function BroadcastDesk({ meeting, rows, selected, work, live, fee
     const onLiveCount = usePageCount(live.src,setLiveCount);
     const onPreviewCount = usePageCount(preview?.src,setPreviewCount);
     const liveStats = feed?.displayStats;
-    const previewStats = preview?.kind==='quorum' ? quorumPreview(state,meeting,selected.agenda) : null;
+    const previewStats = preview?.kind==='quorum' || showsQuorumFooter(preview)
+        ? quorumPreview(state,meeting,selected.agenda) : null;
     const external = preview?.kind==='video' || preview?.kind==='image';
     const mediaReady = !external || (media?.src===preview.src && media.ok);
     const mediaMessage = media?.src===preview?.src ? '자료를 불러올 수 없습니다' : '자료를 확인하는 중입니다';

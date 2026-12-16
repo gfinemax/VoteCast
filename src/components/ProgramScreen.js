@@ -3,7 +3,8 @@
 import dynamic from 'next/dynamic';
 import Image from 'next/image';
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
-import Quorum from './QuorumScreen';
+import { showsQuorumFooter } from '@/lib/broadcast';
+import Quorum, { QuorumFooter } from './QuorumScreen';
 
 const PDFViewer = dynamic(() => import('@/components/PDFViewer'), { ssr: false });
 
@@ -82,21 +83,25 @@ export default function ProgramScreen({ program, stats, audience = false, previe
     const p = program;
     const page = p?.page;
     const nearby = useMemo(()=>[page-1,page+1],[page]);
-    return <div className="relative flex h-full w-full items-center justify-center overflow-hidden bg-black text-white" style={{containerType:'size'}}>
-        {p?.kind === 'slides' && <PDFViewer url={p.src} cacheVersion={p.version} pageNumber={p.page} preloadPages={nearby} onPageCount={onPageCount}/>}
-        {p?.kind === 'video' && <Video key={p.src + (p.sentAt || 0)} program={p} audience={audience} preview={preview} onMedia={onMedia}/>}
-        {p?.kind === 'image' && <Image key={p.src} src={p.src} alt={p.title} fill unoptimized loading="eager"
-            onLoad={()=>onMedia?.(true)} onError={()=>onMedia?.(false)} className="object-contain"/>}
-        {p?.kind === 'quorum' && <div className="flex h-full w-full items-center justify-center bg-[radial-gradient(ellipse_at_bottom,#124566,#081333)]"><Quorum program={p} stats={stats}/></div>}
-        {p?.kind === 'result' && <Result program={p}/>}
-        {p?.kind === 'notice' && <>
-            <Waves/>
-            <div className="relative mb-[5cqw] w-[91%] text-center break-keep [overflow-wrap:anywhere]">
-                <p className="text-[2.7cqw] font-semibold tracking-[.16em] text-amber-200">{p.meeting}</p>
-                <div className="mx-auto my-[2.6cqw] h-[.18cqw] w-[6cqw] bg-amber-200"/>
-                <h1 className="font-black tracking-tight" style={{fontSize:p.title?.length>25?'4cqw':p.title?.length>16?'5cqw':'6.6cqw',lineHeight:1.22}}>{p.title}</h1>
-                <p className="mt-[2.5cqw] text-[2.65cqw] leading-snug whitespace-pre-line text-blue-50">{p.body}</p>
-            </div>
-        </>}
+    const footer = showsQuorumFooter(p);
+    return <div className="flex h-full w-full flex-col overflow-hidden bg-black text-white" style={{containerType:'size'}}>
+        <div className="relative flex min-h-0 w-full flex-1 items-center justify-center overflow-hidden">
+            {p?.kind === 'slides' && <PDFViewer url={p.src} cacheVersion={p.version} pageNumber={p.page} preloadPages={nearby} onPageCount={onPageCount}/>}
+            {p?.kind === 'video' && <Video key={p.src + (p.sentAt || 0)} program={p} audience={audience} preview={preview} onMedia={onMedia}/>}
+            {p?.kind === 'image' && <Image key={p.src} src={p.src} alt={p.title} fill unoptimized loading="eager"
+                onLoad={()=>onMedia?.(true)} onError={()=>onMedia?.(false)} className="object-contain"/>}
+            {p?.kind === 'quorum' && <div className="flex h-full w-full items-center justify-center bg-[radial-gradient(ellipse_at_bottom,#124566,#081333)]"><Quorum program={p} stats={stats}/></div>}
+            {p?.kind === 'result' && <Result program={p}/>}
+            {p?.kind === 'notice' && <>
+                <Waves/>
+                <div className={'relative w-[91%] text-center break-keep [overflow-wrap:anywhere] ' + (footer ? 'mb-[2cqw]' : 'mb-[5cqw]')}>
+                    <p className="text-[2.7cqw] font-semibold tracking-[.16em] text-amber-200">{p.meeting}</p>
+                    <div className="mx-auto my-[2.6cqw] h-[.18cqw] w-[6cqw] bg-amber-200"/>
+                    <h1 className="font-black tracking-tight" style={{fontSize:p.title?.length>25?'4cqw':p.title?.length>16?'5cqw':'6.6cqw',lineHeight:1.22}}>{p.title}</h1>
+                    <p className="mt-[2.5cqw] text-[2.65cqw] leading-snug whitespace-pre-line text-blue-50">{p.body}</p>
+                </div>
+            </>}
+        </div>
+        {footer && <QuorumFooter stats={stats}/>}
     </div>;
 }
