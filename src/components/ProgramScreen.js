@@ -84,6 +84,7 @@ export default function ProgramScreen({ program, stats, audience = false, previe
     const page = p?.page;
     const nearby = useMemo(()=>[page-1,page+1],[page]);
     const footer = showsQuorumFooter(p);
+    const report = p?.kind === 'notice' && p.id?.includes(':report:');
     return <div className="flex h-full w-full flex-col overflow-hidden bg-black text-white" style={{containerType:'size'}}>
         <div className="relative flex min-h-0 w-full flex-1 items-center justify-center overflow-hidden">
             {p?.kind === 'slides' && <PDFViewer url={p.src} cacheVersion={p.version} pageNumber={p.page} preloadPages={nearby} onPageCount={onPageCount}/>}
@@ -97,8 +98,9 @@ export default function ProgramScreen({ program, stats, audience = false, previe
                 <div className={'relative w-[91%] text-center break-keep [overflow-wrap:anywhere] ' + (footer ? 'mb-[2cqw]' : 'mb-[5cqw]')}>
                     <p className="text-[2.7cqw] font-semibold tracking-[.16em] text-amber-200">{p.meeting}</p>
                     <div className="mx-auto my-[2.6cqw] h-[.18cqw] w-[6cqw] bg-amber-200"/>
-                    <h1 className="font-black tracking-tight" style={{fontSize:p.title?.length>25?'4cqw':p.title?.length>16?'5cqw':'6.6cqw',lineHeight:1.22}}>{p.title}</h1>
-                    <p className="mt-[2.5cqw] text-[2.65cqw] leading-snug whitespace-pre-line text-blue-50">{p.body}</p>
+                    {report && <p className="mb-[1.5cqw] text-[3cqw] font-semibold text-blue-100">{p.body}</p>}
+                    <h1 className="text-balance font-black tracking-tight" style={{fontSize:p.title?.length>25?'4cqw':p.title?.length>16?'5cqw':'6.6cqw',lineHeight:1.22}}>{p.title}</h1>
+                    {!report && <p className="mt-[2.5cqw] text-[2.65cqw] leading-snug whitespace-pre-line text-blue-50">{p.body}</p>}
                 </div>
             </>}
         </div>

@@ -14,6 +14,7 @@ import WrittenAdmission from '@/components/admin/WrittenAdmission';
 import BroadcastDesk from '@/components/admin/BroadcastDesk';
 import Rundown from '@/components/admin/Rundown';
 import CueEditor from '@/components/admin/CueEditor';
+import ReportEditor from '@/components/admin/ReportEditor';
 import AuthStatus from '@/components/ui/AuthStatus';
 import FullscreenToggle from '@/components/ui/FullscreenToggle';
 import './studio.css';
@@ -57,6 +58,7 @@ export default function AdminPage() {
     const [preferred,setPreferred] = useState(null);
     const [error,setError] = useState('');
     const [saving,setSaving] = useState(false);
+    const [savingReport,setSavingReport] = useState(false);
     const { agendas, voteData, currentAgendaId, activeMeetingId } = state;
     const groups = meetingGroups(agendas);
     const currentGroup = groups.find(g=>g.id===currentAgendaId || g.items.some(a=>a.id===currentAgendaId));
@@ -68,6 +70,7 @@ export default function AdminPage() {
     const live = publishedProgram(feed);
     const index = rows.findIndex(row=>row.id===live.id);
     const selected = rows.find(row=>row.id===next) || rows[index+1] || rows[0];
+    const reporting = selected?.section==='reports' && !pinned;
     const reportId = meeting?.id + ':quorum';
     const showReport = meeting && (selected?.id === reportId || live.id === reportId);
     const status = meeting && activeMeetingId===meeting.id ? 'open' : getMeetingAdmissionStatus(voteData,meeting?.id);
@@ -125,6 +128,19 @@ export default function AdminPage() {
         setNext(cue?.id || null);
         close();
     };
+    const manageReports = () => setPanel({kind:'reports',meeting});
+    const saveReports = async (original, reports) => {
+        const result = await actions.updateAgenda({id:original.id,report_items:reports},original.vote_revision);
+        if (!result.ok) throw result.error || new Error('보고안건을 저장하지 못했습니다.');
+    };
+    const toggleReport = async report => {
+        setSavingReport(true);
+        setError('');
+        try {
+            await saveReports(meeting,meeting.report_items.map(item=>item.id===report.id ? {...item,done:!item.done} : item));
+        } catch (err) { setError(err.message || '보고 완료 표시를 저장하지 못했습니다.'); }
+        finally { setSavingReport(false); }
+    };
 
     return <div className={'vc-studio '+(collapsed?'vc-collapsed':'')}>
         <header className="vc-head">
@@ -150,9 +166,9 @@ export default function AdminPage() {
             {state.dataConnectionError && state.lastDataSyncAt && <span className="ml-2">마지막 동기화 {new Date(state.lastDataSyncAt).toLocaleString('ko-KR')}</span>}
             {error && <button className="ml-3" onClick={()=>setError('')}>닫기</button>}</div>}
         <div className="vc-columns">
-            {!collapsed && <Rundown {...{meeting,rows,selected,work,live,choose,tallyUrl}} connected={connected && !offline && !!feed}
+            {!collapsed && <Rundown key={meeting?.id} {...{meeting,rows,selected,work,live,choose,tallyUrl,manageReports,toggleReport,savingReport}} connected={connected && !offline && !!feed}
                 edit={row=>setPanel({kind:'edit',row})} manage={()=>setPanel({kind:'manage',originalId:currentAgendaId})}/>}
-            <BroadcastDesk key={meeting?.id || 'empty'} {...{meeting,rows,selected,work,live,feed,offline,connected,projector}}
+            <BroadcastDesk key={meeting?.id || 'empty'} {...{meeting,rows,selected,live,feed,offline,connected,projector}} work={reporting ? null : work}
                 onPrepare={choose} onPublished={async program=>{
                     const pos=rows.findIndex(row=>row.id===program.id);
                     if (pos<0) return;
@@ -170,7 +186,7 @@ export default function AdminPage() {
                     <WrittenAdmission key={meeting.id} meetingId={meeting.id} compact={!showReport}
                         onAdmission={changeAdmission} saving={saving}/>
                 </div>}
-                {meeting && <div className="vc-work">
+                {meeting && !reporting && <div className="vc-work">
                     <select aria-label="관리할 안건" value={work?.id || ''} onChange={async e=>{
                         if (!await actions.setAgenda(Number(e.target.value))) setError('안건을 다시 선택하세요.');
                     }}>
@@ -180,7 +196,11 @@ export default function AdminPage() {
                     <button className={pinned?'vc-pin pinned':'vc-pin'} disabled={!work && !pinned} aria-pressed={pinned}
                         title="진행 순서를 선택해도 관리 안건 유지" onClick={()=>setPinned(!pinned)}>{pinned?'고정됨':'고정'}</button>
                 </div>}
-                {work ? <VoteControl compact onStep={step} onPrepareResult={()=>setNext(meeting.id+':'+work.id+':result')}/> : <div className="p-5">
+                {reporting ? <div className="space-y-3 border-t border-slate-200 p-4">
+                    <h2 className="font-bold">보고안건 · {meeting.report_items.filter(item=>item.done).length} / {meeting.report_items.length}건 완료</h2>
+                    <p className="text-sm leading-6 text-slate-600">보고를 마치면 진행 순서에서 해당 제목 옆의 완료 칸을 체크하세요. 보고안건은 투표와 개표 대상에서 제외됩니다.</p>
+                    <button className="vc-small" onClick={manageReports}>보고안건 관리</button>
+                </div> : work ? <VoteControl compact onStep={step} onPrepareResult={()=>setNext(meeting.id+':'+work.id+':result')}/> : <div className="p-5">
                     <h2 className="font-semibold">안건 관리</h2>
                     <p className="mt-3 text-sm leading-relaxed text-slate-600">안건을 선택하면 투표 결과와 선포 문구를 준비할 수 있습니다.</p>
                     <button className="vc-small mt-4" onClick={()=>setPanel({kind:'manage',originalId:currentAgendaId})}>총회 · 안건 관리</button>
@@ -192,6 +212,9 @@ export default function AdminPage() {
             <QuorumSettings key={meeting.id} meeting={meeting} close={close}/>
         </Modal>}
         {panel?.kind==='manage' && <Modal title="총회 · 안건 관리" onClose={close}><AgendaList/></Modal>}
+        {panel?.kind==='reports' && <Modal title="보고안건 관리" onClose={close}>
+            <ReportEditor meeting={panel.meeting} groups={groups} save={saveReports} close={close}/>
+        </Modal>}
         {panel?.kind==='edit' && meeting && <Modal title={panel.row?'안내 및 자료 편집':'안내 및 자료 추가'} onClose={close}>
             <CueEditor initial={panel.row} rows={rows} after={selected?.after || selected?.id} onSave={saveCue} onClose={close}/>
         </Modal>}

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { makeRundown, meetingGroups, prepareProgram, programSettings, publishedProgram, showsQuorumFooter } from '../src/lib/broadcast.js';
+import { copyReports, makeRundown, meetingGroups, prepareProgram, programSettings, publishedProgram, showsQuorumFooter } from '../src/lib/broadcast.js';
 
 const meetings = () => meetingGroups([
     { id:1, type:'folder', title:'A', presentation_source:'master.pdf' },
@@ -33,6 +33,45 @@ test('only opening, agenda slides and voting/counting notices show live quorum',
     assert.equal(fallback.kind,'notice');
     assert.equal(showsQuorumFooter(fallback),true);
     assert.equal(showsQuorumFooter({id:'1:2:result',kind:'result',agendaId:2}),false);
+});
+
+test('reports have independent numbering and optional PDF cues before voting, without ballots', () => {
+    const [meeting] = meetings();
+    const reports = copyReports([{title:'선거 준비 보고'},{title:'사업 현황 보고'}]);
+    reports[0].page = 7;
+    reports[0].done = true;
+    const before = makeRundown(meeting).filter(row=>row.agenda);
+    meeting.report_items = reports;
+    const rows = makeRundown(meeting);
+    assert.deepEqual(rows.filter(row=>row.agenda),before);
+    const start = rows.findIndex(row=>row.id==='1:greet')+1;
+    const block = rows.slice(start,rows.findIndex(row=>row.agenda));
+    assert.deepEqual(block.map(r=>r.label),['보고안건 시작','제01호 보고 · 선거 준비 보고','제01호 보고 · 발표 자료',
+        '제02호 보고 · 사업 현황 보고','안건 심의 시작']);
+    const programs = block.map(row=>prepareProgram(row,meeting));
+    assert.ok(programs.every(p=>p.agendaId===1 && showsQuorumFooter(p)));
+    assert.deepEqual(programs.map(p=>p.kind),['notice','notice','slides','notice','notice']);
+    assert.equal(programs[2].src,'master.pdf');
+    assert.equal(programs[2].page,7);
+    assert.equal(prepareProgram(block[2],meeting,9).page,9);
+    assert.doesNotMatch(JSON.stringify(programs[1]),/done|사업 현황/);
+    const copy = copyReports(reports);
+    assert.notEqual(copy[0].id,reports[0].id);
+    assert.equal(copy[0].done,false);
+    assert.equal(copy[0].page,null);
+    const cue = { id:'extra', after:block[1].id, kind:'notice', title:'추가 안내' };
+    meeting.report_items = [reports[1], reports[0]];
+    meeting.presentation_source = '';
+    const reordered = makeRundown(meeting,[cue]);
+    const idx = reordered.findIndex(r=>r.id===block[1].id);
+    assert.equal(reordered[idx].body,'제02호 보고');
+    assert.equal(reordered[idx+1].id,cue.id);
+    assert.equal(reordered.some(r=>r.report && r.kind==='slides'),false);
+    assert.equal(programs[1].body,'제01호 보고');
+    meeting.report_items = [];
+    const empty = makeRundown(meeting,[cue]);
+    assert.equal(empty.some(row=>row.section==='reports' || row.id==='1:deliberation'),false);
+    assert.equal(empty.at(-2).id,cue.id);
 });
 
 test('selecting another agenda or page does not change the published PDF or announcement', () => {

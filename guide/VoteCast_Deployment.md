@@ -51,8 +51,9 @@ having count(*) > 1;
 8. [총회별 임시 안내데스크 SQL](../supabase/migrations/20261216125347_temporary_desk_accounts.sql)을 적용하고 앱을 배포합니다. 기존 이메일 계정은 유지됩니다. 운영 주소의 HTTPS 환경에서 **권한 관리 → 임시 안내데스크 계정**으로 QR을 발급합니다. 임시 계정은 공개 API의 두 RPC로 관리하며 `desk_private` 스키마를 Data API에 노출할 필요가 없습니다.
 9. [개의 및 의결 성원 분리 SQL](../supabase/migrations/20261216131712_meeting_quorum_rules.sql)을 적용하고 앱을 배포한 뒤 운영자·안내데스크·송출 화면을 새로고침합니다. 관리자는 총회별 성원 기준과 안건 유형을 확인합니다.
 10. [송출 화면 하단 성원 집계 SQL](../supabase/migrations/20261216135936_published_quorum_footer.sql)을 적용한 뒤 앱을 배포하고 관리자와 송출창을 새로고침합니다. 다른 안건을 준비하는 동안에도 하단 집계가 송출 중인 안건을 따르는지 확인합니다.
-11. **이미 로그인 가능한 관리자가 있다면 아래 SQL을 건너뛰세요.** 첫 관리자는 Google로 한 번 로그인하거나 이메일 인증을 마칩니다. Supabase 프로젝트 관리자가 Authentication → Users에서 담당자의 이메일과 UUID를 대조합니다.
-12. 프로젝트 관리자가 SQL Editor에서 아래 UUID를 바꿔 한 번 실행합니다. 반환된 이메일이 본인이고 역할이 `admin`인지 확인한 뒤 VoteCast에서 로그아웃하고 다시 로그인합니다. 혼자 운영한다면 이 계정만으로 모든 화면을 사용할 수 있습니다.
+11. [총회별 보고안건 SQL](../supabase/migrations/20261216141053_meeting_reports.sql)을 적용하고 앱을 배포한 뒤 관리자와 송출창을 새로고침합니다. **진행 순서 → 보고안건 → 관리**에서 보고 제목을 저장하고 개의 기준으로 성원 현황이 표시되는지 확인합니다.
+12. **이미 로그인 가능한 관리자가 있다면 아래 SQL을 건너뛰세요.** 첫 관리자는 Google로 한 번 로그인하거나 이메일 인증을 마칩니다. Supabase 프로젝트 관리자가 Authentication → Users에서 담당자의 이메일과 UUID를 대조합니다.
+13. 프로젝트 관리자가 SQL Editor에서 아래 UUID를 바꿔 한 번 실행합니다. 반환된 이메일이 본인이고 역할이 `admin`인지 확인한 뒤 VoteCast에서 로그아웃하고 다시 로그인합니다. 혼자 운영한다면 이 계정만으로 모든 화면을 사용할 수 있습니다.
 
 ```sql
 update auth.users

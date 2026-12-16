@@ -229,6 +229,7 @@ test('Supabase migration, role boundaries, atomic check-in, aggregate and frozen
     await db.exec(await readFile(new URL('../supabase/migrations/20261216125347_temporary_desk_accounts.sql', import.meta.url), 'utf8'));
     await db.exec(await readFile(new URL('../supabase/migrations/20261216131712_meeting_quorum_rules.sql', import.meta.url), 'utf8'));
     await db.exec(await readFile(new URL('../supabase/migrations/20261216135936_published_quorum_footer.sql', import.meta.url), 'utf8'));
+    await db.exec(await readFile(new URL('../supabase/migrations/20261216141053_meeting_reports.sql', import.meta.url), 'utf8'));
     await t.test('opening, direct attendance and bylaw thresholds are enforced independently at publication and decision', async () => {
         await db.exec('begin');
         try {
@@ -251,9 +252,28 @@ test('Supabase migration, role boundaries, atomic check-in, aggregate and frozen
             };
             const rules = {bylaws:true, opening:defaultRule('folder'),majority:defaultRule('majority'),
                 twoThirds:defaultRule('twoThirds'),election:defaultRule('election')};
+            const report = {id:crypto.randomUUID(), title:'private report', page:2, done:false};
+            const saveReports = (items,id=800) => db.query('update agendas set report_items=$1 where id=$2',[JSON.stringify(items),id]);
             await assume('commission');
+            await deny(()=>saveReports([report]),/선관위/);
             await deny(()=>saveRules(rules),/선관위/);
             await assume('admin');
+            await deny(()=>saveReports([report],801),/총회에만/);
+            await deny(()=>saveReports([report,report]),/보고안건/);
+            await deny(()=>saveReports([{...report,page:0}]),/보고안건/);
+            await saveReports([report]);
+            await db.exec('update system_settings set current_agenda_id=801');
+            for (const key of ['reports','report:'+report.id,'report:'+report.id+':pdf','deliberation']) {
+                const program = {id:'800:'+key,kind:key.endsWith(':pdf')?'slides':'notice',agendaId:800};
+                await db.query('update system_settings set projector_data=$1',[JSON.stringify({program})]);
+                await assume('projector');
+                const {feed} = await row('select public.votecast_projector() as feed');
+                assert.equal(feed.currentAgendaId,800);
+                assert.equal(feed.displayStats.quorumScope,'folder');
+                assert.equal(feed.displayStats.total,42);
+                assert.doesNotMatch(JSON.stringify(feed),/private report|report_items/);
+                await assume('admin');
+            }
             await deny(()=>saveRules({...rules,majority:{...rules.majority,direct:0}}),/성원/);
             await saveRules(rules);
             await deny(()=>publishCue('800:open',800),/개의/);
@@ -263,8 +283,8 @@ test('Supabase migration, role boundaries, atomic check-in, aggregate and frozen
             assert.equal((await inspect()).scope,'opening');
             assert.equal((await inspect()).q.ready,true);
             await publishCue('800:quorum',800);
-            const report = await inspect();
-            assert.deepEqual(report.rows.map(r=>[r.label,r.count,r.target,r.met]),
+            const quorum = await inspect();
+            assert.deepEqual(quorum.rows.map(r=>[r.label,r.count,r.target,r.met]),
                 [['총회 개의',46,43,true],['직접 참석',10,17,false],['규약 변경',46,57,false]]);
             await deny(()=>publishCue('800:802:vote',802),/직접 참석/);
             await db.exec('update agendas set onsite_yes=46 where id=802');

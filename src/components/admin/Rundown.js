@@ -7,8 +7,10 @@ import Link from 'next/link';
 const icons = { intro:Megaphone, open:Gavel, greet:Mic, vote:Vote, count:Monitor, result:Monitor, quorum:Users, break:Coffee,
     end:Flag, slides:Monitor, video:PlaySquare, image:ImageIcon };
 
-export default function Rundown({ meeting, rows, selected, work, live, connected, choose, edit, manage, tallyUrl }) {
+export default function Rundown({ meeting, rows, selected, work, live, connected, choose, edit, manage, tallyUrl,
+    manageReports, toggleReport, savingReport }) {
     const [expanded,setExpanded] = useState({});
+    const [folded,setFolded] = useState({});
     const list = useRef(null);
     useEffect(()=>{
         const node = list.current;
@@ -21,6 +23,45 @@ export default function Rundown({ meeting, rows, selected, work, live, connected
         }
     },[live?.id,meeting?.id]);
     const current = selected?.agenda?.id ?? rows.find(r=>r.id===selected?.after)?.agenda?.id ?? work?.id;
+    function renderRow(row) {
+        const item = row.agenda;
+        const reportTitle = row.report && row.kind==='notice';
+        const isGroup = item && row.id.endsWith(':slides');
+        const isChild = item || (row.custom && rows.find(r=>r.id===row.after)?.agenda);
+        const key = row.custom || row.report ? row.kind : row.id.split(':').at(-1);
+        const Icon = icons[key] || Megaphone;
+        const active = row.id === live?.id;
+        const prepared = selected?.id===row.id;
+        const open = isChild && (expanded[isChild.id] ?? (current===isChild.id || live?.agendaId===isChild.id));
+        return <div key={row.id}>
+            {isGroup && <div className={'vc-group '+(current===item.id?'vc-selected':'')}>
+                <button className="flex min-w-0 flex-1 items-center gap-2 text-left" onClick={()=>{
+                    setExpanded({...expanded,[item.id]:true});
+                    choose(row);
+                }}>
+                    {open?<FolderOpen size={17}/>:<Folder size={17}/>}
+                    <span className="line-clamp-2">{item.title}</span>
+                    {item.vote_snapshot && <Check className="ml-auto text-emerald-600" size={15}/>}
+                </button>
+                <button className="p-1" aria-label={open?'안건 접기':'안건 펼치기'} onClick={()=>setExpanded({...expanded,[item.id]:!open})}>
+                    {open?<ChevronDown size={15}/>:<ChevronRight size={15}/>}
+                </button>
+            </div>}
+            {(!isChild || open) && <div className={'vc-cue '+(isChild || row.report && row.kind==='slides'?'vc-child ':'')+(active?'vc-current':prepared?'vc-selected':'')}>
+                {reportTitle && <input type="checkbox" checked={row.report.done}
+                    className="size-4 shrink-0 cursor-pointer accent-emerald-600" title="보고 완료 표시"
+                    aria-label={row.label+' 완료'} disabled={savingReport} onChange={()=>toggleReport(row.report)}/>}
+                <button className="flex min-w-0 flex-1 items-center gap-2.5 text-left" onClick={()=>choose(row)} aria-pressed={prepared} title={row.label}>
+                    {reportTitle ? null : row.kind==='result' && !item?.vote_snapshot ? <Lock size={15}/> : <Icon size={16}/>}
+                    <span className={row.report?'line-clamp-2 break-keep [overflow-wrap:anywhere]':'truncate'}>{row.label}</span>
+                    {active ? <span className="vc-live-tag">{connected?'● LIVE':'선택됨'}</span>
+                        : prepared ? <span className="ml-auto shrink-0 text-xs text-blue-700">준비</span>
+                        : null}
+                </button>
+                {row.custom && <button aria-label="자료 편집" className="p-1 text-slate-500" onClick={()=>edit(row)}><Pencil size={14}/></button>}
+            </div>}
+        </div>;
+    }
     return <aside className="vc-rundown">
         <div className="vc-row px-4 py-3">
             <h2 className="mr-auto text-lg font-semibold">진행 순서</h2>
@@ -29,39 +70,24 @@ export default function Rundown({ meeting, rows, selected, work, live, connected
         </div>
         <div ref={list} className="min-h-0 flex-1 overflow-y-auto px-2">
             {!meeting && <button className="vc-small w-full" onClick={manage}>총회 추가</button>}
-            {rows.map(row=>{
-                const item = row.agenda;
-                const isGroup = item && row.id.endsWith(':slides');
-                const isChild = item || (row.custom && rows.find(r=>r.id===row.after)?.agenda);
-                const key = row.custom ? row.kind : row.id.split(':').at(-1);
-                const Icon = icons[key] || Megaphone;
-                const active = row.id === live?.id;
-                const prepared = selected?.id===row.id;
-                const open = isChild && (expanded[isChild.id] ?? (current===isChild.id || live?.agendaId===isChild.id));
-                return <div key={row.id}>
-                    {isGroup && <div className={'vc-group '+(current===item.id?'vc-selected':'')}>
-                        <button className="flex min-w-0 flex-1 items-center gap-2 text-left" onClick={()=>{
-                            setExpanded({...expanded,[item.id]:true});
-                            choose(row);
-                        }}>
-                            {open?<FolderOpen size={17}/>:<Folder size={17}/>}
-                            <span className="line-clamp-2">{item.title}</span>
-                            {item.vote_snapshot && <Check className="ml-auto text-emerald-600" size={15}/>}
+            {['opening','reports','decisions','closing'].map(section=>{
+                const group = rows.filter(row=>row.section===section);
+                const reports = section==='reports';
+                const heading = reports ? '보고안건' : section==='decisions' ? '의결안건' : null;
+                const items = reports ? meeting?.report_items || [] : meeting?.items || [];
+                if (!meeting || (!heading && !group.length)) return null;
+                return <div key={section}>
+                    {heading && <div className="vc-row mt-1 rounded-md bg-slate-100 px-2 py-1 font-bold text-slate-700">
+                        <button className="vc-row flex-1 py-2" aria-expanded={!folded[section]}
+                            onClick={()=>setFolded({...folded,[section]:!folded[section]})}>
+                            {folded[section]?<ChevronRight size={15}/>:<ChevronDown size={15}/>}
+                            {heading} <span className="text-xs text-slate-500">{items.length}</span>
+                            {folded[section] && group.some(row=>row.id===live?.id) && <span className="vc-live-tag">{connected?'● LIVE':'선택됨'}</span>}
                         </button>
-                        <button className="p-1" aria-label={open?'안건 접기':'안건 펼치기'} onClick={()=>setExpanded({...expanded,[item.id]:!open})}>
-                            {open?<ChevronDown size={15}/>:<ChevronRight size={15}/>}
-                        </button>
+                        <button className="rounded px-2 py-1 text-xs text-blue-700 hover:bg-blue-100" aria-label={heading+' 관리'}
+                            onClick={reports?manageReports:manage}>관리</button>
                     </div>}
-                    {(!isChild || open) && <div className={'vc-cue '+(isChild?'vc-child ':'')+(active?'vc-current':prepared?'vc-selected':'')}>
-                        <button className="flex min-w-0 flex-1 items-center gap-2.5 text-left" onClick={()=>choose(row)} aria-pressed={prepared}>
-                            {row.kind==='result' && !item?.vote_snapshot ? <Lock size={15}/> : <Icon size={16}/>}
-                            <span className="truncate">{row.label}</span>
-                            {active ? <span className="vc-live-tag">{connected?'● LIVE':'선택됨'}</span>
-                                : prepared ? <span className="ml-auto text-xs text-blue-700">준비</span>
-                                : null}
-                        </button>
-                        {row.custom && <button aria-label="자료 편집" className="p-1 text-slate-500" onClick={()=>edit(row)}><Pencil size={14}/></button>}
-                    </div>}
+                    {!folded[section] && group.map(renderRow)}
                 </div>;
             })}
         </div>

@@ -70,7 +70,9 @@ export default function BroadcastDesk({ meeting, rows, selected, work, live, fee
     const published = connected && !offline && feed;
     const locked = !supported || busy || offline || !!state.dataConnectionError;
     const label = selected?.agenda ? selected.agenda.title+' · '+selected.label : selected?.label;
-    const slides = rows.find(row=>row.kind==='slides' && row.agenda && row.agenda.id===work?.id);
+    const slides = selected?.section==='reports'
+        ? rows.find(row=>row.kind==='slides' && row.report && row.report.id===selected.report?.id)
+        : rows.find(row=>row.kind==='slides' && row.agenda && row.agenda.id===work?.id);
     const quorum = rows.find(row=>row.kind==='quorum' && row.agenda?.id===work?.id)
         || rows.find(row=>row.kind==='quorum' && row.agenda?.type===work?.type)
         || rows.find(row=>row.kind==='quorum');
@@ -118,6 +120,10 @@ export default function BroadcastDesk({ meeting, rows, selected, work, live, fee
             if (live.kind!=='slides') return;
             e.preventDefault();
             moveLive(live.page+(e.key==='ArrowRight'?1:-1));
+            return;
+        }
+        if (e.key==='2' && slides?.report && (slides!==selected || !nextMax || preview.page>nextMax)) {
+            select(slides);
             return;
         }
         const row = { '1':workingResult, '2':slides, '3':quorum }[e.key];
@@ -169,7 +175,7 @@ export default function BroadcastDesk({ meeting, rows, selected, work, live, fee
                 <div className="min-w-0 flex-1">
                     <p className="line-clamp-2 font-medium break-keep">{label || '총회와 안건을 등록하세요'}</p>
                     {preview?.kind==='slides' ? <PageControls page={preview.page} max={nextMax} change={value=>setPage({id:selected.id,page:value})}/> :
-                        <p className="mt-1 text-xs text-slate-300">{!mediaReady?mediaMessage:resultLocked?'확정 후 송출 가능':preview?.kind==='result'?'확정 결과':preview?.kind==='quorum'?'실시간 출석 집계':preview?.title !== label ? preview?.title : ''}</p>}
+                        <p className="mt-1 text-xs text-slate-300">{!mediaReady?mediaMessage:resultLocked?'확정 후 송출 가능':selected?.report?'보고 제목':preview?.kind==='result'?'확정 결과':preview?.kind==='quorum'?'실시간 출석 집계':preview?.title !== label ? preview?.title : ''}</p>}
                 </div>
                 <button className="vc-send" disabled={!preview || !mediaReady || locked || (preview.kind==='slides' && (!nextMax || preview.page>nextMax))}
                     onClick={()=>send(preview)}>{resultLocked?<Lock size={15}/>:<Play size={15}/>}{busy?'저장 중…':selected?.kind==='result'?'결과 송출':'화면 송출'}</button>

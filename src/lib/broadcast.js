@@ -12,20 +12,43 @@ export function materialFor(agenda, meeting) {
     return agenda?.presentation_source || meeting?.presentation_source || '';
 }
 
+export function reportNumber(index) {
+    return '제' + String(index + 1).padStart(2, '0') + '호 보고';
+}
+
+// Page references and completion belong to the destination meeting.
+export function copyReports(reports) {
+    return reports.map(({ title }) => ({ id: crypto.randomUUID(), title, page: null, done: false }));
+}
+
 export function makeRundown(meeting, additions = []) {
     if (!meeting) return [];
     const rows = [];
-    const push = (key, label, kind, title, body = '', agenda = null) => {
+    let section = 'opening';
+    const push = (key, label, kind, title, body = '', agenda = null, report = null) => {
         const id = meeting.id + ':' + key;
-        rows.push({ id, label, kind, title, body, agenda });
+        rows.push({ id, label, kind, title, body, agenda, section, report });
         for (const cue of additions.filter(item => item.after === id)) {
-            rows.push({ ...cue, label: cue.title, custom: true });
+            rows.push({ ...cue, label: cue.title, custom: true, section });
         }
     };
     push('intro', '개회 전 안내', 'notice', '잠시 후 총회를 시작합니다', '휴대전화를 진동으로 전환해 주세요.');
     push('quorum', '성원 보고', 'quorum', '성원 현황');
     push('open', '개회 선언', 'notice', '개회 선언', meeting.title);
     push('greet', '인사말', 'notice', '인사말');
+    const reports = meeting.report_items || [];
+    section = 'reports';
+    if (reports.length) push('reports', '보고안건 시작', 'notice', '보고안건');
+    reports.forEach((report, index) => {
+        const key = 'report:' + report.id;
+        const number = reportNumber(index);
+        push(key, number + ' · ' + report.title, 'notice', report.title, number, null, report);
+        if (report.page && meeting.presentation_source) {
+            push(key + ':pdf', number + ' · 발표 자료', 'slides', report.title, '', null, report);
+        }
+    });
+    section = 'decisions';
+    if (reports.length && meeting.items.length) push('deliberation', '안건 심의 시작', 'notice', '안건 심의');
     let generalShown = false;
     for (const item of meeting.items) {
         push(item.id + ':slides', '안건 설명', 'slides', item.title, '', item);
@@ -39,12 +62,13 @@ export function makeRundown(meeting, additions = []) {
         push(item.id + ':count', '개표 안내', 'notice', '개표가 진행 중입니다', '집계가 끝날 때까지 잠시 기다려 주세요.', item);
         push(item.id + ':result', '투표 결과', 'result', item.title, '', item);
     }
+    section = 'closing';
     push('break', '휴식 안내', 'notice', '잠시 휴식하겠습니다', '총회가 곧 다시 시작됩니다.');
     push('end', '폐회 안내', 'notice', '총회를 마칩니다', '참석해 주셔서 감사합니다.');
     // Preserve custom announcements if their original parent agenda was removed.
     const known = new Set(rows.map(row => row.id));
     for (const cue of additions) {
-        if (!known.has(cue.id)) rows.splice(rows.length - 1, 0, { ...cue, label: cue.title, custom: true });
+        if (!known.has(cue.id)) rows.splice(rows.findIndex(row=>row.id===meeting.id+':end'), 0, { ...cue, label: cue.title, custom: true, section });
     }
     return rows;
 }
@@ -64,7 +88,7 @@ export function prepareProgram(cue, meeting, page) {
         const src = cue.src || materialFor(agenda, meeting);
         if (!src) return { ...item, kind: 'notice', body: '안건 설명' };
         const owner = cue.src ? cue : agenda?.presentation_source ? agenda : meeting;
-        return { ...item, src, version: owner.updated_at || owner.id, page: Math.max(1, Number(page || cue.page || agenda?.start_page) || 1) };
+        return { ...item, src, version: owner.updated_at || owner.id, page: Math.max(1, Number(page || cue.page || cue.report?.page || agenda?.start_page) || 1) };
     }
     if (kind === 'image' || kind === 'video') return { ...item, src: cue.src };
     return item;
@@ -82,6 +106,7 @@ export function programSettings(program) {
 export function showsQuorumFooter(program) {
     if (!program?.agendaId || !['notice', 'slides'].includes(program.kind)) return false;
     return program.id === program.agendaId + ':open'
+        || /^[0-9]+:(reports|deliberation|report:[0-9a-f-]+(:pdf)?)$/.test(program.id)
         || /^[0-9]+:[0-9]+:(slides|vote|count)$/.test(program.id);
 }
 
