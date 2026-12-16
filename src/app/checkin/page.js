@@ -3,7 +3,6 @@
 import React, { useEffect, useState, useMemo } from 'react';
 import { configuredRule, evaluateQuorum } from '@/lib/quorum';
 import { useDeskViewport } from './useDeskViewport';
-import './checkin.css';
 import Link from 'next/link';
 import { useStore } from '@/lib/store';
 import {

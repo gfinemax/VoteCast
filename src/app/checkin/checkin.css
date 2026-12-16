@@ -1,3 +1,19 @@
+/* Keep both desk entry points light, including native controls and the page canvas. */
+:root:has(.desk-light) {
+    --background: #ffffff;
+    --foreground: #171717;
+    color-scheme: light;
+    color-scheme: only light;
+}
+
+/* Also cover browsers without :has() support. */
+.desk-light {
+    background-color: #ffffff;
+    color: #171717;
+    color-scheme: light;
+    color-scheme: only light;
+}
+
 .checkin-desk {
     position: fixed;
     inset: 0 0 auto;
