@@ -1383,7 +1383,7 @@ function CertificatePreview({
                                 <img 
                                     src={savedSeal}
                                     alt="직인" 
-                                    className="absolute left-[calc(100%-45px)] top-1/2 -translate-y-[75%] w-24 h-24 object-contain z-20 pointer-events-none opacity-90"
+                                    className="absolute left-[calc(100%-25px)] top-1/2 -translate-y-[75%] w-24 h-24 object-contain z-20 pointer-events-none opacity-90"
                                     style={{ mixBlendMode: 'multiply' }}
                                 />
                             )}
