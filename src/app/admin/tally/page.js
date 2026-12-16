@@ -1246,7 +1246,7 @@ function CertificatePreview({
             <div id="certificate-print-area" ref={printArea} className="bg-white px-8 py-10 text-slate-950 shadow-sm ring-1 ring-slate-200">
                 <CertificateSheet number={1}>
                     <div className="text-center">
-                        <div className="text-sm font-bold text-slate-700">대방동 지역주택조합</div>
+                        <div className="text-sm font-bold text-slate-700">대방동지역주택조합</div>
                         <h1 className="mt-[6px] text-[28px] font-black tracking-normal">선거관리위원회 투표결과 확인서</h1>
                     </div>
 
@@ -1365,7 +1365,7 @@ function CertificatePreview({
                         <div className="mt-28 text-center">
                             <div className="inline-block relative">
                                 <span className="text-[30px] font-black leading-tight">
-                                    대방동 지역주택조합 선거관리위원회
+                                    대방동지역주택조합 선거관리위원회
                                 </span>
                                 {savedSeal && (
                                     /* eslint-disable-next-line @next/next/no-img-element */

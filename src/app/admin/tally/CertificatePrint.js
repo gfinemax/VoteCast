@@ -8,7 +8,7 @@ export function CertificateSheet({ number, children }) {
         <div className="certificate-sheet">
             <div className="certificate-content">{children}</div>
             <footer className="flex justify-between border-t border-slate-300 pt-2 text-xs text-slate-500">
-                <span>대방동 지역주택조합 · 선거관리위원회 투표결과 확인서</span>
+                <span>대방동지역주택조합 · 선거관리위원회 투표결과 확인서</span>
                 <span>{number} / 3</span>
             </footer>
         </div>
