@@ -173,10 +173,90 @@ test('Supabase migration, role boundaries, atomic check-in, aggregate and frozen
     await db.exec('set role anon');
     await assert.rejects(db.exec('select * from members'),/permission denied/);
 
-    await t.test('mobile check-in, PC and projector agree for 58 attendees and 2 election-only voters', async () => {
+    // First exercise the previous app above. Upgrade with its existing data in place.
+    await db.exec('reset role');
+    await db.exec(await readFile(new URL('../supabase/migrations/20261216111420_separate_written_counting.sql', import.meta.url), 'utf8'));
+    await t.test('registration, each agenda count and their closing times are independent', async () => {
         await assume('admin');
         await db.exec(`
             insert into members select id,'Test ' || id from generate_series(4,86) id;
+            insert into agendas(id,order_index,type,title) values
+              (101,101,'folder','C'),(102,102,'majority','G'),(103,103,'twoThirds','S'),(104,104,'election','E');
+            update system_settings set active_meeting_id=101,current_agenda_id=102,projector_data='{}',
+              vote_data='{"meetingAdmissionStatus":{"101":"open"}}';
+        `);
+        const display = async () => (await row('select public.votecast_projector() as feed')).feed.displayStats;
+        const record = id => row('select id::text,type,has_election from attendance where meeting_id=101 and member_id='+id);
+        const answers = () => row('select count(*)::int as n from written_votes where meeting_id=101');
+        const register = (id, expected = null) => db.query(
+            "select public.votecast_admit('written_register',101,$1,expected_id=>$2)", [id,expected]);
+        const count = entries => db.query("select public.votecast_admit('written_count',101,null,written=>$1::jsonb)",[JSON.stringify(entries)]);
+        await assume('checkin');
+        await db.exec(`select public.votecast_admit('new',101,1,null,true,mail=>'[{"agenda_id":104,"choice":"no"}]');
+          select public.votecast_admit('new',101,2,'written');
+          select public.votecast_admit('new',101,3,'proxy')`);
+        const mail = await row('select * from mail_election_votes where meeting_id=101');
+        await assume('commission');
+        await register(1,(await record(1)).id);
+        await assert.rejects(register(1),/접수 상태/);
+        await assert.rejects(register(3,(await record(3)).id),/접수 유형/);
+        const one = {agenda_id:102,agenda_title:'G',member_id:1,attendance_id:(await record(1)).id,choice:'yes'};
+        const two = {...one,member_id:2,attendance_id:(await record(2)).id,choice:'no'};
+        const special = {...one,agenda_id:103,agenda_title:'S',choice:'abstain'};
+        await assert.rejects(count([one,one]),/중복/);
+        await assert.rejects(count([{...one,agenda_id:104}]),/선거/);
+        await assert.rejects(count([{...one,agenda_id:2}]),/다른 총회/);
+        await assert.rejects(count([one,{...two,attendance_id:'stale'}]),/접수/);
+        await assert.rejects(count([{...one,choice:null}]),/찬성/);
+        assert.equal((await answers()).n,0);
+        await assume('projector');
+        await assert.rejects(count([one]),/권한/);
+        const stats = await display();
+        assert.deepEqual([stats.fixedAttendanceCount,stats.total,stats.complete],[2,3,false]);
+        await assume('checkin');
+        await assert.rejects(count([one]),/권한/);
+        await assume('commission');
+        await count([one]);
+        await assert.rejects(count([one]),/다른 단말/);
+        await assert.rejects(db.query("select public.votecast_admit('written_cancel',101,1,expected_id=>$1)",[one.attendance_id]),/개표된/);
+        await assume('admin');
+        await db.exec(`update system_settings set active_meeting_id=null,
+          vote_data='{"meetingAdmissionStatus":{"101":"closed"},"writtenCountingStatus":{"101":"open"}}'`);
+        await assume('commission');
+        await assert.rejects(register(4),/마감/);
+        const decision={totalMembers:86,stats:{total:3,direct:0}, onsite:{yes:0,no:0,abstain:0},result:'ADJOURNED'};
+        const incomplete={yes:1,no:0,abstain:0};
+        await assert.rejects(decide(102,{...decision,fixed:incomplete,votes:incomplete}),/확정/);
+        await count([two]);
+        const fixed={yes:1,no:1,abstain:0};
+        await decide(102,{...decision,fixed,votes:fixed});
+        await assert.rejects(count([one]),/확정/);
+        await count([special]);
+        const firstId=(await row('select id from written_votes where agenda_id=103')).id;
+        await count([{...special,expected_vote:firstId,choice:'no'}]);
+        await assert.rejects(count([{...special,expected_vote:firstId,choice:'yes'}]),/다른 단말/);
+        const nextId=(await row('select id from written_votes where agenda_id=103')).id;
+        await count([{...special,expected_vote:nextId,choice:'clear'}]);
+        assert.equal((await row('select written_no from agendas where id=103')).written_no,0);
+        assert.equal((await answers()).n,2);
+        assert.deepEqual(await row('select * from mail_election_votes where meeting_id=101'),mail);
+        await assume('admin');
+        await db.exec(`update system_settings set current_agenda_id=103,
+          vote_data='{"meetingAdmissionStatus":{"101":"closed"},"writtenCountingStatus":{"101":"closed"}}'`);
+        await assert.rejects(count([special]),/열려/);
+        assert.equal((await display()).fixedAttendanceCount,2);
+        await db.exec(`update system_settings set active_meeting_id=101,
+          vote_data='{"meetingAdmissionStatus":{"101":"open"},"writtenCountingStatus":{"101":"closed"}}'`);
+        await assert.rejects(count([special]),/열려/);
+        await register(4);
+        await db.query("select public.votecast_admit('written_cancel',101,4,expected_id=>$1)",[(await record(4)).id]);
+        assert.equal(await record(4),undefined);
+        await db.exec('update system_settings set active_meeting_id=null');
+    });
+
+    await t.test('mobile check-in, PC and projector agree for 58 attendees and 2 election-only voters', async () => {
+        await assume('admin');
+        await db.exec(`
             insert into agendas(id,order_index,type,title) values (6,6,'majority','G'),(7,7,'election','E');
             update system_settings set active_meeting_id=5, current_agenda_id=6,
                 vote_data='{"meetingAdmissionStatus":{"5":"open"}}';

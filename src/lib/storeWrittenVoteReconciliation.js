@@ -53,8 +53,10 @@ export function deriveBallots({ agendas, members, attendance, writtenVotes, mail
         if (!target) return agenda;
         const roster = eligible.get(target.meetingId);
         const votes = choices.get(agenda.id) || new Map();
-        if (!roster || votes.size !== (target.election ? roster.mail : roster.written).size) {
-            errors[agenda.id] = '총회 소속 또는 서면·우편투표 미기재 내역을 확인하세요.';
+        if (!target.election && roster && votes.size < roster.written.size && !agenda.vote_snapshot) {
+            errors[agenda.id] ??= '이 안건의 서면 응답 ' + (roster.written.size - votes.size) + '건이 미입력 상태입니다. 서면 개표에서 입력하세요.';
+        } else if (!roster || (target.election && votes.size !== roster.mail.size)) {
+            errors[agenda.id] ??= '총회 소속 또는 우편투표 미기재 내역을 확인하세요.';
         }
         if (target.election) return withLegacyVoteTotals(agenda, { mailElectionVotes: mail });
         if (!Object.hasOwn(agenda, 'onsite_yes')) {

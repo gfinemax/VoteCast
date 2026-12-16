@@ -101,7 +101,7 @@ export default function AdminPage() {
         const opening = status !== 'open';
         const other=groups.find(g=>g.id===activeMeetingId && g.id!==meeting.id);
         const message = opening ? '총회 접수를 시작할까요?' + (other ? ' 기존 접수가 마감됩니다. '+other.title:'')
-            : '총회를 종료하고 접수를 마감할까요? 송출 화면은 유지됩니다.';
+            : '출석 접수를 마감할까요? 서면 개표와 송출 상태는 유지됩니다.';
         if (!confirm(meeting.title+'\n'+message)) return;
         setSaving(true);
         try {
@@ -134,14 +134,14 @@ export default function AdminPage() {
                 {groups.length ? groups.map(g=><option key={g.id} value={g.id}>{g.title}</option>):<option>총회 선택</option>}
             </select>
             <div className="vc-session">
-                <span className={status==='open'?'vc-dot on':'vc-dot'}>{status==='open'?'진행 중':status==='closed'?'종료':'준비 중'}</span>
+                <span className={status==='open'?'vc-dot on':'vc-dot'}>{status==='open'?'접수 중':status==='closed'?'접수 마감':'준비 중'}</span>
                 {status==='open' && voteData.meetingStartedAt?.[meeting.id] && <Elapsed start={voteData.meetingStartedAt[meeting.id]}/>}
             </div>
             <nav className="vc-row">
                 <Link className="vc-small" href="/checkin" target="_blank" title="안내데스크"><UserCheck size={16}/><span>안내데스크</span></Link>
                 <Link className="vc-small" href="/admin/members" target="_blank" title="조합원 관리"><Users size={16}/><span>조합원 관리</span></Link>
                 <Link className="vc-small" href="/admin/operators" target="_blank" title="운영자 권한 관리"><Settings size={16}/><span>권한 관리</span></Link>
-                <button disabled={!meeting || saving} className="vc-small" onClick={changeAdmission}><Power size={15}/>{status==='open'?'총회 종료':status==='closed'?'재개':'진행 시작'}</button>
+                <button disabled={!meeting || saving} className="vc-small" onClick={changeAdmission}><Power size={15}/>{status==='open'?'접수 마감':status==='closed'?'접수 재개':'진행 시작'}</button>
                 <FullscreenToggle iconOnly/><AuthStatus/>
             </nav>
         </header>
@@ -162,8 +162,9 @@ export default function AdminPage() {
                     }
                 }}/>
             <div className="vc-right">
-                {showReport && <div className="p-3">
-                    <WrittenAdmission key={meeting.id} meetingId={meeting.id}/>
+                {meeting && <div className="p-3">
+                    <WrittenAdmission key={meeting.id} meetingId={meeting.id} compact={!showReport}
+                        onAdmission={changeAdmission} saving={saving}/>
                 </div>}
                 {meeting && <div className="vc-work">
                     <select aria-label="관리할 안건" value={work?.id || ''} onChange={async e=>{
@@ -187,9 +188,10 @@ export default function AdminPage() {
         {panel?.kind==='edit' && meeting && <Modal title={panel.row?'안내 및 자료 편집':'안내 및 자료 추가'} onClose={close}>
             <CueEditor initial={panel.row} rows={rows} after={selected?.after || selected?.id} onSave={saveCue} onClose={close}/>
         </Modal>}
-        {panel?.kind==='finish' && <Modal title="총회 종료 · 접수 마감" onClose={close}>
+        {panel?.kind==='finish' && <Modal title="출석 접수 마감" onClose={close}>
             <div className="space-y-4 p-5 text-sm">
-                <p>{meeting?.title} 접수를 마감했습니다. 폐회 안내를 송출하거나 검산 화면을 열 수 있습니다.</p>
+                <p>{meeting?.title} 접수를 마감했습니다. 서면 개표는 성원 보고에서 별도로 마감할 수 있습니다.</p>
+                <button className="vc-small" onClick={()=>{setNext(meeting.id+':quorum');close();}}>성원 보고 · 서면 개표 관리</button>
                 <button className="vc-small" onClick={()=>{setNext(meeting.id+':end');close();}}>폐회 안내 준비</button>
                 <Link target="_blank" className="vc-tally" href={tallyUrl}>선거 검산 및 확인서 →</Link>
             </div>

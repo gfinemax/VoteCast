@@ -4,7 +4,8 @@ import { fetchAllRows } from '../src/lib/pagination.js';
 import { deriveBallots } from '../src/lib/storeWrittenVoteReconciliation.js';
 import { buildDefaultDeclaration, calculateAgendaPass } from '../src/lib/voteCalculations.js';
 import { applyManualResults, buildTallyAudit } from '../src/lib/tallyCalculations.js';
-import { getExcludedMemberIds } from '../src/lib/storeHelpers.js';
+import { getExcludedMemberIds, isWrittenCountingOpen } from '../src/lib/storeHelpers.js';
+import { writtenCells, writtenReport } from '../src/lib/writtenCounting.js';
 import { areAttendanceListsEqual } from '../src/lib/storeNormalizers.js';
 import { canAccess, homeFor } from '../src/lib/roles.js';
 import { getVoteCountSummary } from '../src/components/admin/voteControlDerivedData.js';
@@ -15,6 +16,34 @@ const general = { id: 2, order_index: 2, type: 'majority', title: '일반 안건
 const voters = count => Array.from({ length: count }, (_, i) => ({ id: i + 1 }));
 const attending = (n, type = 'direct', has_election = false) => voters(n).map(({ id }) =>
     ({ id, member_id: id, meeting_id: 1, type, has_election }));
+
+test('24-agenda written report agrees in both directions and blocks only incomplete agendas', () => {
+    const items = Array.from({length:24}, (_,i) => ({...general,id:i+2,title:'Item '+i}));
+    const state = {agendas:[folder,...items,{id:26,type:'election'},{id:27,type:'folder'}, {...general,id:28}],
+        members:voters(4),attendance:attending(4,'written'),writtenVotes:[],mailElectionVotes:[],
+        voteData:{inactiveMemberIds:[4],meetingAdmissionStatus:{1:'closed'},writtenCountingStatus:{1:'open'}}};
+    assert.equal(isWrittenCountingOpen(state.voteData,1,null),true);
+    assert.equal(isWrittenCountingOpen({meetingAdmissionStatus:{1:'closed'}},1,null),false);
+    assert.equal(isWrittenCountingOpen({meetingAdmissionStatus:{1:'open'},writtenCountingStatus:{1:'closed'}},1,1),false);
+    const before = writtenReport(state,1);
+    assert.deepEqual([before.stats.total,before.remaining,before.complete],[3,72,0]);
+    assert.equal(deriveBallots(state).agendas[1].written_abstain,0);
+    const column = writtenCells(before,'agenda',2);
+    state.writtenVotes = column.map(({entry},i)=>({...entry,meeting_id:1,id:i+1,choice:'no'}));
+    const partial = writtenReport(state,1);
+    assert.equal(partial.remaining,69);
+    const resolved = deriveBallots(state);
+    assert.equal(resolved.ballotErrors[2],undefined);
+    assert.match(resolved.ballotErrors[3],/3건/);
+    const member = writtenCells(partial,'member',1);
+    assert.equal(member.length,24);
+    assert.equal(member[0].choice,'no');
+    assert.notEqual(member[0].version,column[0].version);
+    state.writtenVotes.push(...member.slice(1).map(({entry},i)=>({...entry,meeting_id:1,id:i+4,choice:'yes'})));
+    assert.equal(writtenReport(state,1).complete,1);
+    items[1].vote_snapshot={};
+    assert.equal(writtenReport(state,1).remaining,44);
+});
 const mockQuery = rows => () => ({
     order() { return this; },
     range(start, end) {

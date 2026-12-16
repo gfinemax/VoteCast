@@ -710,9 +710,9 @@ function AgendaGroup({
                                                         e.stopPropagation();
                                                         setConfirmModal({
                                                             isOpen: true,
-                                                            title: "총회 종료",
-                                                            message: `'${group.folder.title}' 총회를 종료하시겠습니까?\n종료 후에도 다시 진행 중으로 변경할 수 있습니다.`,
-                                                            confirmText: "총회 종료",
+                                                            title: "접수 마감",
+                                                            message: `'${group.folder.title}' 출석 접수를 마감할까요?\n서면 개표 상태는 유지됩니다.`,
+                                                            confirmText: "접수 마감",
                                                             onConfirm: () => actions.setMeetingAdmissionStatus(group.folder.id, 'closed')
                                                         });
                                                     }}
@@ -753,9 +753,9 @@ function AgendaGroup({
                                                         e.stopPropagation();
                                                         setConfirmModal({
                                                             isOpen: true,
-                                                            title: "총회 진행 재개",
-                                                            message: `'${group.folder.title}' 총회를 다시 진행 중으로 변경하시겠습니까?`,
-                                                            confirmText: "진행 재개",
+                                                            title: "접수 재개",
+                                                            message: `'${group.folder.title}' 출석 접수를 재개할까요?`,
+                                                            confirmText: "접수 재개",
                                                             onConfirm: () => actions.setMeetingAdmissionStatus(group.folder.id, 'open')
                                                         });
                                                     }}
@@ -764,7 +764,7 @@ function AgendaGroup({
                                                     <span className="relative flex h-2 w-2">
                                                         <span className="relative inline-flex rounded-full h-2 w-2 bg-slate-400"></span>
                                                     </span>
-                                                    총회 종료
+                                                    접수 마감
                                                 </button>
                                                 <button
                                                     onClick={(e) => {

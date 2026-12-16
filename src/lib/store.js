@@ -475,10 +475,16 @@ export function StoreProvider({ children, role }) {
             });
 
             const active = stateRef.current.activeMeetingId;
+            // Persist the independent state even when closing a meeting opened by the old app.
+            const counting = { ...currentVoteData.writtenCountingStatus };
+            if (status === 'idle') delete counting[meetingId];
+            else counting[meetingId] ??= 'open';
             const nextActive = status === 'open' ? meetingId : (active === meetingId ? null : active);
             if (status === 'open' && active && active !== meetingId && meetingAdmissionStatus[active] === 'open') {
                 newVoteData.meetingAdmissionStatus[active] = 'closed';
+                counting[active] ??= 'open';
             }
+            newVoteData.writtenCountingStatus = counting;
             const updates = { active_meeting_id: nextActive, vote_data: newVoteData };
             const { error } = await updateSystemSettings(updates);
             if (error) return false;
@@ -509,6 +515,7 @@ export function StoreProvider({ children, role }) {
 
         checkInMember: (...args) => runAttendance('checkInMember', args),
         saveWrittenAdmission: (...args) => runAttendance('saveWrittenAdmission', args),
+        saveWrittenCount: (...args) => runAttendance('saveWrittenCount', args),
         replaceCheckInMember: (...args) => runAttendance('replaceCheckInMember', args),
         cancelCheckInMember: (...args) => runAttendance('cancelCheckInMember', args),
         getCheckInDetails: (...args) => runAttendance('getCheckInDetails', args),

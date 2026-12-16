@@ -37,6 +37,12 @@ export const getMeetingAdmissionStatus = (voteData = {}, meetingId) => {
     return voteData.meetingAdmissionStatus[meetingId] || 'idle';
 };
 
+export function isWrittenCountingOpen(voteData, meetingId, activeMeetingId) {
+    const status = getMeetingAdmissionStatus(voteData, meetingId);
+    return (status === 'closed' || (status === 'open' && activeMeetingId === meetingId))
+        && (voteData?.writtenCountingStatus?.[meetingId] ?? status) === 'open';
+}
+
 export function getExcludedMemberIds(voteData, meetingId, agendas) {
     const ids = new Set(getInactiveMemberIds(voteData, meetingId));
     const folders = agendas.filter(item => item.type === 'folder').map(item => String(item.id));

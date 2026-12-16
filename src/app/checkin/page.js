@@ -209,7 +209,6 @@ function CheckInSession() {
         electionMode: 'none',
         ballotIssued: false,
         proxyName: '',
-        writtenVotes: {},
         electionVotes: {}
     });
 
@@ -233,7 +232,7 @@ function CheckInSession() {
     const displayMeetingStatusLabel = isDisplayedMeetingOpen
         ? '진행 중'
         : displayAdmissionStatus === 'closed'
-            ? '총회 종료'
+            ? '접수 마감'
             : '총회 시작 전';
     const canRegisterForDisplayedMeeting = isDisplayedMeetingOpen && !dataConnectionError;
 
@@ -398,7 +397,6 @@ function CheckInSession() {
             meetingType: 'direct',
             electionMode: 'none',
             proxyName: '',
-            writtenVotes: {},
             electionVotes: {}
         });
     };
@@ -409,7 +407,7 @@ function CheckInSession() {
             return;
         }
         if (!canRegisterForDisplayedMeeting) {
-            alert("⚠️ 총회가 종료되어 입장 등록을 할 수 없습니다.");
+            alert("⚠️ 접수가 마감되어 입장 등록을 할 수 없습니다.");
             return;
         }
         setCheckInModalMode('create');
@@ -421,7 +419,6 @@ function CheckInSession() {
             electionMode: hasElectionAgenda ? 'onsite' : 'none',
             ballotIssued: false,
             proxyName: member.proxy || "",
-            writtenVotes: {},
             electionVotes: {}
         });
         setIsCheckInModalOpen(true);
@@ -439,7 +436,6 @@ function CheckInSession() {
             electionMode: hasElectionAgenda && record.has_election ? 'onsite' : 'none',
             ballotIssued: !!record.ballot_issued,
             proxyName: record.proxy_name || member.proxy || '',
-            writtenVotes: {},
             electionVotes: {}
         });
         setIsCheckInModalOpen(true);
@@ -457,7 +453,6 @@ function CheckInSession() {
                 electionMode: hasElectionAgenda ? (detail.electionMode || 'none') : 'none',
                 ballotIssued: !!detail.ballotIssued,
                 proxyName: detail.proxyName || member.proxy || '',
-                writtenVotes: detail.writtenVotes || {},
                 electionVotes: hasElectionAgenda ? (detail.electionVotes || {}) : {}
             });
         } catch (error) {
@@ -513,10 +508,7 @@ function CheckInSession() {
         || chairContestAgendas.length < 2
         || chairContestAgendas.filter((agenda) => checkInForm.electionVotes?.[agenda.id] === 'yes').length === 1
     );
-    const isWrittenComplete = (
-        checkInForm.meetingType !== 'written'
-        || writtenAgendas.every((agenda) => ['yes', 'no', 'abstain'].includes(checkInForm.writtenVotes?.[agenda.id]))
-    );
+    const hasWrittenAgenda = checkInForm.meetingType !== 'written' || writtenAgendas.length > 0;
     const isMailElectionComplete = (
         checkInForm.electionMode !== 'mail'
         || electionAgendas.every((agenda) => ['yes', 'no', 'abstain'].includes(checkInForm.electionVotes?.[agenda.id]))
@@ -534,7 +526,7 @@ function CheckInSession() {
         || !checkInForm.memberId
         || (checkInForm.electionMode === 'none' && checkInForm.meetingType === 'none')
         || !isElectionModeAllowedForMeetingType(checkInForm.meetingType, checkInForm.electionMode)
-        || !isWrittenComplete
+        || !hasWrittenAgenda
         || !isMailElectionComplete
         || isCheckInModalLoading
         || isCheckInSubmitting
@@ -626,18 +618,11 @@ function CheckInSession() {
             return;
         }
         if (!canRegisterForDisplayedMeeting) {
-            alert("⚠️ 총회가 종료되어 입장 등록을 할 수 없습니다.");
+            alert("⚠️ 접수가 마감되어 입장 등록을 할 수 없습니다.");
             return;
         }
 
-        const writtenAgendaIdSet = new Set(writtenAgendas.map((agenda) => agenda.id));
         const electionAgendaIdSet = new Set(electionAgendas.map((agenda) => agenda.id));
-        const votesArray = Object.entries(checkInForm.writtenVotes || {})
-            .filter(([agendaId, choice]) => writtenAgendaIdSet.has(parseInt(agendaId, 10)) && ['yes', 'no', 'abstain'].includes(choice))
-            .map(([agendaId, choice]) => ({
-                agenda_id: parseInt(agendaId, 10),
-                choice
-            }));
         const electionVotesArray = Object.entries(checkInForm.electionVotes || {})
             .filter(([agendaId]) => electionAgendaIdSet.has(parseInt(agendaId, 10)))
             .filter(([, choice]) => ['yes', 'no', 'abstain'].includes(choice))
@@ -653,7 +638,6 @@ function CheckInSession() {
             electionMode: checkInForm.electionMode,
             ballotIssued: checkInForm.ballotIssued,
             proxyName: checkInForm.meetingType === 'proxy' ? checkInForm.proxyName.trim() : null,
-            writtenVotes: checkInForm.meetingType === 'written' ? votesArray : [],
             electionVotes: checkInForm.electionMode === 'mail' ? electionVotesArray : []
         };
 
@@ -1018,9 +1002,6 @@ function CheckInSession() {
                                                         meetingType: nextMeetingType,
                                                         electionMode: nextElectionMode,
                                                         proxyName: nextProxyName,
-                                                        writtenVotes: nextMeetingType === 'written'
-                                                            ? (Object.keys(prev.writtenVotes || {}).length ? prev.writtenVotes : {})
-                                                            : prev.writtenVotes,
                                                         electionVotes: nextElectionMode === 'mail'
                                                             ? (Object.keys(prev.electionVotes || {}).length ? prev.electionVotes : {})
                                                             : prev.electionVotes
@@ -1109,54 +1090,9 @@ function CheckInSession() {
                             )}
 
                             {checkInForm.meetingType === 'written' && (
-                                <section className="space-y-3">
-                                    <div className="flex items-center justify-between gap-3">
-                                        <div>
-                                            <div className="text-sm font-bold text-slate-800">서면결의</div>
-                                            <p className="text-xs text-slate-500">선거 안건을 제외한 총회 안건만 반영됩니다.</p>
-                                        </div>
-                                        <button
-                                            onClick={() => setCheckInForm((prev) => ({ ...prev, writtenVotes: {} }))}
-                                            className="px-3 py-1.5 bg-emerald-100 text-emerald-700 rounded-lg text-xs font-bold hover:bg-emerald-200 transition-colors"
-                                        >
-                                            선택 초기화
-                                        </button>
-                                    </div>
-
-                                    <div className="space-y-4">
-                                        {writtenAgendas.length === 0 ? (
-                                            <p className="text-center text-slate-400 py-6">서면결의 대상 총회 안건이 없습니다.</p>
-                                        ) : (
-                                            writtenAgendas.map((agenda) => (
-                                                <div key={agenda.id} className="flex flex-col gap-2">
-                                                    <span className="text-sm font-bold text-slate-700 break-keep leading-tight">
-                                                        {agenda.title}
-                                                    </span>
-                                                    <div className="flex bg-slate-100 rounded-lg p-1">
-                                                        <button
-                                                            onClick={() => setCheckInForm((prev) => ({ ...prev, writtenVotes: { ...prev.writtenVotes, [agenda.id]: 'yes' } }))}
-                                                            className={`flex-1 py-2 rounded-md text-sm font-bold transition-all ${checkInForm.writtenVotes[agenda.id] === 'yes' ? 'bg-white text-emerald-600 shadow-sm ring-1 ring-slate-200' : 'text-slate-400 hover:text-slate-600'}`}
-                                                        >
-                                                            찬성
-                                                        </button>
-                                                        <button
-                                                            onClick={() => setCheckInForm((prev) => ({ ...prev, writtenVotes: { ...prev.writtenVotes, [agenda.id]: 'no' } }))}
-                                                            className={`flex-1 py-2 rounded-md text-sm font-bold transition-all ${checkInForm.writtenVotes[agenda.id] === 'no' ? 'bg-white text-red-500 shadow-sm ring-1 ring-slate-200' : 'text-slate-400 hover:text-slate-600'}`}
-                                                        >
-                                                            반대
-                                                        </button>
-                                                        <button
-                                                            onClick={() => setCheckInForm((prev) => ({ ...prev, writtenVotes: { ...prev.writtenVotes, [agenda.id]: 'abstain' } }))}
-                                                            className={`flex-1 py-2 rounded-md text-sm font-bold transition-all ${checkInForm.writtenVotes[agenda.id] === 'abstain' ? 'bg-white text-slate-600 shadow-sm ring-1 ring-slate-200' : 'text-slate-400 hover:text-slate-600'}`}
-                                                        >
-                                                            기권
-                                                        </button>
-                                                    </div>
-                                                </div>
-                                            ))
-                                        )}
-                                    </div>
-                                </section>
+                                <p className="rounded-lg bg-indigo-50 p-3 text-sm text-indigo-900">
+                                    서면 명단만 접수합니다. 안건별 응답은 선관위의 서면 개표에서 입력합니다.
+                                </p>
                             )}
 
                             {hasElectionAgenda && checkInForm.electionMode === 'mail' && (
@@ -1244,8 +1180,8 @@ function CheckInSession() {
                                     {hasElectionAgenda && checkInForm.electionMode === 'mail' && !isChairContestSelectionValid && (
                                         <span className="text-xs font-semibold text-red-500">조합장 경선 우편투표는 후보 1명만 선택해야 합니다.</span>
                                     )}
-                                    {!isWrittenComplete && (
-                                        <span className="text-xs font-semibold text-red-500">서면결의를 선택한 경우 모든 총회 안건에 응답해야 합니다.</span>
+                                    {!hasWrittenAgenda && (
+                                        <span className="text-xs font-semibold text-red-500">서면결의 대상 안건이 없습니다.</span>
                                     )}
                                     {checkInForm.electionMode === 'none' && checkInForm.meetingType === 'none' && (
                                         <span className="text-xs font-semibold text-red-500">{hasElectionAgenda ? '총회 상태 또는 선거 참여를 하나 이상 선택해야 합니다.' : '총회 상태를 선택해야 합니다.'}</span>
