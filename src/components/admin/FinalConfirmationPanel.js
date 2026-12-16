@@ -37,7 +37,7 @@ export default function FinalConfirmationPanel({
             </div>
             <div className="flex flex-col items-center justify-center p-3 bg-slate-50 border border-slate-200 rounded-2xl shadow-sm flex-1">
                 <p className="text-slate-500 mb-2 text-center text-sm">
-                    모든 출석율과 투표 인원이 오류 없이 정상적으로 표기되었는지 확인해 주세요.
+                    현재 본인 직접 참석 인원과 안건별 출석 기준, 투표 인원을 확인해 주세요.
                 </p>
 
                 {isConfirmed ? (

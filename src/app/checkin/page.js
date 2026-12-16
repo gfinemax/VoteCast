@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useEffect, useState, useMemo } from 'react';
+import { configuredRule, evaluateQuorum } from '@/lib/quorum';
 import { useDeskViewport } from './useDeskViewport';
 import './checkin.css';
 import Link from 'next/link';
@@ -8,7 +9,6 @@ import { useStore } from '@/lib/store';
 import {
     getElectionAgendaValidationStats,
     getExcludedMemberIds,
-    getMajorityThreshold,
     getMeetingAttendanceStats,
     getUniqueAttendanceRecords,
     isElectionModeAllowedForMeetingType,
@@ -300,81 +300,26 @@ function CheckInSession() {
     );
     const hasElectionAgenda = electionAgendas.length > 0;
 
-    // Filter Stats by Active Meeting
-    const stats = useMemo(() => {
-        // If no display meeting, stats are 0
-        if (!displayMeetingId) return {
-            total: activeMembers.length, // Show total anyway
-            checkedIn: 0,
-            participantCount: 0,
-            directCount: 0,
-            proxyCount: 0,
-            writtenCount: 0,
-            electionCount: 0,
-            rate: 0,
-            participantRate: 0,
-            electionRate: 0,
-            directTarget: Math.ceil(activeMembers.length * 0.2),
-            majorityTarget: getMajorityThreshold(activeMembers.length),
-            twoThirdsTarget: Math.ceil(activeMembers.length * (2 / 3)),
-            isDirectMet: false,
-            isMajorityMet: false,
-            isTwoThirdsMet: false
-        };
-
-        const meetingStats = getMeetingAttendanceStats(attendance, displayMeetingId, activeMemberIdSet);
-        const directCount = meetingStats.direct;
-        const proxyCount = meetingStats.proxy;
-        const writtenCount = meetingStats.written;
-        const electionValidation = hasElectionAgenda
-            ? getElectionAgendaValidationStats({
-                agenda: electionAgendas.find(agenda => agenda.id === currentAgendaId) || electionAgendas[0],
-                meetingId: displayMeetingId,
-                attendance,
-                mailElectionVotes,
-                activeMemberIdSet
-            })
-            : null;
-        const electionCount = electionValidation
-            ? electionValidation.expectedTotalVotes
-            : meetingStats.election;
-        const checkedInCount = meetingStats.total;
-        const participantCount = meetingStats.participantTotal;
-
-        // Total Members in DB
-        const total = activeMembers.length;
-        const rate = total > 0 ? ((checkedInCount / total) * 100).toFixed(1) : 0;
-        const participantRate = total > 0 ? ((participantCount / total) * 100).toFixed(1) : 0;
-        const electionRate = total > 0 ? ((electionCount / total) * 100).toFixed(1) : 0;
-
-        // Targets
-        const directTarget = Math.ceil(total * 0.2);
-        const majorityTarget = getMajorityThreshold(total);
-        const twoThirdsTarget = Math.ceil(total * (2 / 3));
-
-        return {
-            total,
-            checkedIn: checkedInCount,
-            participantCount,
-            directCount,
-            proxyCount,
-            writtenCount,
-            electionCount,
-            electionDirect: electionValidation?.directCount ?? 0,
-            rate,
-            participantRate,
-            electionRate,
-            directTarget,
-            majorityTarget,
-            twoThirdsTarget,
-            isDirectMet: directCount >= directTarget,
-            isMajorityMet: checkedInCount >= majorityTarget,
-            isTwoThirdsMet: checkedInCount >= twoThirdsTarget
-        };
-    }, [displayMeetingId, activeMemberIdSet, activeMembers.length, attendance, electionAgendas, hasElectionAgenda, mailElectionVotes, currentAgendaId]);
     const showingElection = hasElectionAgenda && counterMode === 'election';
-    const displayedTotal = showingElection ? stats.electionCount : stats.checkedIn;
-    const displayedDirect = showingElection ? stats.electionDirect : stats.directCount;
+    const stats = useMemo(() => {
+        const total = activeMembers.length;
+        const opening = getMeetingAttendanceStats(attendance, displayMeetingId, activeMemberIdSet);
+        const agenda = electionAgendas.find(a=>a.id===currentAgendaId) || electionAgendas[0];
+        const election = getElectionAgendaValidationStats({
+            agenda, meetingId:displayMeetingId, attendance, mailElectionVotes, activeMemberIdSet
+        });
+        const q = showingElection
+            ? evaluateQuorum('election', {direct:election.directCount, fixedAttendanceCount:election.actualMailVoteCount},
+                total, configuredRule(currentMeeting,agenda))
+            : evaluateQuorum('folder', opening, total, configuredRule(currentMeeting));
+        return {
+            total, q, checkedIn:opening.total, participantCount:opening.participantTotal,
+            directCount:opening.direct, proxyCount:opening.proxy, writtenCount:opening.written,
+            electionCount:election.expectedTotalVotes, rate:total ? (q.included * 100 / total).toFixed(1) : 0
+        };
+    }, [displayMeetingId, activeMemberIdSet, activeMembers.length, attendance, electionAgendas, showingElection, mailElectionVotes, currentAgendaId, currentMeeting]);
+    const displayedTotal = stats.q.included;
+    const displayedDirect = stats.q.direct;
 
     const filteredMembers = useMemo(() => {
         const normalize = value => String(value ?? '').normalize('NFC').replace(/\s+/g, '');
@@ -766,7 +711,7 @@ function CheckInSession() {
                                         <span>전체 {stats.total}명</span>
                                         <div className="w-1 h-1 rounded-full bg-slate-300 hidden md:block"></div>
                                         <span className={showingElection ? "text-orange-600" : "text-emerald-600"}>
-                                            <span className="hidden md:inline">{showingElection ? '선거투표율' : '총회출석률'}</span> {showingElection ? stats.electionRate : stats.rate}%
+                                            <span className="hidden md:inline">{showingElection ? '선거투표율' : '총회출석률'}</span> {stats.rate}%
                                         </span>
                                     </div>
                                     
@@ -854,20 +799,20 @@ function CheckInSession() {
                                     <div className="space-y-4">
                                         <div className="space-y-1.5">
                                             <div className="flex justify-between text-sm font-bold text-slate-700">
-                                                <span>{showingElection ? '선거 현장 참여' : '직접참석'} <span className="text-xs font-medium text-slate-500">({stats.directTarget}명 목표)</span></span>
-                                                <span className={displayedDirect >= stats.directTarget ? "text-cyan-600" : ""}>{displayedDirect}/{stats.directTarget}</span>
+                                                <span>{showingElection ? '선거 현장 참여' : '직접참석'} <span className="text-xs font-medium text-slate-500">({stats.q.directTarget}명 목표)</span></span>
+                                                <span className={displayedDirect >= stats.q.directTarget ? "text-cyan-600" : ""}>{displayedDirect}/{stats.q.directTarget}</span>
                                             </div>
                                             <div className="h-1.5 w-full bg-slate-100 rounded-full overflow-hidden">
-                                                <div className={`h-full ${displayedDirect >= stats.directTarget ? 'bg-cyan-500' : 'bg-slate-300'}`} style={{ width: `${Math.min(100, (displayedDirect / (stats.directTarget || 1)) * 100)}%` }}></div>
+                                                <div className={`h-full ${displayedDirect >= stats.q.directTarget ? 'bg-cyan-500' : 'bg-slate-300'}`} style={{ width: `${Math.min(100, (displayedDirect / (stats.q.directTarget || 1)) * 100)}%` }}></div>
                                             </div>
                                         </div>
                                         <div className="space-y-1.5">
                                             <div className="flex justify-between text-sm font-bold text-slate-700">
-                                                <span>{showingElection ? '선거 참여' : '전체 성원'} <span className="text-xs font-medium text-slate-500">(과반 {stats.majorityTarget})</span></span>
-                                                <span className={displayedTotal >= stats.majorityTarget ? "text-blue-600" : ""}>{displayedTotal}/{stats.majorityTarget}</span>
+                                                <span>{showingElection ? '선거 참여' : '전체 성원'} <span className="text-xs font-medium text-slate-500">({stats.q.label})</span></span>
+                                                <span className={displayedTotal >= stats.q.target ? "text-blue-600" : ""}>{displayedTotal}/{stats.q.target}</span>
                                             </div>
                                             <div className="h-1.5 w-full bg-slate-100 rounded-full overflow-hidden relative">
-                                                <div className="absolute top-0 bottom-0 w-[1px] bg-slate-300 left-1/2"></div>
+                                                <div className="absolute top-0 bottom-0 w-[1px] bg-slate-300" style={{left:100*stats.q.target/(stats.total||1)+'%'}}></div>
                                                 <div className="h-full bg-blue-500" style={{ width: `${Math.min(100, (displayedTotal / (stats.total || 1)) * 100)}%` }}></div>
                                             </div>
                                         </div>

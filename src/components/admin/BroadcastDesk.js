@@ -3,17 +3,22 @@
 import { useCallback, useEffect, useEffectEvent, useRef, useState } from 'react';
 import { ChevronLeft, ChevronRight, Coffee, ExternalLink, FileText, Lock, Maximize2, Monitor, MonitorOff, Play, Radio, Users, X } from 'lucide-react';
 import { useStore, getMeetingAttendanceStats, getAgendaAttendanceDisplayStats, getExcludedMemberIds } from '@/lib/store';
+import { configuredRule, specialLabel, evaluateQuorum } from '@/lib/quorum';
 import { prepareProgram } from '@/lib/broadcast';
 import { shouldHandleGlobalShortcut } from './keyboardScope';
 import ProgramScreen from '@/components/ProgramScreen';
 import AudioPlayer from './AudioPlayer';
 
-function quorumPreview(state, meetingId, agenda) {
+function quorumPreview(state, meeting, agenda) {
+    const meetingId = meeting.id;
     const { attendance, members, agendas, voteData, mailElectionVotes } = state;
     const excluded = new Set(getExcludedMemberIds(voteData,meetingId,agendas));
     const activeMemberIdSet = new Set(members.filter(m=>m.is_active!==false && !excluded.has(m.id)).map(m=>m.id));
     const meetingStats = getMeetingAttendanceStats(attendance,meetingId,activeMemberIdSet);
-    return { totalMembers:activeMemberIdSet.size,
+    return { totalMembers:activeMemberIdSet.size, quorumScope: agenda?.type || 'folder',
+        quorumRule: configuredRule(meeting,agenda),
+        specialLabel: specialLabel(agenda ? [agenda] : meeting.items),
+        specialRule: meeting.quorum_rules?.twoThirds,
         ...getAgendaAttendanceDisplayStats({ agenda, meetingId, meetingStats, attendance, mailElectionVotes, activeMemberIdSet }) };
 }
 
@@ -55,7 +60,7 @@ export default function BroadcastDesk({ meeting, rows, selected, work, live, fee
     const onLiveCount = usePageCount(live.src,setLiveCount);
     const onPreviewCount = usePageCount(preview?.src,setPreviewCount);
     const liveStats = feed?.displayStats;
-    const previewStats = preview?.kind==='quorum' ? quorumPreview(state,meeting.id,selected.agenda) : null;
+    const previewStats = preview?.kind==='quorum' ? quorumPreview(state,meeting,selected.agenda) : null;
     const external = preview?.kind==='video' || preview?.kind==='image';
     const mediaReady = !external || (media?.src===preview.src && media.ok);
     const mediaMessage = media?.src===preview?.src ? '자료를 불러올 수 없습니다' : '자료를 확인하는 중입니다';
@@ -65,7 +70,9 @@ export default function BroadcastDesk({ meeting, rows, selected, work, live, fee
     const locked = !supported || busy || offline || !!state.dataConnectionError;
     const label = selected?.agenda ? selected.agenda.title+' · '+selected.label : selected?.label;
     const slides = rows.find(row=>row.kind==='slides' && row.agenda && row.agenda.id===work?.id);
-    const quorum = rows.find(row=>row.kind==='quorum' && row.agenda?.id===work?.id) || rows.find(row=>row.kind==='quorum');
+    const quorum = rows.find(row=>row.kind==='quorum' && row.agenda?.id===work?.id)
+        || rows.find(row=>row.kind==='quorum' && row.agenda?.type===work?.type)
+        || rows.find(row=>row.kind==='quorum');
     const pause = rows.find(row=>row.id.endsWith(':break'));
     const workingResult = rows.find(row=>row.kind==='result' && row.agenda?.id===work?.id);
     const currentAgenda = state.agendas.find(item=>item.id===live.agendaId);
@@ -80,6 +87,13 @@ export default function BroadcastDesk({ meeting, rows, selected, work, live, fee
     async function send(program, advance = true) {
         if (locked || sending.current) return;
         if (!program) return setError('안건을 확정한 후 결과를 송출하세요.');
+        if (program.kind==='notice' && (program.id===meeting.id+':open' || program.id===meeting.id+':'+program.agendaId+':vote')) {
+            const opening = program.id===meeting.id+':open';
+            const agenda = !opening && meeting.items.find(item=>item.id===program.agendaId);
+            const stats = quorumPreview(state,meeting,agenda);
+            const q = evaluateQuorum(stats.quorumScope,stats,stats.totalMembers,stats.quorumRule);
+            if (!q.ready) return setError(opening ? '총회 개의 기준을 확인하세요.' : '해당 안건의 출석 또는 직접 참석 기준을 확인하세요.');
+        }
         if (!connected) return setError('먼저 송출창을 열어 주세요.');
         setError('');
         sending.current = true;

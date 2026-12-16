@@ -3,6 +3,7 @@ import { pgcrypto } from '@electric-sql/pglite/contrib/pgcrypto';
 import { readFile } from 'node:fs/promises';
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { defaultRule, quorumReport } from '../src/lib/quorum.js';
 import { getAgendaAttendanceDisplayStats, getMeetingAttendanceStats } from '../src/lib/voteCalculations.js';
 
 test('Supabase migration, role boundaries, atomic check-in, aggregate and frozen vote guards', async t => {
@@ -226,6 +227,64 @@ test('Supabase migration, role boundaries, atomic check-in, aggregate and frozen
     await db.exec('reset role');
     await db.exec(await readFile(new URL('../supabase/migrations/20261216111420_separate_written_counting.sql', import.meta.url), 'utf8'));
     await db.exec(await readFile(new URL('../supabase/migrations/20261216125347_temporary_desk_accounts.sql', import.meta.url), 'utf8'));
+    await db.exec(await readFile(new URL('../supabase/migrations/20261216131712_meeting_quorum_rules.sql', import.meta.url), 'utf8'));
+    await t.test('opening, direct attendance and bylaw thresholds are enforced independently at publication and decision', async () => {
+        await db.exec('begin');
+        try {
+            await db.exec(`
+                insert into members select id,'demo' from generate_series(4,85) id;
+                insert into agendas(id,order_index,title,type) values (800,800,'demo','folder'),
+                    (801,801,'조합규약 변경의 건','twoThirds'),(802,802,'budget','majority');
+                update system_settings set vote_data='{}',active_meeting_id=800;
+                insert into attendance(meeting_id,member_id,type)
+                    select 800,id,case when id<=10 then 'direct' else 'proxy' end from generate_series(1,42) id;
+            `);
+            const saveRules = rules => db.query('update agendas set quorum_rules=$1 where id=800',[JSON.stringify(rules)]);
+            const publishCue = (id,agendaId) => db.query('update system_settings set projector_data=$1 where id=1',
+                [JSON.stringify({program:{id,agendaId,kind:id.endsWith('quorum')?'quorum':'notice'}})]);
+            const inspect = async () => quorumReport((await row('select public.votecast_projector() as feed')).feed.displayStats);
+            const deny = async (p,match) => {
+                await db.exec('savepoint rejected');
+                await assert.rejects(p(),match);
+                await db.exec('rollback to rejected');
+            };
+            const rules = {bylaws:true, opening:defaultRule('folder'),majority:defaultRule('majority'),
+                twoThirds:defaultRule('twoThirds'),election:defaultRule('election')};
+            await assume('commission');
+            await deny(()=>saveRules(rules),/선관위/);
+            await assume('admin');
+            await deny(()=>saveRules({...rules,majority:{...rules.majority,direct:0}}),/성원/);
+            await saveRules(rules);
+            await deny(()=>publishCue('800:open',800),/개의/);
+            await db.exec("reset role; insert into attendance(meeting_id,member_id,type) select 800,id,'proxy' from generate_series(43,46) id");
+            await assume('admin');
+            await publishCue('800:open',800);
+            await publishCue('800:quorum',800);
+            const report = await inspect();
+            assert.deepEqual(report.rows.map(r=>[r.label,r.count,r.target,r.met]),
+                [['총회 개의',46,43,true],['직접 참석',10,17,false],['규약 변경',46,57,false]]);
+            await deny(()=>publishCue('800:802:vote',802),/직접 참석/);
+            await db.exec('update agendas set onsite_yes=46 where id=802');
+            const yes = n => ({yes:n,no:0,abstain:0});
+            const decision = (n,direct,rule) => ({stats:{total:n,direct,quorumRule:rule},totalMembers:85,
+                fixed:yes(0),onsite:yes(n),votes:yes(n),result:'PASSED'});
+            await deny(()=>decide(802,decision(46,10,rules.majority)),/확정/);
+            await db.exec("reset role; insert into attendance(meeting_id,member_id,type) select 800,id,'direct' from generate_series(47,53) id");
+            await assume('admin');
+            await publishCue('800:802:vote',802);
+            await deny(()=>publishCue('800:801:vote',801),/출석/);
+            await db.exec("reset role; insert into attendance(meeting_id,member_id,type) select 800,id,'direct' from generate_series(54,57) id");
+            await assume('admin');
+            await publishCue('800:801:vote',801);
+            await publishCue('800:quorum',800);
+            assert.equal((await inspect()).met,true);
+            await db.exec('update agendas set onsite_yes=57 where id=801');
+            await deny(()=>decide(801,decision(57,21,null)),/확정/);
+            await decide(801,decision(57,21,rules.twoThirds));
+        } finally {
+            await db.exec('rollback');
+        }
+    });
     await t.test('QR accounts need a single-use claim, versioned approval and an open matching meeting', async () => {
         const manage = async (action, account, labels) => (await db.query(
             'select public.votecast_desks($1,5,$2,$3,$4) as result',

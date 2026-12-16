@@ -26,11 +26,14 @@ export function makeRundown(meeting, additions = []) {
     push('quorum', '성원 보고', 'quorum', '성원 현황');
     push('open', '개회 선언', 'notice', '개회 선언', meeting.title);
     push('greet', '인사말', 'notice', '인사말');
+    let generalShown = false;
     for (const item of meeting.items) {
         push(item.id + ':slides', '안건 설명', 'slides', item.title, '', item);
-        if (['election','twoThirds','special'].includes(item.type)) {
-            const title = item.type === 'election' ? '선거 성원 현황' : '특별결의 성원 현황';
+        const general = ['majority','general'].includes(item.type);
+        if (!general || !generalShown) {
+            const title = item.type === 'election' ? '선거 성원 현황' : general ? '일반 안건 성원 현황' : '특별결의 성원 현황';
             push(item.id + ':quorum', title, 'quorum', title, '', item);
+            if (general) generalShown = true;
         }
         push(item.id + ':vote', '투표 안내', 'notice', '투표를 진행해 주세요', item.title, item);
         push(item.id + ':count', '개표 안내', 'notice', '개표가 진행 중입니다', '집계가 끝날 때까지 잠시 기다려 주세요.', item);

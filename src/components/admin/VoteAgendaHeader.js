@@ -24,12 +24,12 @@ export default function VoteAgendaHeader({
     electionAgendas = [],
     isSpecialVote,
     currentAgendaType,
-    quorumTarget
+    quorumTarget, directTarget
 }) {
     const electionRule = currentAgendaType === 'election' ? getElectionRule(agenda || { title }, electionAgendas) : null;
     const quorumConditionLabel = currentAgendaType === 'election'
-        ? getElectionQuorumConditionLabel(agenda || { title }, electionAgendas, quorumTarget)
-        : getDecisionQuorumConditionLabel({ isSpecialVote, quorumTarget });
+        ? getElectionQuorumConditionLabel(agenda || { title }, electionAgendas, quorumTarget, directTarget)
+        : getDecisionQuorumConditionLabel({ isSpecialVote, quorumTarget }) + (directTarget ? ' / 직접 참석 ' + directTarget + '명 이상' : '');
 
     return (
         <div className="flex justify-between items-start gap-4">

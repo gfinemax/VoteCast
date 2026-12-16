@@ -4,8 +4,10 @@ import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { useStore } from '@/lib/store';
 import { getElectionRule } from '@/lib/electionRules';
 import { buildDefaultDeclaration, getAgendaIdsForMeeting } from '@/lib/voteCalculations';
-import { calculateAgendaPass, getAgendaAttendanceDisplayStats, getAgendaVoteBuckets, getAttendanceQuorumTarget, getExcludedMemberIds, getKeyboardNavigableAgendaIds, getMeetingAttendanceStats, normalizeAgendaType } from '@/lib/store';
-import { Monitor, CheckCircle2, Play, Settings } from 'lucide-react';
+import ProgramScreen from '@/components/ProgramScreen';
+import { configuredRule, evaluateQuorum, specialLabel } from '@/lib/quorum';
+import { calculateAgendaPass, getAgendaAttendanceDisplayStats, getAgendaVoteBuckets, getExcludedMemberIds, getKeyboardNavigableAgendaIds, getMeetingAttendanceStats, normalizeAgendaType } from '@/lib/store';
+import { Monitor, Play, Settings } from 'lucide-react';
 import AlertModal from '@/components/ui/AlertModal';
 import { useProjector } from '@/components/admin/ProjectorContext';
 import { shouldHandleGlobalShortcut } from '@/components/admin/keyboardScope';
@@ -155,8 +157,7 @@ export default function LiveMonitor({ mode = 'admin' }) {
         mailElectionVotes,
         activeMemberIdSet
     }), [activeMemberIdSet, attendance, currentAgenda, mailElectionVotes, meetingId, meetingStats]);
-    const normalizedAgendaType = normalizeAgendaType(currentAgenda?.type);
-    const isElectionSummary = normalizedAgendaType === 'election';
+
 
     const { finalSource, currentPage, sourceVersion } = useMemo(
         () => getAgendaPresentation(currentAgenda, agendas, voteData?.presentationPage),
@@ -218,19 +219,13 @@ export default function LiveMonitor({ mode = 'admin' }) {
 
     // [WAITING SCREEN LOGIC]
     const liveTotalMembers = activeMembers.length;
-    const quorumCount = getAttendanceQuorumTarget(normalizedType, liveTotalMembers);
-    const isTotalQuorumReached = displayStats.total >= quorumCount;
     const isElection = normalizedType === 'election';
-    const directTarget = Math.ceil(liveTotalMembers * 0.2);
-    const directAttendance = displayStats.direct;
-    const isDirectSatisfied = !isElection || (directAttendance >= directTarget);
-    const isReadyToOpen = isTotalQuorumReached && isDirectSatisfied;
-    const isQuorumSatisfied = isTotalQuorumReached && isDirectSatisfied;
+    const q = evaluateQuorum(normalizedType, displayStats, liveTotalMembers,
+        configuredRule(agendas.find(a=>a.id===meetingId), currentAgenda));
+    const isQuorumSatisfied = q.ready;
     const isPassed = isConfirmed && snapshot.result
         ? snapshot.result === 'PASSED'
         : isQuorumSatisfied && calculateAgendaPass(votesYes, totalAttendance, isSpecialVote);
-    const quorumLabel = isSpecialVote ? '3분의 2' : '과반수';
-    const quorumLinePosition = isSpecialVote ? '66.66%' : '50%';
     const isPptModeOnAir = projectorMode === 'PPT' || projectorMode === 'IDLE';
     const pptAgendaId = projectorMode === 'PPT' ? projectorData?.agendaId : null;
     const pptProjectorPage = Math.max(1, parseInt(projectorData?.presentationPage, 10) || 1);
@@ -514,77 +509,10 @@ export default function LiveMonitor({ mode = 'admin' }) {
                     <div className="relative overflow-visible">
                         {projectorMode === 'WAITING' && <BroadcastGlow />}
                         <div className={`relative aspect-video bg-slate-900 rounded overflow-hidden group border-[3px] transition-colors ${waitingScreenBorder}`}>
-                        <div className="absolute inset-0 overflow-hidden opacity-20">
-                            <div className="absolute -top-[20%] -right-[10%] w-20 h-20 bg-blue-600 rounded-full blur-xl"></div>
-                            <div className="absolute -bottom-[20%] -left-[10%] w-20 h-20 bg-emerald-600 rounded-full blur-xl"></div>
-                        </div>
-
-                        <div className="relative z-10 w-full h-full flex flex-col items-center justify-between px-4 py-1.5">
-                            <div className="flex flex-col items-center gap-0.5 mt-0.5">
-                                <div className="flex items-center gap-1 opacity-50">
-                                    <div className="text-[3px] text-slate-300 tracking-wider">2026 GENERAL MEETING</div>
-                                </div>
-                                <div className="text-[8px] font-bold text-white leading-none">정기 총회 성원 현황</div>
-                            </div>
-
-                            <div className="flex flex-col items-center flex-grow justify-center">
-                                <div className="text-[5px] font-medium text-slate-400 mb-0.5">현재 집계 인원</div>
-                                <div className="relative flex items-baseline justify-center mb-0.5">
-                                    <span className="text-[28px] font-black leading-none tracking-tighter text-white tabular-nums drop-shadow-sm">
-                                        {displayStats.total}
-                                    </span>
-                                    <span className="absolute left-full bottom-1 ml-0.5 text-[6px] text-slate-500 font-light whitespace-nowrap">명</span>
-                                </div>
-                                <div className="flex items-center text-[4px] text-slate-400 font-medium font-mono gap-1">
-                                    <span className="text-emerald-400">{isElectionSummary ? '조합원' : '참석'} {displayStats.direct}</span>
-                                    <span className="text-slate-700">|</span>
-                                    <span className={isElectionSummary ? 'text-amber-300' : 'text-blue-400'}>{isElectionSummary ? '대리제외' : '대리'} {displayStats.proxy}</span>
-                                    <span className="text-slate-700">|</span>
-                                    <span className="text-orange-400">{displayStats.fixedAttendanceLabel} {displayStats.fixedAttendanceCount}</span>
-                                </div>
-                            </div>
-
-                            <div className="w-full bg-slate-800/50 rounded p-1 px-3 border border-white/5 flex flex-col gap-0.5 mb-0.5">
-                                <div className="flex justify-between items-end text-[4px] text-slate-400 mb-[1px]">
-                                    <span><span className="font-bold text-white">전체 성원</span> ({quorumLabel})</span>
-                                    <div><span className="font-bold text-white">{displayStats.total}</span><span className="mx-0.5">/</span>{quorumCount}명</div>
-                                </div>
-                                <div className="w-full h-[2px] bg-slate-700 rounded-full overflow-hidden relative shadow-inner">
-                                    <div className="absolute top-0 bottom-0 w-[0.5px] bg-white/30 z-20 border-r border-black/20" style={{ left: quorumLinePosition }}></div>
-                                    <div className={`h-full transition-all duration-1000 ease-out ${isTotalQuorumReached ? 'bg-gradient-to-r from-emerald-600 to-emerald-400' : 'bg-gradient-to-r from-blue-900 to-blue-500'}`} style={{ width: `${Math.min(100, (displayStats.total / (liveTotalMembers || 1)) * 100)}%` }}></div>
-                                </div>
-
-                                {isElection && (
-                                    <>
-                                        <div className="flex justify-between items-end text-[4px] text-emerald-100/80 mt-[1px]">
-                                            <span><span className="font-bold text-emerald-400">직접 참석</span> (20%)</span>
-                                            <div><span className={isDirectSatisfied ? 'text-emerald-400 font-bold' : 'text-red-400 font-bold'}>{directAttendance}</span><span className="text-slate-500 mx-0.5">/</span>{directTarget}명</div>
-                                        </div>
-                                        <div className="w-full h-[2px] bg-slate-700 rounded-full overflow-hidden relative shadow-inner">
-                                            <div className="absolute top-0 bottom-0 left-[20%] w-[0.5px] bg-emerald-500/50 z-20 border-r border-black/10"></div>
-                                            <div className={`h-full transition-all duration-1000 ease-out ${isDirectSatisfied ? 'bg-gradient-to-r from-emerald-600 to-emerald-400' : 'bg-gradient-to-r from-red-900 to-red-600'}`} style={{ width: `${Math.min(100, (directAttendance / (liveTotalMembers || 1)) * 100)}%` }}></div>
-                                        </div>
-                                    </>
-                                )}
-
-                                <div className="text-center mt-0.5">
-                                    {isReadyToOpen ? (
-                                        <div className="inline-flex items-center gap-1 bg-emerald-950/90 text-emerald-400 px-3 py-1 rounded-full border border-emerald-500/50 text-[5px] font-bold shadow-[0_0_10px_rgba(16,185,129,0.3)] backdrop-blur-md whitespace-nowrap">
-                                            <CheckCircle2 size={5} className="animate-bounce" />
-                                            <span>성원이 충족되었습니다. 잠시 후 개회하겠습니다.</span>
-                                        </div>
-                                    ) : (
-                                        <div className="inline-flex flex-col gap-0.5 items-center">
-                                            <div className="inline-flex items-center justify-center gap-1 bg-slate-800/80 text-slate-300 px-2 py-0.5 rounded-full border border-white/10 shadow-lg backdrop-blur-sm text-[5px] whitespace-nowrap">
-                                                <div className="w-1 h-1 bg-red-500 rounded-full animate-pulse"></div>
-                                                <span className="font-medium">조합원님의 입장을 기다리고 있습니다...</span>
-                                            </div>
-                                        </div>
-                                    )}
-                                </div>
-                            </div>
-                        </div>
-
+                        <ProgramScreen program={{ kind:'quorum', meeting:agendas.find(a=>a.id===meetingId)?.title }}
+                            stats={{...displayStats,totalMembers:liveTotalMembers,quorumScope:normalizedType,
+                                quorumRule:configuredRule(agendas.find(a=>a.id===meetingId),currentAgenda),
+                                specialLabel:currentAgenda && specialLabel([currentAgenda])}}/>
                         <div className="absolute top-1 left-1 px-1 py-0.5 bg-black/60 text-[8px] text-slate-300 font-mono rounded z-10">SCREEN 3</div>
                         {projectorMode === 'WAITING' && <OnAirBadge />}
                         {projectorMode !== 'WAITING' && <PreviewBadge />}

@@ -178,10 +178,10 @@ export const getElectionThresholdLabel = (agenda, attendanceCount, electionAgend
     return `${rule.label}: 출석 조합원 과반수(${threshold}표 이상) 찬성`;
 };
 
-export const getElectionQuorumConditionLabel = (agenda, electionAgendas = [], quorumTarget = null) => {
+export const getElectionQuorumConditionLabel = (agenda, electionAgendas = [], quorumTarget = null, directTarget = null) => {
     const rule = getElectionRule(agenda, electionAgendas);
     const quorumText = quorumTarget ? `성원 ${Number(quorumTarget).toLocaleString()}명 이상` : '재적 과반 출석';
-    const onsitePrefix = '현장 20% 참석';
+    const onsitePrefix = directTarget == null ? '현장 20% 참석' : directTarget ? '직접 참석 ' + directTarget + '명 이상' : '직접 참석 조건 없음';
 
     if (rule.method === ELECTION_METHODS.RUNOFF_MAJORITY) {
         return `${quorumText} / ${onsitePrefix} / 1·2차 과반, 3차 최다득표`;

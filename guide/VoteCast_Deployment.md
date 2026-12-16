@@ -49,8 +49,9 @@ having count(*) > 1;
 6. [서면 명단과 개표 분리 SQL](../supabase/migrations/20261216111420_separate_written_counting.sql)을 적용하고 새 앱을 배포합니다. 기존 서면·우편표와 출석, 접수 마감 상태는 유지됩니다. 모든 운영 단말을 새로고침하세요. 기존 접수 중인 총회는 개표 가능 상태로 시작하며, 이전에 마감된 총회는 관리자가 개표를 별도로 열 수 있습니다.
 7. [확인서 직인 관리 SQL](../supabase/migrations/20261216113643_certificate_seals.sql)을 적용한 뒤 새 앱을 배포하고 운영 단말을 새로고침합니다. 기존 확인서의 직인 이미지는 관리자 전용 저장소로 옮겨지고 `vote_data`에는 참조 ID만 남습니다. 직인이 있는 확인서 중 가장 최근에 확정한 직인이 기본값입니다.
 8. [총회별 임시 안내데스크 SQL](../supabase/migrations/20261216125347_temporary_desk_accounts.sql)을 적용하고 앱을 배포합니다. 기존 이메일 계정은 유지됩니다. 운영 주소의 HTTPS 환경에서 **권한 관리 → 임시 안내데스크 계정**으로 QR을 발급합니다. 임시 계정은 공개 API의 두 RPC로 관리하며 `desk_private` 스키마를 Data API에 노출할 필요가 없습니다.
-9. **이미 로그인 가능한 관리자가 있다면 아래 SQL을 건너뛰세요.** 첫 관리자는 Google로 한 번 로그인하거나 이메일 인증을 마칩니다. Supabase 프로젝트 관리자가 Authentication → Users에서 담당자의 이메일과 UUID를 대조합니다.
-10. 프로젝트 관리자가 SQL Editor에서 아래 UUID를 바꿔 한 번 실행합니다. 반환된 이메일이 본인이고 역할이 `admin`인지 확인한 뒤 VoteCast에서 로그아웃하고 다시 로그인합니다. 혼자 운영한다면 이 계정만으로 모든 화면을 사용할 수 있습니다.
+9. [개의 및 의결 성원 분리 SQL](../supabase/migrations/20261216131712_meeting_quorum_rules.sql)을 적용하고 앱을 배포한 뒤 운영자·안내데스크·송출 화면을 새로고침합니다. 관리자는 총회별 성원 기준과 안건 유형을 확인합니다.
+10. **이미 로그인 가능한 관리자가 있다면 아래 SQL을 건너뛰세요.** 첫 관리자는 Google로 한 번 로그인하거나 이메일 인증을 마칩니다. Supabase 프로젝트 관리자가 Authentication → Users에서 담당자의 이메일과 UUID를 대조합니다.
+11. 프로젝트 관리자가 SQL Editor에서 아래 UUID를 바꿔 한 번 실행합니다. 반환된 이메일이 본인이고 역할이 `admin`인지 확인한 뒤 VoteCast에서 로그아웃하고 다시 로그인합니다. 혼자 운영한다면 이 계정만으로 모든 화면을 사용할 수 있습니다.
 
 ```sql
 update auth.users

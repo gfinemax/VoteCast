@@ -6,7 +6,7 @@ import VoteValidationAlert from './VoteValidationAlert';
 import { getElectionResultLabel } from '@/lib/electionRules';
 
 export default function VoteInspector({
-    onPrepareResult, agenda, confirmed, error, attendance, totalMembers, quorumTarget, directTarget, quorum, stats,
+    onPrepareResult, agenda, confirmed, error, attendance, totalMembers, quorumCount, quorumTarget, directTarget, quorum, stats,
     type, locked, onLock, onType, election, electionAgendas, validation, members,
     fixed, split, localVotes, summary, eligible, dirty, auto, onAuto, onChange, onApply, onReset, onSum,
     editing, declaration, onEdit, onDraft, onFinish, status, reason, reasonError, onReason, onStatus,
@@ -37,13 +37,14 @@ export default function VoteInspector({
         {error && <div className="rounded-lg bg-red-50 p-2 text-xs font-bold text-red-800" role="alert">{error} 입력 적용과 확정을 중지했습니다.</div>}
         <section className="rounded-xl border border-slate-200 p-3">
             <div className="flex items-center justify-between text-sm font-medium">
-                <span>{confirmed ? '확정 시 ' : ''}{election ? '선거 참여' : '출석'} <b className="text-xl font-semibold tabular-nums">{attendance}명</b> / {totalMembers}명</span>
+                <span>{confirmed ? '확정 시 ' : ''}성원 <b className="text-xl font-semibold tabular-nums">{quorumCount}명</b> / {totalMembers}명</span>
                 <span className={quorum?'text-emerald-700':'text-amber-700'}>{quorum?'성원 충족':'성원 미달'}</span>
             </div>
-            <div className="mt-2 h-1.5 rounded-full bg-slate-200"><div className="h-full rounded-full bg-blue-600" style={{width:Math.min(100,100*attendance/(totalMembers||1))+'%'}}/></div>
+            <div className="mt-2 h-1.5 rounded-full bg-slate-200"><div className="h-full rounded-full bg-blue-600" style={{width:Math.min(100,100*quorumCount/(totalMembers||1))+'%'}}/></div>
             <div className="mt-2 flex flex-wrap justify-between gap-1 text-xs text-slate-600">
-                <span>본인 {stats.direct}{election ? ' / 필요 '+directTarget : ' · 대리 '+stats.proxy} · {election?'우편':'서면'} {stats.fixedAttendanceCount}</span>
+                <span>본인 {stats.direct}{directTarget > 0 ? ' / 필요 '+directTarget : ''}{election ? '' : ' · 대리 '+stats.proxy} · {election?'우편':'서면'} {stats.fixedAttendanceCount}</span>
                 <span>기준 {quorumTarget}명</span>
+                {attendance !== quorumCount && <span className="w-full">투표 집계 대상 {attendance}명 · 성원 인정 {quorumCount}명</span>}
             </div>
         </section>
         <section>
@@ -94,10 +95,12 @@ export default function VoteInspector({
         <section className="space-y-2.5 border-t border-slate-200 pt-3">
             <div className="flex flex-wrap items-center justify-between gap-1 font-semibold">
                 <span>{confirmed ? '확정 결과' : '예상 결과'}</span><strong className="text-base font-semibold text-blue-800">{result}</strong>
-                {!confirmed && !election && <select aria-label="결과 처리 방식" value={status} onChange={e=>onStatus(e.target.value)} className="rounded-md border border-slate-200 p-1.5 text-xs font-medium">
-                    <option value="normal">일반 확정</option><option value="conditional_approved">조건부 가결</option><option value="withdrawn">상정 철회</option><option value="adjourned">유회 처리</option>
+                {!confirmed && <select aria-label="결과 처리 방식" value={status} onChange={e=>onStatus(e.target.value)} className="rounded-md border border-slate-200 p-1.5 text-xs font-medium">
+                    <option value="normal">일반 확정</option>{!election && <option value="conditional_approved">조건부 가결</option>}<option value="withdrawn">상정 철회</option><option value="adjourned">유회 처리</option>
                 </select>}
             </div>
+            {!confirmed && !quorum && <p className="text-xs font-medium text-amber-800">출석 기준 미달 · 투표 결과 확정은 불가하며 유회 또는 철회만 가능합니다.</p>}
+            {!confirmed && status==='conditional_approved' && !passed && <p className="text-xs text-amber-800">조건부 가결에도 찬성 기준 충족이 필요합니다.</p>}
             {!confirmed && status !== 'normal' && <><textarea className="w-full rounded-lg border border-slate-200 p-2 text-sm" placeholder="조건 또는 사유" value={reason} onChange={e=>onReason(e.target.value)}/>
                 {reasonError && <p className="text-xs text-red-700">{reasonError}</p>}</>}
             {confirmed ? <>
@@ -105,7 +108,7 @@ export default function VoteInspector({
                 <button className="w-full rounded-lg border border-slate-200 p-2 font-medium" onClick={onUndo}>확정 취소 및 수정</button>
             </> : <>
                 <label className="flex items-center gap-2 text-xs font-medium"><input type="checkbox" checked={ready} disabled={dirty || editing || !!error} onChange={e=>setReady(e.target.checked)}/>
-                    {dirty ? '먼저 입력 적용을 눌러 주세요' : '출석 인원과 집계 결과를 확인했습니다'}</label>
+                    {dirty ? '먼저 입력 적용을 눌러 주세요' : '현재 본인 직접 참석 인원과 집계 결과를 확인했습니다'}</label>
                 <button className="flex w-full items-center justify-center gap-2 rounded-lg bg-blue-600 py-3 font-semibold text-white disabled:bg-slate-300" disabled={!canConfirm} onClick={onConfirm}><Check size={17}/>투표 결과 확정</button>
             </>}
             <p className="text-center text-xs text-slate-500">결과를 변경해도 현재 송출 화면은 유지됩니다.</p>

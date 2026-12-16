@@ -68,6 +68,7 @@ export default function VoteControl({ compact = false, onStep, onPrepareResult }
         agendaProgressSummary,
         progressPercent,
         totalMembers,
+        quorumCount,
         quorumTarget,
         directTarget,
         isDirectSatisfied,
@@ -202,11 +203,11 @@ export default function VoteControl({ compact = false, onStep, onPrepareResult }
     const resultReasonError = (activeResultStatus === 'withdrawn' || activeResultStatus === 'conditional_approved') && !String(activeResultReason || '').trim()
         ? (activeResultStatus === 'withdrawn' ? '상정 철회 사유를 입력해야 합니다.' : '조건 또는 사유를 입력해야 합니다.')
         : '';
-    const canConfirmDecision = !isEditingDeclaration && !ballotError && ((activeResultStatus === 'withdrawn' || activeResultStatus === 'adjourned')
-        ? isReadyToConfirm && !isLocalDirty && !resultReasonError
-        : (activeResultStatus === 'conditional_approved'
-            ? isReadyToConfirm && !isLocalDirty && !isApplyDisabled && !resultReasonError
-            : baseCanConfirmDecision));
+    const nonVoting = ['withdrawn','adjourned'].includes(activeResultStatus);
+    const canConfirmDecision = !isEditingDeclaration && !ballotError && !resultReasonError && (
+        nonVoting ? isReadyToConfirm && !isLocalDirty
+            : isQuorumSatisfied && baseCanConfirmDecision && (activeResultStatus !== 'conditional_approved' || isPassed)
+    );
     const {
         confirmModalState,
         handleConfirmDecision,
@@ -252,7 +253,7 @@ export default function VoteControl({ compact = false, onStep, onPrepareResult }
     if (compact) return <>
         <VoteInspector
             onPrepareResult={onPrepareResult} agenda={currentAgenda} confirmed={isConfirmed} error={ballotError}
-            attendance={effectiveTotalAttendance} totalMembers={totalMembers} quorumTarget={quorumTarget}
+            attendance={effectiveTotalAttendance} quorumCount={quorumCount} totalMembers={totalMembers} quorumTarget={quorumTarget}
             directTarget={directTarget} quorum={isQuorumSatisfied} stats={displayStats}
             type={currentAgendaType} locked={isTypeLocked} onLock={toggleTypeLock} onType={handleTypeChange}
             election={isElection} electionAgendas={currentMeetingElectionAgendas} validation={electionValidation}
@@ -285,7 +286,7 @@ export default function VoteControl({ compact = false, onStep, onPrepareResult }
                 electionAgendas={currentMeetingElectionAgendas}
                 isSpecialVote={isSpecialVote}
                 currentAgendaType={currentAgendaType}
-                quorumTarget={quorumTarget}
+                quorumTarget={quorumTarget} directTarget={directTarget}
             />
 
             <div className="grid grid-cols-1 md:grid-cols-12 gap-4 items-stretch mb-4">
@@ -293,7 +294,7 @@ export default function VoteControl({ compact = false, onStep, onPrepareResult }
                     <AttendanceSummaryPanel
                         isConfirmed={isConfirmed}
                         quorumTarget={quorumTarget}
-                        effectiveTotalAttendance={effectiveTotalAttendance}
+                        effectiveTotalAttendance={quorumCount}
                         fixedAttendanceLabel={displayStats.fixedAttendanceLabel}
                         isElection={isElection}
                         totalOnsiteAttendance={totalOnsiteAttendance}

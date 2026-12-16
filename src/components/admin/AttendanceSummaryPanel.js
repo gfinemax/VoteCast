@@ -13,7 +13,6 @@ export default function AttendanceSummaryPanel({
     fixedAttendanceCount,
     directCount,
     totalMembers,
-    isSpecialVote,
     isQuorumSatisfied,
     isDirectSatisfied,
     currentAgendaType,
@@ -37,7 +36,7 @@ export default function AttendanceSummaryPanel({
                 <div className="flex items-center justify-between bg-emerald-950/40 border border-emerald-900/50 rounded-xl p-2.5 px-3 mb-2 transition-colors group-hover:bg-emerald-950/60 group-hover:border-emerald-800/60">
                     <div className="text-emerald-400 font-bold text-[11px] tracking-widest uppercase flex flex-col leading-tight">
                         <span>성원합계</span>
-                        <span className="text-[10px] text-emerald-500/90 font-semibold">(개최기준{quorumTarget}명)</span>
+                        <span className="text-[10px] text-emerald-500/90 font-semibold">(성원 기준 {quorumTarget}명)</span>
                     </div>
                     <div className="flex items-baseline gap-1 relative top-0.5">
                         <span className="text-3xl font-black text-emerald-400 leading-none tabular-nums tracking-tighter">{effectiveTotalAttendance.toLocaleString()}</span>
@@ -84,7 +83,7 @@ export default function AttendanceSummaryPanel({
                     </div>
 
                     <div className="w-full h-2 bg-slate-800 rounded-full overflow-hidden mb-2 relative">
-                        <div className="absolute top-0 bottom-0 w-0.5 flex flex-col bg-slate-400/50 z-10" style={{ left: isSpecialVote ? '66.66%' : '50%' }}></div>
+                        <div className="absolute top-0 bottom-0 w-0.5 flex flex-col bg-slate-400/50 z-10" style={{ left: Math.min(100,100*quorumTarget/(totalMembers||1))+'%' }}></div>
                         <div
                             className={`h-full transition-all duration-500 ${isQuorumSatisfied ? 'bg-emerald-500 shadow-[0_0_8px_rgba(16,185,129,0.5)]' : 'bg-rose-500'}`}
                             style={{ width: `${Math.min(100, (effectiveTotalAttendance / (totalMembers || 1)) * 100)}%` }}
@@ -93,8 +92,8 @@ export default function AttendanceSummaryPanel({
 
                     <div className="flex justify-between items-center text-[10px]">
                         <span className="text-slate-400">
-                            개회 기준: <span className="text-slate-200 font-bold">{quorumTarget}명</span>
-                            {isElection && <span className="text-emerald-400/90 ml-1">중에 현장참석 <span className="font-bold underline underline-offset-2">{directTarget}명</span>(20%)</span>}
+                            성원 기준 <span className="text-slate-200 font-bold">{quorumTarget}명</span>
+                            {directTarget > 0 && <span className="text-emerald-400/90 ml-1">직접 참석 <span className="font-bold underline underline-offset-2">{directTarget}명</span></span>}
                         </span>
                         <span className={`font-bold ${isQuorumSatisfied ? 'text-emerald-400' : 'text-rose-400'}`}>
                             {isQuorumSatisfied

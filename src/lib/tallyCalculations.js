@@ -1,8 +1,8 @@
+import { configuredRule, evaluateQuorum, frozenRule } from './quorum.js';
 import {
     calculateAgendaPass,
     getAgendaAttendanceDisplayStats,
     getAgendaVoteBuckets,
-    getAttendanceQuorumTarget,
     getMeetingAttendanceStats,
     getUniqueAttendanceRecords,
     normalizeAgendaType
@@ -141,11 +141,11 @@ const getAgendaSpecialResult = (agenda = {}) => {
     return null;
 };
 
-const getResultLabel = (agenda, yesCount, attendanceCount, electionAgendas = [], quorumTarget = 0, directSatisfied = true) => {
+const getResultLabel = (agenda, yesCount, attendanceCount, electionAgendas = [], quorumTarget = 0, quorumSatisfied = true) => {
     const specialResult = getAgendaSpecialResult(agenda);
     if (specialResult) return specialResult.result;
 
-    if (!directSatisfied || attendanceCount < quorumTarget || !attendanceCount) {
+    if (!quorumSatisfied || attendanceCount < quorumTarget || !attendanceCount) {
         return '유회 (성원 미달)';
     }
 
@@ -225,9 +225,12 @@ export const buildTallyAudit = ({
         const mismatch = specialResult?.isWithdrawn || snapshot?.result === 'ADJOURNED' ? false : totalVotes !== attendanceCount;
         const isElection = agendaType === 'election';
 
-        const quorumTarget = getAttendanceQuorumTarget(agendaType, activeMembers.length);
-        const directSatisfied = !isElection || displayStats.direct >= Math.ceil(activeMembers.length * 0.2);
-        const liveResult = getResultLabel(agenda, finalTotals.yes, attendanceCount, electionAgendas, quorumTarget, directSatisfied);
+        const q = evaluateQuorum(agendaType, frozen ? snapshot.stats : displayStats,
+            frozen ? snapshot.totalMembers ?? activeMembers.length : activeMembers.length,
+            frozen ? frozenRule(snapshot,agendaType) : configuredRule(meeting, agenda));
+        const quorumTarget = q.target;
+        const directSatisfied = q.directMet;
+        const liveResult = getResultLabel(agenda, finalTotals.yes, attendanceCount, electionAgendas, quorumTarget, q.ready);
         const result = specialResult?.result || (frozen && snapshot.result === 'PASSED'
             ? (isElection ? '당선' : '가결')
             : frozen && snapshot.result === 'FAILED'
@@ -244,7 +247,7 @@ export const buildTallyAudit = ({
             isElection,
             attendanceCount,
             fixedLabel: buckets.fixedLabel,
-            frozen, changedSinceConfirmation, directSatisfied,
+            frozen, changedSinceConfirmation, directSatisfied, quorumSatisfied: q.ready,
             fixed: snapshot?.fixed || buckets.fixed,
             onsite: snapshot?.onsite || buckets.onsite,
             writtenDetailCounts,
@@ -387,7 +390,7 @@ export const applyManualResults = (agendaResults = [], manualResults = {}, sourc
             final,
             totalVotes,
             mismatch: result.isWithdrawn ? false : totalVotes !== attendanceCount,
-            result: getResultLabel(result.agenda, final.yes, attendanceCount, agendaResults.filter((item) => item.isElection).map((item) => item.agenda), result.quorumTarget, result.directSatisfied),
+            result: getResultLabel(result.agenda, final.yes, attendanceCount, agendaResults.filter((item) => item.isElection).map((item) => item.agenda), result.quorumTarget, result.quorumSatisfied),
             thresholdLabel: getThresholdLabel(result.agenda, attendanceCount, agendaResults.filter((item) => item.isElection).map((item) => item.agenda))
         };
     })

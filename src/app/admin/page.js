@@ -7,6 +7,7 @@ import { useStore, useProjectorFeed } from '@/lib/store';
 import { makeRundown, meetingGroups, publishedProgram } from '@/lib/broadcast';
 import { getMeetingAdmissionStatus } from '@/lib/storeHelpers';
 import { useProjector } from '@/components/admin/ProjectorContext';
+import QuorumSettings from '@/components/admin/QuorumSettings';
 import AgendaList from '@/components/admin/AgendaList';
 import VoteControl from '@/components/admin/VoteControl';
 import WrittenAdmission from '@/components/admin/WrittenAdmission';
@@ -163,6 +164,9 @@ export default function AdminPage() {
                 }}/>
             <div className="vc-right">
                 {meeting && <div className="p-3">
+                    <button className="vc-small mb-2 w-full justify-center" onClick={()=>setPanel({kind:'rules'})}>
+                        <Settings size={15}/>성원 기준 설정
+                    </button>
                     <WrittenAdmission key={meeting.id} meetingId={meeting.id} compact={!showReport}
                         onAdmission={changeAdmission} saving={saving}/>
                 </div>}
@@ -184,6 +188,9 @@ export default function AdminPage() {
                 {status==='closed' && <Link target="_blank" href={tallyUrl} className="vc-tally m-4">선거 검산 및 확인서 열기 →</Link>}
             </div>
         </div>
+        {panel?.kind==='rules' && meeting && <Modal title="성원 기준 설정" onClose={close}>
+            <QuorumSettings key={meeting.id} meeting={meeting} close={close}/>
+        </Modal>}
         {panel?.kind==='manage' && <Modal title="총회 · 안건 관리" onClose={close}><AgendaList/></Modal>}
         {panel?.kind==='edit' && meeting && <Modal title={panel.row?'안내 및 자료 편집':'안내 및 자료 추가'} onClose={close}>
             <CueEditor initial={panel.row} rows={rows} after={selected?.after || selected?.id} onSave={saveCue} onClose={close}/>

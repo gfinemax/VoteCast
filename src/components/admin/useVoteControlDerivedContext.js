@@ -1,11 +1,11 @@
 'use client';
 
+import { configuredRule, evaluateQuorum, frozenRule } from '@/lib/quorum';
 import { useMemo } from 'react';
 import {
     calculateAgendaPass,
     getAgendaAttendanceDisplayStats,
     getAgendaVoteBuckets,
-    getAttendanceQuorumTarget,
     getElectionAgendaValidationStats,
     getExcludedMemberIds,
     getMeetingAttendanceStats,
@@ -140,13 +140,16 @@ export default function useVoteControlDerivedContext({
         mailElectionVotes,
         activeMemberIdSet
     }), [activeMemberIdSet, attendance, baseMeetingStats, currentAgenda, mailElectionVotes, meetingId]);
-    const displayStats = isConfirmed
+    const rawStats = isConfirmed
         ? {
             ...realtimeStats,
             ...(snapshot.stats || {}),
             total: (snapshot?.stats?.total ?? realtimeStats.total)
         }
         : realtimeStats;
+    const quorumRule = isConfirmed ? frozenRule(snapshot,currentAgenda.type)
+        : configuredRule(agendas.find(item => item.id === meetingId), currentAgenda);
+    const displayStats = { ...rawStats, quorumRule };
     const votesYes = isConfirmed ? snapshot.votes.yes : finalVoteTotals.yes;
     const votesNo = isConfirmed ? snapshot.votes.no : finalVoteTotals.no;
     const votesAbstain = isConfirmed ? snapshot.votes.abstain : finalVoteTotals.abstain;
@@ -186,10 +189,8 @@ export default function useVoteControlDerivedContext({
     );
     const progressPercent = agendaProgressSummary.progressPercent;
     const totalMembers = snapshot?.totalMembers ?? activeMembers.length;
-    const quorumTarget = getAttendanceQuorumTarget(currentAgendaType, totalMembers);
-    const directTarget = Math.ceil(totalMembers * 0.2);
-    const isDirectSatisfied = !isElection || (displayStats.direct >= directTarget);
-    const isQuorumSatisfied = (effectiveTotalAttendance >= quorumTarget) && isDirectSatisfied;
+    const { target: quorumTarget, directTarget, directMet: isDirectSatisfied, ready: isQuorumSatisfied, included: quorumCount }
+        = evaluateQuorum(currentAgendaType, displayStats, totalMembers, quorumRule);
     const isPassed = isQuorumSatisfied && calculateAgendaPass(votesYes, effectiveTotalAttendance, isSpecialVote);
     const totalOnsiteAttendance = displayStats.direct + displayStats.proxy;
     const voteCountSummary = getVoteCountSummary({
@@ -237,6 +238,7 @@ export default function useVoteControlDerivedContext({
         agendaProgressSummary,
         progressPercent,
         totalMembers,
+        quorumCount,
         quorumTarget,
         directTarget,
         isDirectSatisfied,

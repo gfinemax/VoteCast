@@ -3,7 +3,7 @@
 import dynamic from 'next/dynamic';
 import Image from 'next/image';
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
-import { getAttendanceQuorumTarget, normalizeAgendaType } from '@/lib/voteCalculations';
+import Quorum from './QuorumScreen';
 
 const PDFViewer = dynamic(() => import('@/components/PDFViewer'), { ssr: false });
 
@@ -49,25 +49,6 @@ function Video({ program, audience, preview, onMedia }) {
             onError={() => { setFailed(true); onMedia?.(false); }} className="h-full w-full object-contain"/>
         {failed && <div className="absolute top-1 text-[3cqw]">영상 재생을 확인하세요</div>}
     </>;
-}
-
-function Quorum({ program, stats }) {
-    if (!stats) return <p className="text-[6cqw]">성원 현황</p>;
-    const type = normalizeAgendaType(program.agendaType);
-    const election = type === 'election';
-    const target = getAttendanceQuorumTarget(type, stats.totalMembers);
-    const directTarget = Math.ceil(stats.totalMembers * 0.2);
-    const ready = stats.totalMembers > 0 && stats.total >= target && (!election || stats.direct >= directTarget);
-    return <div className="w-[77%] text-center leading-snug">
-        <p className="text-[2.1cqw] text-amber-200">{program.meeting}</p>
-        <h1 className="text-[4.1cqw] font-bold">{election ? '선거 성원 현황' : '총회 성원 현황'}</h1>
-        <p className="text-[10cqw] font-black tabular-nums">{stats.total}<span className="text-[3cqw]">명</span></p>
-        <p className="text-[2cqw]">본인 {stats.direct}　{election ? '대리 제외' : '대리 ' + stats.proxy}　 {stats.fixedAttendanceLabel} {stats.fixedAttendanceCount}</p>
-        <div className="mt-[2cqw] flex justify-between text-[2cqw]"><span>재적 {stats.totalMembers}명</span> <span>개회 기준 {target}명</span></div>
-        <div className="my-[1cqw] h-[1.2cqw] rounded-full bg-white/20"><div className="h-full rounded-full bg-emerald-300" style={{width: Math.min(100,100*stats.total/(stats.totalMembers || 1))+'%'}}/></div>
-        {election && <p className="text-[2cqw]">직접 참석 {stats.direct}명 / 필요 {directTarget}명</p>}
-        <p className="mt-[2cqw] text-[2.5cqw] font-bold text-emerald-200">{ready ? '성원이 충족되었습니다' : '조합원님의 입장을 기다리고 있습니다'}</p>
-    </div>;
 }
 
 function Result({ program: p }) {

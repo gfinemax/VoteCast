@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from 'react';
 import { Check, FilePenLine, Search, X } from 'lucide-react';
 import { useStore } from '@/lib/store';
 import { getMeetingAdmissionStatus, isWrittenCountingOpen } from '@/lib/storeHelpers';
+import { meetingReportStats, quorumReport } from '@/lib/quorum';
 import { writtenCells, writtenKey, writtenReport } from '@/lib/writtenCounting';
 
 const options = [
@@ -32,6 +33,7 @@ export default function WrittenAdmission({ meetingId, compact = false, onAdmissi
     const counting = isWrittenCountingOpen(voteData, meetingId, activeMeetingId);
     const report = writtenReport(state, meetingId);
     const { roster, stats, items, complete, remaining } = report;
+    const { rows, message } = quorumReport(meetingReportStats(meeting, items, stats, roster.length));
     const admin = state.role === 'admin';
     const reason = dataConnectionError || (!items.length ? '서면결의 대상 안건이 없습니다.' : '');
     const toggleCount = async () => {
@@ -60,7 +62,15 @@ export default function WrittenAdmission({ meetingId, compact = false, onAdmissi
             <div className="flex flex-wrap items-center gap-x-3 gap-y-2 tabular-nums">
                 <span>본인 <b>{stats.direct}</b></span><span>대리 <b>{stats.proxy}</b></span>
                 <span className="text-blue-700">서면 <b>{stats.written}</b></span>
-                <strong className="ml-auto">총 {stats.total} / {roster.length}명</strong>
+                <strong className="ml-auto">접수 {stats.total} / {roster.length}명</strong>
+            </div>
+            <div className="space-y-2 rounded-lg bg-slate-50 p-3 text-xs tabular-nums">
+                {rows.map(row=><div key={row.label} className="flex items-center justify-between gap-2">
+                    <span>{row.label}{row.label==='직접 참석'?' (의결 시)':''}</span>
+                    <span className="ml-auto">{row.count} / {row.target}명</span>
+                    <b className={'min-w-16 text-right '+(row.met?'text-emerald-700':'text-amber-800')}>{!roster.length?'확인 필요':row.met?'충족':(row.target-row.count)+'명 부족'}</b>
+                </div>)}
+                <p className="border-t border-slate-200 pt-2 font-semibold">{message}</p>
             </div>
             <div className="flex flex-wrap items-center gap-2">
                 <button className={secondary} disabled={!admission || !!reason} onClick={() => setView('register')}>서면 명단 접수</button>
@@ -201,7 +211,7 @@ function WrittenDialog({ meeting, report, view, admission, counting, onClose }) 
             {warning && <p role="alert" className="px-5 py-2 text-rose-700">{warning}</p>}
             {!target ? <>
                 <div className="space-y-3 p-4">
-                    {registering ? <p>{admission ? '접수하면 성원에 바로 반영됩니다. 안건별 응답은 서면 개표에서 입력하세요.' : '접수가 마감되었습니다.'}</p> :
+                    {registering ? <p>{admission ? '접수 후 안건별 응답은 서면 개표에서 입력하세요.' : '접수가 마감되었습니다.'}</p> :
                         <div className="flex flex-wrap items-center gap-2">
                             {['agenda','member'].map(key => <button key={key} aria-pressed={axis === key}
                                 className={axis === key ? primary : secondary}

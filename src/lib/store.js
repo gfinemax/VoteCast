@@ -2,6 +2,7 @@
 
 import React, { useState, useEffect, useRef, createContext, useContext } from 'react';
 import { programSettings } from './broadcast';
+import { configuredRule, evaluateQuorum } from './quorum';
 import { supabase } from './supabase';
 import { buildDefaultDeclaration, calculateAgendaPass } from './voteCalculations';
 import {
@@ -407,10 +408,9 @@ export function StoreProvider({ children, role }) {
         const votesAbstain = voteBuckets.final.abstain;
         const isElectionStore = voteBuckets.fixedLabel === '우편투표';
         const activeMemberCount = activeMemberIdSet.size;
-        const quorumTarget = getAttendanceQuorumTarget(newType, activeMemberCount);
-        const directTarget = Math.ceil(activeMemberCount * 0.2);
-        const isDirectSatisfied = newType !== 'election' || attendanceStats.direct >= directTarget;
-        const isQuorumSatisfied = total >= quorumTarget && isDirectSatisfied;
+        const meeting = ballotState.agendas.find(a => a.id === targetMeetingId);
+        const isQuorumSatisfied = evaluateQuorum(newType, attendanceStats, activeMemberCount,
+            configuredRule(meeting, targetAgenda)).ready;
 
         const ids = new Set(getAgendaIdsForMeeting(ballotState.agendas, targetMeetingId));
         const defaultDecl = targetAgenda.vote_snapshot?.declaration ?? buildDefaultDeclaration({
@@ -597,8 +597,11 @@ export function StoreProvider({ children, role }) {
             }
         },
 
-        updateAgenda: async (updatedAgenda) => {
+        updateAgenda: async (updatedAgenda, expectedRevision) => {
             const currentAgenda = stateRef.current.agendas.find(a => a.id === updatedAgenda.id) || {};
+            if (expectedRevision != null && expectedRevision !== currentAgenda.vote_revision) {
+                return { ok: false, error: new Error('총회가 변경되었습니다. 설정을 다시 열어 주세요.') };
+            }
             const normalizedUpdatedAgenda = Object.prototype.hasOwnProperty.call(updatedAgenda, 'type')
                 ? { ...updatedAgenda, type: normalizeAgendaTypeForDb(updatedAgenda.type) }
                 : updatedAgenda;
