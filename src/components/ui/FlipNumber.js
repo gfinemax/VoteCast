@@ -9,6 +9,7 @@ const FlipDigit = ({ digit, playSound, colorTheme = "slate" }) => {
     const themes = {
         slate: { bg: 'bg-slate-900', top: 'bg-slate-800', border: 'border-slate-950/50', text: 'text-slate-100', split: 'bg-slate-950' },
         emerald: { bg: 'bg-emerald-950', top: 'bg-emerald-800', border: 'border-emerald-950/50', text: 'text-emerald-50', split: 'bg-emerald-900' },
+        forest: { bg: 'bg-emerald-950', top: 'bg-linear-to-b from-[#259778] to-[#087b60]', bottom: 'bg-[#087b60]', border: 'border-emerald-950/30', text: 'text-white', split: 'bg-emerald-950' },
         orange: { bg: 'bg-orange-950', top: 'bg-orange-800', border: 'border-orange-950/50', text: 'text-orange-50', split: 'bg-orange-900' }
     };
     const t = themes[colorTheme] || themes.slate;
@@ -31,7 +32,7 @@ const FlipDigit = ({ digit, playSound, colorTheme = "slate" }) => {
                         {currentDigit}
                     </span>
                 </div>
-                <div className={`absolute bottom-0 left-0 right-0 h-1/2 overflow-hidden ${t.top} rounded-b-lg transition-colors duration-300`}>
+                <div className={`absolute bottom-0 left-0 right-0 h-1/2 overflow-hidden ${t.bottom ?? t.top} rounded-b-lg transition-colors duration-300`}>
                     <span className={`absolute bottom-0 left-0 right-0 h-full flex items-center justify-center text-3xl md:text-5xl font-black ${t.text} -translate-y-1/2 transition-colors duration-300`}>
                         {currentDigit}
                     </span>
@@ -55,7 +56,7 @@ const FlipDigit = ({ digit, playSound, colorTheme = "slate" }) => {
 
                 {/* Bottom Flap: Shows NEW number. Flips down (90deg -> 0deg) to reveal itself. */}
                 <div
-                    className={`absolute bottom-0 left-0 right-0 h-1/2 overflow-hidden ${t.top} rounded-b-lg origin-top animate-flip-bottom backface-hidden`}
+                    className={`absolute bottom-0 left-0 right-0 h-1/2 overflow-hidden ${t.bottom ?? t.top} rounded-b-lg origin-top animate-flip-bottom backface-hidden`}
                     style={{ zIndex: 20 }}
                 >
                     <span className={`absolute bottom-0 left-0 right-0 h-full flex items-center justify-center text-3xl md:text-5xl font-black ${t.text} -translate-y-1/2`}>

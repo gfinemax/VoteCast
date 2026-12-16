@@ -15,6 +15,11 @@
 }
 
 .checkin-desk {
+    --desk-hairline: #cbd5e1;
+    --desk-highlight: inset 0 1px 1px rgb(255 255 255 / 65%);
+    --desk-shadow: 0 2px 4px rgb(15 23 42 / 8%);
+    font-family: -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", "Malgun Gothic", system-ui, sans-serif;
+    letter-spacing: -0.02em;
     position: fixed;
     inset: 0 0 auto;
     height: 100vh;
@@ -24,8 +29,75 @@
     overflow: hidden;
 }
 
-.checkin-desk button {
+.checkin-desk :is(button, summary) {
     touch-action: manipulation;
+}
+
+.checkin-desk :is(button, summary):focus-visible {
+    outline: 3px solid #059669;
+    outline-offset: 2px;
+}
+
+.desk-button {
+    border: 1px solid var(--desk-hairline);
+    border-radius: 12px;
+    font-weight: 700;
+    box-shadow: var(--desk-highlight), var(--desk-shadow);
+}
+
+.desk-secondary {
+    background: linear-gradient(#fff, #e8edf3);
+    border-color: #b9c5d3;
+}
+
+.desk-primary {
+    color: white;
+    background: linear-gradient(165deg, #078263, #047857 45%, #00543f);
+    border-color: #03694f;
+    box-shadow: inset 0 1px 1px rgb(255 255 255 / 32%), 0 3px 6px rgb(6 78 59 / 14%);
+}
+
+.desk-choice {
+    background: linear-gradient(#fff, #f8fafc);
+    color: #0f172a;
+}
+
+.desk-choice[aria-pressed="true"] {
+    background: linear-gradient(120deg, #ecfdf5, #ccfbea);
+    border-color: #059669;
+    box-shadow: inset 0 0 0 1px #059669;
+    color: #064e3b;
+}
+
+.desk-button:active:not(:disabled) {
+    filter: brightness(0.95);
+    box-shadow: inset 0 2px 4px rgb(15 23 42 / 12%);
+}
+
+.desk-button:disabled {
+    background: #e2e8f0;
+    color: #475569;
+    border-color: transparent;
+    box-shadow: none;
+    cursor: not-allowed;
+}
+
+.desk-tabs {
+    box-shadow: inset 0 1px 4px rgb(15 23 42 / 5%);
+}
+
+.desk-tabs button[aria-pressed="true"] {
+    box-shadow: 0 0 0 1px rgb(15 23 42 / 6%), 0 2px 5px rgb(15 23 42 / 14%);
+}
+
+.desk-summary {
+    background: linear-gradient(145deg, #08624d, #064e3b 48%, #003c32);
+    box-shadow: inset 0 1px 1px rgb(255 255 255 / 20%), 0 3px 8px rgb(6 78 59 / 13%);
+    font-size: clamp(13px, 4.5vw, 18px);
+}
+
+.desk-summary button:focus-visible {
+    outline-color: #a7f3d0;
 }
 
 .checkin-desk .desk-fullscreen {
@@ -37,13 +109,14 @@
 }
 
 .desk-counter .perspective-1000 {
-    width: 1.85rem;
-    height: 2.5rem;
-    box-shadow: none;
+    width: clamp(25px, 8.5cqw, 36px);
+    height: 44px;
+    box-shadow: 0 2px 4px rgb(0 0 0 / 15%);
 }
 
 .desk-counter .perspective-1000 span {
-    font-size: 1.625rem;
+    font-size: 26px;
+    line-height: 1;
 }
 
 .checkin-desk .desk-overlay {
@@ -55,6 +128,44 @@
     max-height: 100%;
     overscroll-behavior: contain;
     overflow-wrap: anywhere;
+}
+
+@container desk (height >= 775px) {
+    .desk-summary, .desk-search {
+        padding-block: 15px;
+    }
+
+    .desk-row {
+        padding-block: 7.5px;
+    }
+}
+
+@container desk (height < 740px) {
+    .desk-heading, .desk-search, .desk-summary {
+        padding-block: 6px;
+    }
+
+    .desk-tabs {
+        margin-top: 6px;
+    }
+
+    .desk-row {
+        padding-block: 3px;
+    }
+}
+
+@container desk (height < 640px) {
+    .desk-choice, .desk-dialog-actions button {
+        min-height: 46px;
+    }
+
+    .desk-dialog-header {
+        padding-block: 4px;
+    }
+
+    .desk-dialog-actions {
+        padding-bottom: 8px;
+    }
 }
 
 /* Leave room for the active field and results with the keyboard open. */

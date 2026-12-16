@@ -41,10 +41,10 @@ const ELECTION_MODE_LABELS = {
     none: '선거 불참'
 };
 const MEETING_TYPE_OPTIONS = [
-    { value: 'direct', label: '본인', icon: User, tone: 'bg-emerald-50 text-emerald-800 border-emerald-700' },
-    { value: 'proxy', label: '대리', icon: Users, tone: 'bg-sky-50 text-sky-800 border-sky-600' },
-    { value: 'written', label: '서면결의', icon: FileText, tone: 'bg-indigo-50 text-indigo-800 border-indigo-600' },
-    { value: 'none', label: '불참', icon: CircleMinus, tone: 'bg-slate-100 text-slate-700 border-slate-600' }
+    { value: 'direct', label: '본인', icon: User },
+    { value: 'proxy', label: '대리', icon: Users },
+    { value: 'written', label: '서면결의', icon: FileText },
+    { value: 'none', label: '불참', icon: CircleMinus }
 ];
 const ELECTION_MODE_OPTIONS = [
     { value: 'onsite', label: '현장투표', tone: 'bg-amber-50 text-amber-800 border-amber-600' },
@@ -142,7 +142,7 @@ function DeskMenu({ label, logout }) {
     }} onBlur={event => {
         if (event.relatedTarget && !event.currentTarget.contains(event.relatedTarget)) ref.current.open = false;
     }}>
-        <summary className="flex min-h-11 cursor-pointer list-none items-center gap-1 rounded-lg bg-slate-100 px-1 text-xs font-bold text-slate-800 min-[360px]:px-2 [&::-webkit-details-marker]:hidden">
+        <summary className="desk-button desk-secondary flex min-h-11 cursor-pointer list-none items-center gap-1 px-1 text-xs min-[360px]:px-2 min-[375px]:text-sm [&::-webkit-details-marker]:hidden">
             <span className="max-w-20 truncate">{label}</span><ChevronDown size={15} />
         </summary>
         <button className="absolute right-0 top-full z-10 mt-1 flex min-h-12 w-36 items-center justify-center gap-2 rounded-lg border border-slate-200 bg-white text-sm font-bold text-red-700 shadow-lg"
@@ -161,7 +161,7 @@ function ChangeSummary({ detail, form, changes }) {
         election: [ELECTION_MODE_LABELS[detail.electionMode], ELECTION_MODE_LABELS[form.electionMode]],
         ballot: [issued(detail.ballotIssued), issued(form.ballotIssued)],
     };
-    return <div role="status" className="flex items-center justify-between gap-3 rounded-lg bg-slate-100 px-3 py-2.5 text-sm font-bold text-slate-700">
+    return <div role="status" className="flex min-h-12 items-center justify-between gap-3 rounded-xl bg-slate-100 px-3 py-2.5 text-sm font-bold text-slate-700 min-[375px]:text-base">
         <span className="shrink-0">변경 내용</span>
         <div className="text-right">
             {!changes.length && <span className="font-medium text-slate-600">변경 없음</span>}
@@ -631,21 +631,21 @@ function CheckInSession() {
     };
 
     return (
-        <div ref={deskRef} className="checkin-desk flex flex-col bg-slate-100 font-sans">
+        <div ref={deskRef} className="checkin-desk flex flex-col bg-slate-50 font-sans">
             {/* 1. Header & Active Meeting Banner (Compact) */}
-            <header inert={dialogOpen} className="z-20 shrink-0 bg-white">
+            <header inert={dialogOpen} className="z-20 shrink-0">
                 <div className="max-w-4xl mx-auto">
                     {/* Top Bar: Title + Status */}
-                    <div className="flex items-center gap-1 border-b border-slate-100 px-3 py-1 sm:gap-3">
+                    <div className="desk-heading flex items-center gap-1 px-3 py-2.5 sm:gap-3">
                         {currentMeeting ? (
                             <div className="flex min-w-0 items-center gap-1 min-[360px]:gap-1.5" title={currentMeeting.title}>
                                 <span className="relative flex shrink-0 h-2.5 w-2.5">
                                     {isDisplayedMeetingOpen && (
-                                        <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75"></span>
+                                        <span className="absolute inset-0 rounded-full ring-4 ring-emerald-100"></span>
                                     )}
                                     <span className={`relative inline-flex rounded-full h-2.5 w-2.5 ${isDisplayedMeetingOpen ? 'bg-emerald-500' : 'bg-slate-400'}`}></span>
                                 </span>
-                                <span className={`truncate text-sm font-bold min-[360px]:text-base sm:text-lg ${isDisplayedMeetingOpen ? 'text-emerald-700' : 'text-slate-700'}`}>{heading.title}</span>
+                                <span className="truncate text-sm font-bold text-slate-950 min-[360px]:text-base min-[390px]:text-lg">{heading.title}</span>
                                 {heading.date && <span className="shrink-0 text-xs font-medium text-slate-600">{heading.date}</span>}
                                 <span className={`hidden sm:inline-flex shrink-0 rounded-full px-2 py-0.5 text-[11px] font-bold ${isDisplayedMeetingOpen ? 'bg-emerald-50 text-emerald-700' : 'bg-slate-100 text-slate-500'}`}>
                                     {displayMeetingStatusLabel}
@@ -686,19 +686,26 @@ function CheckInSession() {
 
                     {/* Compact Stats Bar (Always Visible) */}
                     {displayMeetingId && (
-                        <div className="desk-stats px-3 py-1">
-                            <div className="flex min-h-12 flex-wrap items-center gap-x-2 text-sm font-bold text-slate-900 sm:gap-x-4 sm:text-base">
-                                <span>{showingElection ? '선거' : '출석'}</span>
-                                <div className="desk-counter" role="status" aria-label={(showingElection ? '선거 참여 ' : '총회 성원 ') + displayedTotal + '명'}>
-                                    <FlipNumber value={displayedTotal} colorTheme={showingElection ? 'orange' : 'emerald'} />
+                        <div className="desk-stats px-2.5">
+                            <div className="desk-summary rounded-[18px] px-3 py-3 text-white">
+                                <div className="flex flex-wrap items-center gap-1.5 font-bold tabular-nums min-[375px]:gap-2 sm:gap-4">
+                                    <span>{showingElection ? '선거' : '출석'}</span>
+                                    <div className="desk-counter" role="status" aria-label={(showingElection ? '선거 참여 ' : '총회 성원 ') + displayedTotal + '명'}>
+                                        <FlipNumber value={displayedTotal} colorTheme={showingElection ? 'orange' : 'forest'} />
+                                    </div>
+                                    <span>/ {stats.total}명</span>
+                                    <span className={`border-l border-white/40 pl-2 text-[1.14em] ${showingElection ? 'text-amber-200' : 'text-emerald-200'}`}>{stats.rate}%</span>
+                                    <button aria-expanded={isStatsOpen} onClick={() => setIsStatsOpen(!isStatsOpen)}
+                                        className="ml-auto flex min-h-11 items-center gap-0.5 rounded-xl border border-white/70 bg-white/5 px-1 active:bg-white/20 min-[375px]:px-2">
+                                        {isStatsOpen ? '접기' : '통계'}
+                                        {isStatsOpen ? <ChevronUp size={16} /> : <ChevronDown size={16} />}
+                                    </button>
                                 </div>
-                                <span>/ {stats.total}명</span>
-                                <span className={showingElection ? 'text-orange-700' : 'text-emerald-700'}>{stats.rate}%</span>
-                                <button aria-expanded={isStatsOpen} onClick={() => setIsStatsOpen(!isStatsOpen)}
-                                    className="ml-auto flex min-h-11 items-center gap-1 pl-1 text-sm text-slate-700">
-                                    <span className="border-l border-slate-300 pl-3">{isStatsOpen ? '접기' : '통계'}</span>
-                                    {isStatsOpen ? <ChevronUp size={16} /> : <ChevronDown size={16} />}
-                                </button>
+                                <div role="progressbar" aria-label={showingElection ? '선거 참여율' : '총회 출석률'}
+                                    aria-valuenow={stats.rate} className="mt-2 h-2 overflow-hidden rounded-full bg-white/25">
+                                    <div className={`h-full rounded-full motion-safe:transition-[width] ${showingElection ? 'bg-amber-200' : 'bg-emerald-200'}`}
+                                        style={{ width: stats.rate + '%' }} />
+                                </div>
                             </div>
                             {hasElectionAgenda && (
                                 <div className="flex items-center gap-1 text-xs font-bold">
@@ -782,20 +789,20 @@ function CheckInSession() {
             {dialogOpen && (
                 <div role="dialog" aria-modal="true" aria-labelledby="desk-title" inert={isCancelModalOpen || transitionModal.isOpen}
                     className="desk-overlay z-50 flex items-end justify-center bg-slate-950/50 md:items-center">
-                    <div className="flex w-full max-w-lg flex-col overflow-hidden rounded-t-2xl bg-white shadow-2xl md:rounded-2xl">
-                        <div className="desk-dialog-header shrink-0 border-b border-slate-200 px-4 pb-3 pt-1.5">
+                    <div className="flex w-full max-w-lg flex-col overflow-hidden rounded-t-[26px] bg-white shadow-2xl md:rounded-[26px]">
+                        <div className="desk-dialog-header shrink-0 space-y-2 border-b border-slate-200 px-4 pb-3 pt-2">
                             <div className="mx-auto h-1 w-10 rounded-full bg-slate-300 md:hidden" />
                             <div className="flex items-center justify-between">
-                                <h3 id="desk-title" className="text-xl font-bold text-slate-900">
+                                <h3 id="desk-title" className="text-[22px] font-bold text-slate-950">
                                     {hasElectionAgenda ? '입장 및 선거' : '입장'} {checkInModalMode === 'edit' ? '수정' : '접수'}
                                 </h3>
                                 <button aria-label="창 닫기" disabled={isCheckInSubmitting || isCheckInModalLoading}
-                                    onClick={closeCheckInModal} className="-mr-2 grid size-11 place-items-center text-slate-700"><X size={21} /></button>
+                                    onClick={closeCheckInModal} className="-mr-1 grid size-11 place-items-center rounded-full bg-slate-100 text-slate-800 active:bg-slate-200"><X size={21} /></button>
                             </div>
-                            <div className="flex items-center gap-2 text-lg font-bold text-slate-900">
-                                <span className="border-r border-slate-300 pr-2 text-emerald-700">{selectedCheckInMember.unit}</span>
+                            <div className="flex items-center gap-2 text-xl font-bold text-slate-900">
+                                <span className="text-slate-500">{selectedCheckInMember.unit}</span>
                                 <span>{selectedCheckInMember.name}</span>
-                                {checkInDetail && <span className="ml-auto shrink-0 rounded-md bg-indigo-50 px-2 py-1 text-xs text-indigo-800">
+                                {checkInDetail && <span className="ml-auto shrink-0 rounded-lg bg-violet-100 px-2 py-1 text-xs text-violet-800 min-[375px]:text-sm">
                                     현재 {MEETING_TYPE_LABELS[checkInDetail.meetingType]}
                                 </span>}
                             </div>
@@ -810,7 +817,7 @@ function CheckInSession() {
                             )}
                             <fieldset disabled={isCheckInModalLoading || isCheckInSubmitting} className="min-w-0 space-y-3 disabled:opacity-50">
                                 <section className="space-y-2">
-                                    <h4 className="text-sm font-bold text-slate-800">참석 유형</h4>
+                                    <h4 className="font-bold text-slate-900">참석 유형</h4>
                                     <div className="grid grid-cols-2 gap-2">
                                         {MEETING_TYPE_OPTIONS.map((option) => {
                                             const Icon = option.icon;
@@ -835,11 +842,11 @@ function CheckInSession() {
                                                         };
                                                     })}
                                                     aria-pressed={isActive}
-                                                    className={`flex min-h-14 items-center gap-2 rounded-xl border px-3 text-[15px] font-bold ${isActive ? option.tone + ' ring-1 ring-inset ring-current' : 'border-slate-300 text-slate-800'}`}
+                                                    className="desk-button desk-choice flex min-h-14 items-center gap-1.5 px-2 text-sm min-[360px]:gap-2 min-[360px]:px-3 min-[360px]:text-base"
                                                 >
-                                                    <Icon size={18} aria-hidden />
+                                                    <Icon size={20} aria-hidden className="text-emerald-900" />
                                                     {option.label}
-                                                    {isActive && <Check size={17} className="ml-auto" />}
+                                                    {isActive && <Check size={20} strokeWidth={3} className="ml-auto rounded-full bg-emerald-700 p-1 text-white" />}
                                                 </button>
                                             );
                                         })}
@@ -999,7 +1006,7 @@ function CheckInSession() {
                                         </span>
                                     )}
                                 </div>
-                                {checkInDetail && <button className="min-h-11 text-sm font-bold text-red-700 disabled:opacity-40"
+                                {checkInDetail && <button className="desk-button desk-secondary min-h-11 px-3 text-sm text-red-700"
                                     disabled={!canRegisterForDisplayedMeeting || staleForm} onClick={() => setIsCancelModalOpen(true)}>
                                     접수 취소
                                 </button>}
@@ -1007,11 +1014,12 @@ function CheckInSession() {
                         </div>
 
                         {formWarning && !isCheckInSubmitting && <p role="status" className="bg-amber-50 text-amber-900 text-sm px-4 py-2">{formWarning}</p>}
-                        <div className="desk-dialog-actions flex shrink-0 gap-3 border-t border-slate-200 bg-white p-3 font-bold">
+                        <div className="desk-dialog-actions flex shrink-0 gap-2 bg-white px-3 pb-4 pt-1">
                             <button disabled={isCheckInSubmitting || isCheckInModalLoading} onClick={closeCheckInModal}
-                                className="min-h-12 flex-1 rounded-xl bg-slate-100 text-slate-700 active:bg-slate-200">닫기</button>
+                                className="desk-button desk-secondary min-h-14 flex-1">닫기</button>
                             <button onClick={handleConfirmCheckIn} disabled={isSubmitDisabled}
-                                className="min-h-12 flex-[2] rounded-xl bg-emerald-700 text-white active:bg-emerald-800 disabled:bg-slate-200 disabled:text-slate-500">
+                                className="desk-button desk-primary flex min-h-14 flex-[2] items-center justify-center gap-2 text-lg">
+                                {!isSubmitDisabled && <Check size={21} strokeWidth={3} aria-hidden />}
                                 {isCheckInSubmitting ? '저장 중…' : alreadyRegistered ? '이미 접수됨' : checkInModalMode === 'edit' ? '수정 완료' : '접수 완료'}
                             </button>
                         </div>
