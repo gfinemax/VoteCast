@@ -25,7 +25,7 @@ export default function DecisionConfirmModal({ type, onCancel, onConfirm }) {
                 <div className="text-slate-600 leading-relaxed mb-8 whitespace-pre-line text-[15px]">
                     {isConfirm
                         ? "현재 기록 상태로 안건 의결 결과를 확정하시겠습니까?\n\n이후 실시간 성원이 변동되어도 결과는 영구 고정됩니다."
-                        : "이미 확정된 안건 결과를 취소하시겠습니까?\n\n안건이 다시 실시간 성원 데이터에 연동되어 변동될 수 있습니다."}
+                        : "이 안건의 확정을 취소하고 실시간 성원 집계로 돌아갈까요?\n\n이 안건의 결과를 송출 중이면 즉시 집계 정정 안내로 전환됩니다. 수정한 결과는 다시 확정한 뒤 직접 송출해 주세요."}
                 </div>
                 <div className="flex justify-end gap-2">
                     <button

@@ -120,7 +120,7 @@ test('selecting another agenda or page does not change the published PDF or anno
     assert.equal(publishedProgram({program,currentAgendaId:3}).body,'집계 중');
 });
 
-test('a result requires a frozen vote and stays unchanged after edits or undo', () => {
+test('a prepared result is a detached copy and cannot be prepared again after undo', () => {
     const [a] = meetings();
     const result = makeRundown(a).find(row=>row.kind==='result');
     assert.equal(prepareProgram(result,a),null);
@@ -134,5 +134,8 @@ test('a result requires a frozen vote and stays unchanged after edits or undo', 
     assert.equal(sent.body,'가결');
     assert.equal(sent.revision,0);
     assert.equal(programSettings(sent).projector_mode,'RESULT');
+    const correction = {id:'correction:2',kind:'notice',agendaId:2,title:'투표 집계 정정 안내'};
+    assert.deepEqual(publishedProgram({program:correction,projectorMode:'RESULT',voteData:{resultDeclaration:sent.body}}),correction);
+    assert.equal(showsQuorumFooter(correction),false);
     assert.equal(publishedProgram({projectorMode:'RESULT',currentAgendaId:2,agendas:a.items}).kind,'notice');
 });
