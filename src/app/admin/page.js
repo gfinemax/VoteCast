@@ -5,7 +5,7 @@ import dynamic from 'next/dynamic';
 import Link from 'next/link';
 import { Check, Clock3, PanelLeft, Power, Settings, UserCheck, Users, X } from 'lucide-react';
 import { useStore, useProjectorFeed } from '@/lib/store';
-import { makeRundown, meetingGroups, publishedProgram } from '@/lib/broadcast';
+import { isDecisionMaterial, makeRundown, meetingGroups, moveMaterial, normalizeMaterials, publishedProgram } from '@/lib/broadcast';
 import { getMeetingAdmissionStatus } from '@/lib/storeHelpers';
 import { useProjector } from '@/components/admin/ProjectorContext';
 import VoteControl from '@/components/admin/VoteControl';
@@ -67,7 +67,9 @@ export default function AdminPage() {
     const meeting = groups.find(g=>g.id===preferred) || groups.find(g=>g.id===activeMeetingId) || currentGroup || groups.at(-1);
     const work = meeting?.items.find(a=>a.id===currentAgendaId);
     const cuesByMeeting = voteData.broadcastCues || {};
-    const additions = cuesByMeeting[meeting?.id] || noCues;
+    const stored = cuesByMeeting[meeting?.id] || noCues;
+    const additions = useMemo(() => normalizeMaterials(stored), [stored]);
+    const [moving,setMoving] = useState(false);
     const rows = useMemo(() => makeRundown(meeting,additions), [meeting,additions]);
     const live = publishedProgram(feed);
     const index = rows.findIndex(row=>row.id===live.id);
@@ -119,7 +121,19 @@ export default function AdminPage() {
             if (!opening) setPanel({kind:'finish'});
         } finally { setSaving(false); }
     };
+    const saveOrder = updated => actions.updateVoteData('broadcastCues',{...cuesByMeeting,[meeting.id]:updated});
+    const reorder = async (id, direction) => {
+        if (moving) return;
+        const updated = moveMaterial(additions,id,direction);
+        if (updated===additions) return;
+        setMoving(true);
+        setError('');
+        try { await saveOrder(updated); }
+        catch { setError('자료 순서를 저장하지 못했습니다. 연결 상태를 확인하세요.'); }
+        finally { setMoving(false); }
+    };
     const saveCue = async cue => {
+        if (moving) throw new Error('자료 순서를 저장하고 있습니다. 잠시 후 다시 시도하세요.');
         if (panel.meetingId!==meeting.id || (cue && !rows.some(row=>row.id===cue.after))) {
             throw new Error('총회 또는 진행 순서가 변경되었습니다. 다시 열어 주세요.');
         }
@@ -130,7 +144,7 @@ export default function AdminPage() {
             const pos = old && old.after===cue.after ? additions.findIndex(item=>item.id===old.id) : updated.length;
             updated.splice(pos,0,cue);
         }
-        await actions.updateVoteData('broadcastCues',{...cuesByMeeting,[meeting.id]:updated});
+        await saveOrder(updated);
         setNext(cue?.id || old?.after || null);
         close();
     };
@@ -165,9 +179,9 @@ export default function AdminPage() {
             {state.dataConnectionError && state.lastDataSyncAt && <span className="ml-2">마지막 동기화 {new Date(state.lastDataSyncAt).toLocaleString('ko-KR')}</span>}
             {error && <button className="ml-3" onClick={()=>setError('')}>닫기</button>}</div>}
         <div className="vc-columns">
-            {!collapsed && <Rundown key={meeting?.id} {...{meeting,rows,selected,work,live,choose,tallyUrl,manageReports,addMaterial}} connected={connected && !offline && !!feed}
+            {!collapsed && <Rundown key={meeting?.id} {...{meeting,rows,selected,work,live,choose,tallyUrl,manageReports,addMaterial,reorder,moving}} connected={connected && !offline && !!feed}
                 edit={row=>setPanel({kind:'edit',row,meetingId:meeting.id,
-                    folder:row?.report && row.kind==='slides' ? rows.find(r=>r.id===row.after) : null})}
+                    folder:row?.kind==='slides' && (row.report || isDecisionMaterial(row)) ? rows.find(r=>r.id===row.after) : null})}
                 manage={()=>setPanel({kind:'manage',originalId:currentAgendaId})}/>}
             <BroadcastDesk key={meeting?.id || 'empty'} {...{meeting,rows,selected,live,feed,offline,connected,projector}} work={reporting ? null : work}
                 onPrepare={choose} onPublished={async program=>{
@@ -216,7 +230,7 @@ export default function AdminPage() {
         {panel?.kind==='reports' && <Modal title="보고안건 관리" onClose={close}>
             <ReportEditor meeting={panel.meeting} groups={groups} save={saveReports} close={close}/>
         </Modal>}
-        {panel?.kind==='edit' && meeting && <Modal title={(panel.folder?'보고 발표 자료':'안내 및 자료')+(panel.row?' 편집':' 추가')} onClose={close}>
+        {panel?.kind==='edit' && meeting && <Modal title={(panel.folder?.agenda?'의결안건 발표 자료':panel.folder?'보고 발표 자료':'안내 및 자료')+(panel.row?' 편집':' 추가')} onClose={close}>
             <CueEditor initial={panel.row} folder={panel.folder} rows={rows} after={selected?.after || selected?.id} onSave={saveCue} onClose={close}/>
         </Modal>}
         {panel?.kind==='finish' && <Modal title="출석 접수 마감" onClose={close}>

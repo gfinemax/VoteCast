@@ -4,6 +4,7 @@ import { readFile } from 'node:fs/promises';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { defaultRule, quorumReport } from '../src/lib/quorum.js';
+import { makeRundown, materialCueId, prepareProgram } from '../src/lib/broadcast.js';
 import { getAgendaAttendanceDisplayStats, getMeetingAttendanceStats } from '../src/lib/voteCalculations.js';
 
 test('Supabase migration, role boundaries, atomic check-in, aggregate and frozen vote guards', async t => {
@@ -641,6 +642,17 @@ test('Supabase migration, role boundaries, atomic check-in, aggregate and frozen
         assert.equal(election.displayStats.quorumScope,'election');
         assert.equal(election.displayStats.total,37);
         assert.equal('fixed' in election.displayStats,false);
+        const meeting = {id:5,title:'총회',items:[{id:7,type:'election',title:'선거'}]};
+        const anchor = makeRundown(meeting).find(row=>row.kind==='slides');
+        const pdf = {id:materialCueId(anchor,'slides'),after:anchor.id,kind:'slides',title:'자료',src:'public.pdf',page:3};
+        await publish(prepareProgram(makeRundown(meeting,[pdf]).find(row=>row.custom),meeting));
+        const presentation = await feed();
+        assert.equal(presentation.currentAgendaId,7);
+        assert.equal(presentation.displayStats.quorumScope,'election');
+        assert.equal(presentation.displayStats.total,37);
+        assert.equal(presentation.program.page,3);
+        assert.equal(presentation.program.src,pdf.src);
+        assert.doesNotMatch(JSON.stringify(presentation),/private cue/);
         await publish({kind:'notice',id:'5:6:count',agendaId:6});
         await db.exec('update system_settings set current_agenda_id=7');
         assert.equal((await feed()).displayStats.total,58);

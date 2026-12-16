@@ -21,13 +21,41 @@ export function copyReports(reports) {
     return reports.map(({ title }) => ({ id: crypto.randomUUID(), title, page: null, done: false }));
 }
 
-// Use the existing report PDF format so the projector follows the published meeting.
+// The projector RPC recognises this existing PDF cue format. The published
+// agendaId, not the "report" token, selects the meeting or decision quorum.
 export function materialCueId(anchor, kind, previousId) {
-    const reportSlide = !!anchor.report && kind === 'slides';
-    const wasReportSlide = previousId?.includes(':report:') && previousId.endsWith(':pdf');
-    if (previousId && reportSlide === wasReportSlide) return previousId;
-    const id = crypto.randomUUID();
-    return reportSlide ? anchor.id.split(':')[0] + ':report:' + id + ':pdf' : id;
+    const folderSlide = kind === 'slides' && (anchor.report || (anchor.agenda && anchor.kind === 'slides'));
+    const wasFolderSlide = previousId?.includes(':report:') && previousId.endsWith(':pdf');
+    if (folderSlide) {
+        if (wasFolderSlide) return previousId;
+        return anchor.id.split(':')[0] + ':report:' + (previousId || crypto.randomUUID()) + ':pdf';
+    }
+    return previousId && !wasFolderSlide ? previousId : crypto.randomUUID();
+}
+
+export function isDecisionMaterial(cue) {
+    return cue.kind === 'slides' && /^[0-9]+:[0-9]+:slides$/.test(cue.after);
+}
+
+// Older PDFs inserted through the global + menu have bare UUIDs.
+export function normalizeMaterials(additions) {
+    return additions.map(cue => {
+        if (!isDecisionMaterial(cue) || !/^[a-f0-9-]{36}$/.test(cue.id)) return cue;
+        return { ...cue, id: cue.after.split(':')[0] + ':report:' + cue.id + ':pdf' };
+    });
+}
+
+export function moveMaterial(additions, id, direction) {
+    const index = additions.findIndex(cue => cue.id === id);
+    const cue = additions[index];
+    if (!cue || !isDecisionMaterial(cue) || ![-1,1].includes(direction)) return additions;
+    for (let i = index + direction; i >= 0 && i < additions.length; i += direction) {
+        if (additions[i].after !== cue.after || additions[i].kind !== 'slides') continue;
+        const updated = [...additions];
+        [updated[index], updated[i]] = [updated[i], updated[index]];
+        return updated;
+    }
+    return additions;
 }
 
 export function pastReportIds(rows, liveId) {
@@ -48,7 +76,8 @@ export function makeRundown(meeting, additions = []) {
         const id = meeting.id + ':' + key;
         rows.push({ id, label, kind, title, body, agenda, section, report });
         for (const cue of additions.filter(item => item.after === id)) {
-            rows.push({ ...cue, label: cue.title, custom: true, section, report });
+            const parent = agenda && isDecisionMaterial(cue) ? {agenda} : {};
+            rows.push({ ...cue, ...parent, label: cue.title, custom: true, section, report });
         }
     };
     push('intro', '개회 전 안내', 'notice', '잠시 후 총회를 시작합니다', '휴대전화를 진동으로 전환해 주세요.');
@@ -87,8 +116,8 @@ export function makeRundown(meeting, additions = []) {
     // Preserve custom announcements if their original parent agenda was removed.
     const known = new Set(rows.map(row => row.id));
     for (const cue of additions) {
-        // Never play an attachment from a deleted report during closing.
-        if (cue.kind === 'slides' && cue.after?.includes(':report:')) continue;
+        // Never play an attachment from a deleted folder during closing.
+        if (isDecisionMaterial(cue) || (cue.kind === 'slides' && cue.after?.includes(':report:'))) continue;
         if (!known.has(cue.id)) rows.splice(rows.findIndex(row=>row.id===meeting.id+':end'), 0, { ...cue, label: cue.title, custom: true, section });
     }
     return rows;

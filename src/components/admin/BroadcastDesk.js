@@ -4,7 +4,7 @@ import { useCallback, useEffect, useEffectEvent, useRef, useState } from 'react'
 import { ChevronLeft, ChevronRight, Coffee, ExternalLink, FileText, Lock, Maximize2, Monitor, MonitorOff, Play, Radio, Users, X } from 'lucide-react';
 import { useStore, getMeetingAttendanceStats, getAgendaAttendanceDisplayStats, getExcludedMemberIds } from '@/lib/store';
 import { configuredRule, specialLabel, evaluateQuorum } from '@/lib/quorum';
-import { isCorrectionFor, prepareProgram, showsQuorumFooter } from '@/lib/broadcast';
+import { isCorrectionFor, isDecisionMaterial, prepareProgram, showsQuorumFooter } from '@/lib/broadcast';
 import { shouldHandleGlobalShortcut } from './keyboardScope';
 import ProgramScreen from '@/components/ProgramScreen';
 import AudioPlayer from './AudioPlayer';
@@ -53,7 +53,8 @@ export default function BroadcastDesk({ meeting, rows, selected, work, live, fee
     const [zoom,setZoom] = useState(null);
     const [busy,setBusy] = useState(false);
     const sending = useRef(false);
-    const page = pageOverride?.id === selected?.id ? pageOverride?.page : null;
+    const page = pageOverride && pageOverride.id===selected?.id && pageOverride.src===selected.src &&
+        pageOverride.start===selected.page ? pageOverride.page : null;
     const preview = prepareProgram(selected,meeting,page);
     const liveMax = liveCount?.src === live.src ? liveCount?.count : 0;
     const nextMax = previewCount?.src === preview?.src ? previewCount?.count : 0;
@@ -72,7 +73,9 @@ export default function BroadcastDesk({ meeting, rows, selected, work, live, fee
     const label = selected?.agenda ? selected.agenda.title+' · '+selected.label : selected?.label;
     const slides = selected?.section==='reports'
         ? selected.kind==='slides' ? selected : rows.find(row=>row.kind==='slides' && row.report && row.report.id===selected.report?.id)
-        : rows.find(row=>row.kind==='slides' && row.agenda && row.agenda.id===work?.id);
+        : selected && isDecisionMaterial(selected) ? selected
+        : rows.find(row=>isDecisionMaterial(row) && row.agenda?.id===work?.id)
+            || rows.find(row=>row.kind==='slides' && row.agenda && row.agenda.id===work?.id);
     const quorum = rows.find(row=>row.kind==='quorum' && row.agenda?.id===work?.id)
         || rows.find(row=>row.kind==='quorum' && row.agenda?.type===work?.type)
         || rows.find(row=>row.kind==='quorum');
@@ -123,7 +126,7 @@ export default function BroadcastDesk({ meeting, rows, selected, work, live, fee
             moveLive(live.page+(e.key==='ArrowRight'?1:-1));
             return;
         }
-        if (e.key==='2' && slides?.report && (slides!==selected || !nextMax || preview.page>nextMax)) {
+        if (e.key==='2' && (slides?.report || slides?.custom) && (slides!==selected || !nextMax || preview.page>nextMax)) {
             select(slides);
             return;
         }
@@ -177,7 +180,7 @@ export default function BroadcastDesk({ meeting, rows, selected, work, live, fee
                 </button>
                 <div className="min-w-0 flex-1">
                     <p className="line-clamp-2 font-medium break-keep">{label || '총회와 안건을 등록하세요'}</p>
-                    {preview?.kind==='slides' ? <PageControls page={preview.page} max={nextMax} change={value=>setPage({id:selected.id,page:value})}/> :
+                    {preview?.kind==='slides' ? <PageControls page={preview.page} max={nextMax} change={value=>setPage({id:selected.id,src:selected.src,start:selected.page,page:value})}/> :
                         <p className="mt-1 text-xs text-slate-300">{!mediaReady?mediaMessage:resultLocked?'확정 후 송출 가능':selected?.report?'보고 제목':preview?.kind==='result'?'확정 결과':preview?.kind==='quorum'?'실시간 출석 집계':preview?.title !== label ? preview?.title : ''}</p>}
                 </div>
                 <button className="vc-send" disabled={!preview || !mediaReady || locked || (preview.kind==='slides' && (!nextMax || preview.page>nextMax))}
@@ -186,7 +189,7 @@ export default function BroadcastDesk({ meeting, rows, selected, work, live, fee
         </section>
         <div className="vc-quick">
             <button disabled={!quorum} title="성원 현황 준비 · 3 키로 즉시 송출" onClick={()=>select(quorum)}><Users/>성원 현황</button>
-            <button disabled={!slides} title="현재 안건 발표 자료 준비 · 2 키로 즉시 송출" onClick={()=>select(slides)}><FileText/>발표 자료</button>
+            <button disabled={!slides} title="현재 안건 발표 자료 준비 · 미리보기 확인 후 2 키로 송출" onClick={()=>select(slides)}><FileText/>발표 자료</button>
             <button disabled={!pause} onClick={()=>select(pause)}><Coffee/>휴식 안내</button>
             <button disabled={locked} onClick={()=>send({kind:'blank',label:'화면 가림'},false)}><MonitorOff/>화면 가림</button>
         </div>

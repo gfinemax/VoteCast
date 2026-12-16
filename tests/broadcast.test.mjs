@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { copyReports, isCorrectionFor, makeRundown, materialCueId, meetingGroups, pastReportIds, prepareProgram, programSettings, publishedProgram, showsQuorumFooter } from '../src/lib/broadcast.js';
+import { copyReports, isCorrectionFor, makeRundown, materialCueId, meetingGroups, moveMaterial, normalizeMaterials, pastReportIds, prepareProgram, programSettings, publishedProgram, showsQuorumFooter } from '../src/lib/broadcast.js';
 
 const meetings = () => meetingGroups([
     { id:1, type:'folder', title:'A', presentation_source:'master.pdf' },
@@ -104,6 +104,57 @@ test('report folders keep their materials across reordering and progress follows
     assert.equal(reordered.find(r=>r.id===anchor.id).body,'제01호 보고');
     meeting.report_items = [first];
     assert.equal(makeRundown(meeting,files).some(row=>row.custom),false);
+});
+
+test('decision attachments keep their own PDF pages, quorum and position across edits and reordering', () => {
+    const [meeting] = meetings();
+    const original = makeRundown(meeting);
+    const [anchor,other] = original.filter(row=>row.kind==='slides');
+    const file = (row,title,page) => ({ id:materialCueId(row,'slides'),kind:'slides',after:row.id,title,page,src:title+'.pdf' });
+    const a = file(anchor,'개요',3);
+    const b = file(anchor,'상세',5);
+    const election = file(other,'선거',2);
+    const notice = {id:'notice',kind:'notice',after:anchor.id,title:'참고'};
+    const additions = [a,election,notice,b];
+    const rows = makeRundown(meeting,additions);
+    assert.deepEqual(rows.filter(row=>!row.custom),original);
+    assert.deepEqual(rows.filter(row=>row.agenda?.id===2).map(row=>row.id),
+        [anchor.id,a.id,b.id,'1:2:quorum','1:2:vote','1:2:count','1:2:result']);
+    const published = prepareProgram(rows.find(row=>row.id===a.id),meeting);
+    assert.equal(published.agendaId,2);
+    assert.equal(published.page,3);
+    assert.equal(published.src,'개요.pdf');
+    assert.ok(showsQuorumFooter(published));
+    assert.equal(prepareProgram(rows.find(row=>row.id===election.id),meeting).agendaId,3);
+    assert.equal(materialCueId(anchor,'slides',a.id),a.id);
+    assert.equal(moveMaterial(additions,a.id,-1),additions);
+    assert.equal(moveMaterial(additions,b.id,1),additions);
+    assert.equal(moveMaterial(additions,election.id,1),additions);
+    const moved = moveMaterial(additions,b.id,-1);
+    assert.deepEqual(moved,[b,election,notice,a]);
+    assert.deepEqual(moveMaterial(moved,b.id,1),additions);
+    const saved = JSON.parse(JSON.stringify(moved));
+    Object.assign(saved[3],{page:6,src:'교체.pdf'});
+    meeting.items.reverse();
+    const next = makeRundown(meeting,saved);
+    assert.deepEqual(next.filter(row=>row.custom && row.agenda?.id===2).map(row=>row.id),[b.id,a.id]);
+    assert.equal(prepareProgram(next.find(row=>row.id===a.id),meeting).page,6);
+    assert.equal(published.src,'개요.pdf');
+    assert.equal(published.page,3);
+    meeting.items.pop();
+    assert.deepEqual(makeRundown(meeting,saved).filter(row=>row.custom).map(row=>row.id),[election.id,notice.id]);
+});
+
+test('existing custom PDFs on the agenda description gain the quorum footer and retain a stable ID', () => {
+    const [meeting] = meetings();
+    const legacy = {id:crypto.randomUUID(),after:'1:3:slides',kind:'slides',title:'자료',src:'old.pdf',page:4};
+    const [cue] = normalizeMaterials([legacy]);
+    assert.deepEqual(normalizeMaterials([cue]),[cue]);
+    const program = prepareProgram(makeRundown(meeting,[cue]).find(row=>row.custom),meeting);
+    assert.equal(program.agendaId,3);
+    assert.ok(showsQuorumFooter(program));
+    assert.equal(program.src,legacy.src);
+    assert.equal(program.page,4);
 });
 
 test('selecting another agenda or page does not change the published PDF or announcement', () => {

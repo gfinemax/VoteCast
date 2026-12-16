@@ -60,6 +60,9 @@
 .vc-report { gap:3px; padding-right:4px; }
 .vc-add-material { margin-left:16px; padding:10px 17px; font-size:13px; color:#1d4ed8; border-left:1px solid var(--line); }
 .vc-add-material:hover { background:#eff6ff; }
+.vc-material { flex-wrap:wrap; row-gap:0; }
+.vc-material > .vc-row button { padding:5px; border:1px solid var(--line); border-radius:6px; background:white; }
+.vc-material > .vc-row button:disabled { opacity:.3; }
 .vc-live-tag { margin-left:auto; font: bold 10px Arial; white-space:nowrap; border-radius:4px; padding:3px 5px; background:#068961; color:white; }
 .vc-tally { border:1px solid #cbd6e7; padding:15px 12px; border-radius:10px; font-weight:600; background:#f8faff; }
 .vc-desk { display:flex; flex-direction:column; gap:clamp(7px,1.1vh,16px); padding:clamp(12px,1.55vh,22px) var(--space); background:linear-gradient(130deg,#101e37,#0d182d 60%,#101c36); color:#e2e8f0; overflow:auto; min-width:0; }

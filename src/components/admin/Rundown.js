@@ -1,15 +1,15 @@
 'use client';
 
 import { useEffect, useRef, useState } from 'react';
-import { Calculator, Check, ChevronDown, ChevronRight, Coffee, Flag, Folder, FolderOpen, Gavel, ImageIcon, Lock, Megaphone, Mic, Monitor, Pencil, PlaySquare, Plus, Settings2, Users, Vote } from 'lucide-react';
+import { Calculator, Check, ChevronDown, ChevronRight, ChevronUp, Coffee, FileText, Flag, Folder, FolderOpen, Gavel, ImageIcon, Lock, Megaphone, Mic, Monitor, Pencil, PlaySquare, Plus, Settings2, Users, Vote } from 'lucide-react';
 import Link from 'next/link';
-import { pastReportIds } from '@/lib/broadcast';
+import { isDecisionMaterial, pastReportIds } from '@/lib/broadcast';
 
 const icons = { intro:Megaphone, open:Gavel, greet:Mic, vote:Vote, count:Monitor, result:Monitor, quorum:Users, break:Coffee,
     end:Flag, slides:Monitor, video:PlaySquare, image:ImageIcon };
 
 export default function Rundown({ meeting, rows, selected, work, live, connected, choose, edit, manage, tallyUrl,
-    manageReports, addMaterial }) {
+    manageReports, addMaterial, reorder, moving }) {
     const [expanded,setExpanded] = useState({});
     const [folded,setFolded] = useState({});
     const list = useRef(null);
@@ -26,6 +26,17 @@ export default function Rundown({ meeting, rows, selected, work, live, connected
     const current = selected?.agenda?.id ?? rows.find(r=>r.id===selected?.after)?.agenda?.id ?? work?.id;
     const liveRow = rows.find(row=>row.id===live?.id);
     const past = pastReportIds(rows,live?.id);
+    const materials = new Map();
+    for (const row of rows) {
+        if (!isDecisionMaterial(row)) continue;
+        if (!materials.has(row.after)) materials.set(row.after,[]);
+        materials.get(row.after).push(row);
+    }
+    function addButton(anchor) {
+        return <button className="vc-row vc-add-material" disabled={moving} onClick={()=>addMaterial(anchor)}>
+            <Plus size={15}/>발표 자료 추가
+        </button>;
+    }
     function renderReport(row) {
         const id = row.report.id;
         const active = liveRow?.report?.id===id;
@@ -48,19 +59,20 @@ export default function Rundown({ meeting, rows, selected, work, live, connected
             </div>
             {open && <>
                 {rows.filter(child=>child.report?.id===id).map(renderRow)}
-                <button className="vc-row vc-add-material" onClick={()=>addMaterial(row)}>
-                    <Plus size={15}/>발표 자료 추가
-                </button>
+                {addButton(row)}
             </>}
         </div>;
     }
     function renderRow(row) {
         const item = row.agenda;
         const reportTitle = row.report && !row.custom && row.kind==='notice';
-        const isGroup = item && row.id.endsWith(':slides');
+        const isGroup = item && !row.custom && row.kind==='slides';
+        const files = materials.get(isGroup ? row.id : row.after);
+        const material = isDecisionMaterial(row);
+        const addAfter = isGroup && !files ? row : material && row===files.at(-1) ? rows.find(r=>r.id===row.after) : null;
         const isChild = item || (row.custom && rows.find(r=>r.id===row.after)?.agenda);
         const key = row.custom || row.report ? row.kind : row.id.split(':').at(-1);
-        const Icon = icons[key] || Megaphone;
+        const Icon = material ? FileText : icons[key] || Megaphone;
         const active = row.id === live?.id;
         const prepared = selected?.id===row.id;
         const open = isChild && (expanded[isChild.id] ?? (current===isChild.id || live?.agendaId===isChild.id));
@@ -78,16 +90,24 @@ export default function Rundown({ meeting, rows, selected, work, live, connected
                     {open?<ChevronDown size={15}/>:<ChevronRight size={15}/>}
                 </button>
             </div>}
-            {(!isChild || open) && <div className={'vc-cue '+(isChild || row.report?'vc-child ':'')+(active?'vc-current':prepared?'vc-selected':past.has(row.report?.id)?'vc-past':'')}>
+            {(!isChild || open) && <div className={'vc-cue '+(material?'vc-material ':'')+(isChild || row.report?'vc-child ':'')+(active?'vc-current':prepared?'vc-selected':past.has(row.report?.id)?'vc-past':'')}>
                 <button className="flex min-w-0 flex-1 items-center gap-2.5 text-left" onClick={()=>choose(row)} aria-pressed={prepared} title={row.label}>
                     {row.kind==='result' && !item?.vote_snapshot ? <Lock size={15}/> : <Icon size={16}/>}
-                    <span className={row.report?'break-keep [overflow-wrap:anywhere]':'truncate'}>{reportTitle?'보고 제목':row.label}</span>
+                    <span className={row.report || material?'break-keep [overflow-wrap:anywhere]':'truncate'}>{reportTitle?'보고 제목':row.label}</span>
                     {active ? <span className="vc-live-tag">{connected?'● LIVE':'선택됨'}</span>
                         : prepared ? <span className="ml-auto shrink-0 text-xs text-blue-700">준비</span>
                         : null}
                 </button>
-                {row.custom && <button aria-label="자료 편집" className="p-1 text-slate-500" onClick={()=>edit(row)}><Pencil size={14}/></button>}
+                {row.custom && <button aria-label="자료 편집" title="자료 편집" disabled={moving} className="p-1 text-slate-500" onClick={()=>edit(row)}><Pencil size={14}/></button>}
+                {material && files.length>1 && <div className="vc-row w-full justify-end pb-1 text-xs text-slate-500">
+                    <span className="mr-auto">{row.page || 1}쪽부터</span>
+                    <button aria-label={row.title+' 위로 이동'} title="위로 이동" disabled={moving || row===files[0]}
+                        onClick={()=>reorder(row.id,-1)}><ChevronUp size={16}/></button>
+                    <button aria-label={row.title+' 아래로 이동'} title="아래로 이동" disabled={moving || row===files.at(-1)}
+                        onClick={()=>reorder(row.id,1)}><ChevronDown size={16}/></button>
+                </div>}
             </div>}
+            {open && addAfter && addButton(addAfter)}
         </div>;
     }
     return <aside className="vc-rundown">
