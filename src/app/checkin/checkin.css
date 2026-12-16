@@ -28,6 +28,24 @@
     touch-action: manipulation;
 }
 
+.checkin-desk .desk-fullscreen {
+    min-width: 44px;
+    min-height: 44px;
+    border: none;
+    background: transparent;
+    box-shadow: none;
+}
+
+.desk-counter .perspective-1000 {
+    width: 1.85rem;
+    height: 2.5rem;
+    box-shadow: none;
+}
+
+.desk-counter .perspective-1000 span {
+    font-size: 1.625rem;
+}
+
 .checkin-desk .desk-overlay {
     position: absolute;
     inset: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
@@ -41,7 +59,7 @@
 
 /* Leave room for the active field and results with the keyboard open. */
 @container desk (height < 420px) {
-    .desk-stats {
+    .desk-stats, .desk-tabs {
         display: none;
     }
 }
@@ -57,7 +75,7 @@
 }
 
 @container desk (height < 280px) {
-    .desk-dialog-header h3, .desk-dialog-header .rounded-full {
+    .desk-dialog-header > div:first-child, .desk-dialog-header > div:nth-child(2) {
         display: none;
     }
 }
