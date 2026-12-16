@@ -340,6 +340,31 @@ test('Supabase migration, role boundaries, atomic check-in, aggregate and frozen
         assert.equal(projected.direct,election.direct);
     });
 
+    await t.test('two desks share one admission per member and the published quorum follows saved rows', async () => {
+        await assume('admin');
+        await db.exec(`update system_settings set projector_data='{"program":{"kind":"quorum","agendaId":5}}'`);
+        const totals = async () => {
+            await assume('projector');
+            const stats = (await row('select public.votecast_projector() as feed')).feed.displayStats;
+            await assume('checkin');
+            return [stats.total, stats.direct, stats.proxy];
+        };
+        assert.deepEqual(await totals(), [58, 58, 0]);
+        const admit = (id, type) => db.query("select public.votecast_admit('new',5,$1,$2)", [id, type]);
+        const [first, second] = await Promise.allSettled([admit(61, 'direct'), admit(61, 'proxy')]);
+        assert.equal(first.status, 'fulfilled');
+        assert.equal(second.reason?.code, 'VC001');
+        assert.deepEqual(await totals(), [59, 59, 0]);
+        await admit(62, 'proxy');
+        assert.deepEqual(await totals(), [60, 59, 1]);
+        const records = (await db.query('select member_id, id::text, type from attendance where meeting_id=5 and member_id in (61,62) order by member_id')).rows;
+        assert.deepEqual(records.map(r => r.type), ['direct', 'proxy']);
+        for (const r of records) {
+            await db.query("select public.votecast_admit('cancel',5,$1,expected_id=>$2)", [r.member_id, r.id]);
+        }
+        assert.deepEqual(await totals(), [58, 58, 0]);
+    });
+
     await t.test('only the published program reaches the projector and voting changes do not replace it', async () => {
         const publish = program => db.query("update system_settings set projector_data=jsonb_build_object('program',$1::jsonb) where id=1",[JSON.stringify(program)]);
         const feed = async () => (await row('select public.votecast_projector() as feed')).feed;

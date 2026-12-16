@@ -5,14 +5,19 @@ import { Maximize, Minimize } from 'lucide-react';
 
 export default function FullscreenToggle({ className = "", iconOnly = false }) {
     const [isFullscreen, setIsFullscreen] = useState(false);
+    const [available, setAvailable] = useState(false);
 
     useEffect(() => {
         const handleFullscreenChange = () => {
+            setAvailable(!!document.fullscreenEnabled && !!document.documentElement.requestFullscreen);
             setIsFullscreen(!!document.fullscreenElement);
         };
+        handleFullscreenChange();
         document.addEventListener("fullscreenchange", handleFullscreenChange);
         return () => document.removeEventListener("fullscreenchange", handleFullscreenChange);
     }, []);
+
+    if (!available) return null;
 
     const toggleFullscreen = () => {
         if (!document.fullscreenElement) {
@@ -62,7 +67,8 @@ export default function FullscreenToggle({ className = "", iconOnly = false }) {
             {/* Mobile Button (Icon Only) */}
             <button
                 onClick={toggleFullscreen}
-                className={`md:hidden p-2 bg-slate-100 text-slate-600 rounded-lg shadow-sm border border-slate-200 ${className}`}
+                aria-label={isFullscreen ? '전체화면 종료' : '전체화면'}
+                className={`md:hidden p-3 bg-slate-100 text-slate-600 rounded-lg shadow-sm border border-slate-200 ${className}`}
             >
                 {isFullscreen ? <Minimize size={18} /> : <Maximize size={18} />}
             </button>

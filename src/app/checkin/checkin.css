@@ -1,0 +1,47 @@
+.checkin-desk {
+    position: fixed;
+    inset: 0 0 auto;
+    height: 100vh;
+    height: 100dvh;
+    padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+    container: desk / size;
+    overflow: hidden;
+}
+
+.checkin-desk button {
+    touch-action: manipulation;
+}
+
+.checkin-desk .desk-overlay {
+    position: absolute;
+    inset: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+}
+
+.checkin-desk .desk-overlay > div {
+    max-height: 100%;
+    overscroll-behavior: contain;
+    overflow-wrap: anywhere;
+}
+
+/* Leave room for the active field and results with the keyboard open. */
+@container desk (height < 420px) {
+    .desk-stats {
+        display: none;
+    }
+}
+
+@container desk (height < 500px) {
+    .desk-dialog-header, .desk-dialog-actions {
+        padding: 0.5rem 0.75rem;
+    }
+
+    .desk-dialog-actions button {
+        padding: 0.75rem 0.5rem;
+    }
+}
+
+@container desk (height < 280px) {
+    .desk-dialog-header h3, .desk-dialog-header .rounded-full {
+        display: none;
+    }
+}

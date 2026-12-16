@@ -1,6 +1,8 @@
 'use client';
 
-import React, { useState, useMemo } from 'react';
+import React, { useEffect, useState, useMemo } from 'react';
+import { useDeskViewport } from './useDeskViewport';
+import './checkin.css';
 import Link from 'next/link';
 import { useStore } from '@/lib/store';
 import {
@@ -182,10 +184,17 @@ export default function CheckInPage() {
 }
 
 function CheckInSession() {
+    const deskRef = useDeskViewport();
     const { state, actions } = useStore();
     const { members, attendance, activeMeetingId, agendas, voteData, mailElectionVotes, currentAgendaId, dataConnectionError, lastDataSyncAt } = state; // activeMeetingId is Global
 
     const [searchTerm, setSearchTerm] = useState("");
+    const [receipt, setReceipt] = useState('');
+    useEffect(() => {
+        if (!receipt) return;
+        const timer = window.setTimeout(() => setReceipt(''), 3000);
+        return () => window.clearTimeout(timer);
+    }, [receipt]);
     const [counterMode, setCounterMode] = useState("general"); // 'general' | 'election'
 
     const [isStatsOpen, setIsStatsOpen] = useState(false);
@@ -368,12 +377,10 @@ function CheckInSession() {
     const displayedDirect = showingElection ? stats.electionDirect : stats.directCount;
 
     const filteredMembers = useMemo(() => {
-        if (!searchTerm) return activeMembers;
-        return activeMembers.filter(m =>
-            String(m.name || '').includes(searchTerm) ||
-            String(m.unit || '').includes(searchTerm) ||
-            String(m.proxy || '').includes(searchTerm)
-        );
+        const normalize = value => String(value ?? '').normalize('NFC').replace(/\s+/g, '');
+        const query = normalize(searchTerm);
+        if (!query) return activeMembers;
+        return activeMembers.filter(m => [m.name, m.unit, m.proxy].some(value => normalize(value).includes(query)));
     }, [activeMembers, searchTerm]);
 
 
@@ -476,6 +483,7 @@ function CheckInSession() {
     const [isCancelModalOpen, setIsCancelModalOpen] = useState(false);
     const [cancelRecord, setCancelRecord] = useState(null);
     const cancelMemberId = cancelRecord?.member_id;
+    const cancelMember = members.find(member => member.id === cancelMemberId);
     const staleCancel = !!cancelRecord && attendanceRecordByMemberId.get(cancelMemberId)?.id !== cancelRecord.id;
 
     const electionAgendaIdSet = useMemo(
@@ -520,7 +528,10 @@ function CheckInSession() {
         !activeMemberIdSet.has(checkInForm.memberId)
         || (checkInModalMode === 'edit' ? !latestRecord || checkInDetail?.attendanceRecord.id !== latestRecord.id : !!latestRecord)
     );
-    const formWarning = dataConnectionError || (staleForm ? '다른 단말에서 접수 또는 명부가 변경되었습니다. 창을 닫고 다시 확인하세요.' : null);
+    const alreadyRegistered = checkInModalMode === 'create' && !!latestRecord;
+    const formWarning = dataConnectionError || (alreadyRegistered
+        ? '이미 접수된 조합원입니다. 먼저 저장된 접수 내역을 유지합니다.'
+        : staleForm ? '다른 단말에서 접수 또는 명부가 변경되었습니다. 창을 닫고 다시 확인하세요.' : null);
     const isSubmitDisabled = (
         !canRegisterForDisplayedMeeting || staleForm
         || !checkInForm.memberId
@@ -577,10 +588,20 @@ function CheckInSession() {
                 ? await actions.replaceCheckInMember(checkInForm.memberId, payload)
                 : await actions.checkInMember(checkInForm.memberId, payload);
 
-            if (result?.ok === false) {
-                throw (result.error || new Error(checkInModalMode === 'edit' ? '접수 수정에 실패했습니다.' : '접수 처리에 실패했습니다.'));
+            if (result?.error?.code === 'VC001') {
+                // The store has already refreshed the shared list after the conflicting save.
+                setReceipt(checkInModalMode === 'create'
+                    ? `${selectedCheckInMember.unit} · 이미 접수됨`
+                    : '접수 내역이 바뀌었습니다. 다시 확인하세요.');
+                closeCheckInModal();
+                return;
+            }
+            if (!result?.ok) {
+                throw (result?.error || new Error(checkInModalMode === 'edit' ? '접수 수정에 실패했습니다.' : '접수 처리에 실패했습니다.'));
             }
 
+            setReceipt(`${selectedCheckInMember.unit} · ${checkInModalMode === 'edit' ? '접수 수정 완료' : '접수 완료'}`);
+            setSearchTerm('');
             closeCheckInModal();
         } catch (error) {
             if (isAbortError(error)) return;
@@ -663,11 +684,12 @@ function CheckInSession() {
     };
 
     const handleConfirmCancelCheckIn = async () => {
-        if (!cancelRecord || !canRegisterForDisplayedMeeting || staleCancel || isCheckInSubmitting) return;
+        if (!cancelRecord || !cancelMember || !canRegisterForDisplayedMeeting || staleCancel || isCheckInSubmitting) return;
         setIsCheckInSubmitting(true);
         try {
             const result = await actions.cancelCheckInMember(cancelMemberId, cancelRecord.meeting_id, cancelRecord.id);
             if (!result.ok) return alert(result.error?.message || '접수 취소에 실패했습니다.');
+            setReceipt(`${cancelMember.unit} · 접수 취소 완료`);
             setIsCancelModalOpen(false);
             setCancelRecord(null);
         } finally {
@@ -675,27 +697,22 @@ function CheckInSession() {
         }
     };
 
-    const cancelMember = useMemo(
-        () => members.find((member) => member.id === cancelMemberId) || null,
-        [cancelMemberId, members]
-    );
-
     return (
-        <div className="flex flex-col h-dvh bg-slate-100 font-sans">
+        <div ref={deskRef} className="checkin-desk flex flex-col bg-slate-100 font-sans">
             {/* 1. Header & Active Meeting Banner (Compact) */}
             <header className="bg-white border-b border-slate-200 sticky top-0 z-20 shadow-sm">
                 <div className="max-w-4xl mx-auto">
                     {/* Top Bar: Title + Status */}
-                    <div className="flex justify-start items-center gap-3 px-3 py-1 bg-slate-50 border-b border-slate-100">
+                    <div className="flex justify-start items-center gap-1.5 sm:gap-3 px-3 py-1 bg-slate-50 border-b border-slate-100">
                         {currentMeeting ? (
                             <div className="flex items-center gap-2 min-w-0">
-                                <span className="relative flex h-2.5 w-2.5">
+                                <span className="relative flex shrink-0 h-2.5 w-2.5">
                                     {isDisplayedMeetingOpen && (
                                         <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75"></span>
                                     )}
                                     <span className={`relative inline-flex rounded-full h-2.5 w-2.5 ${isDisplayedMeetingOpen ? 'bg-emerald-500' : 'bg-slate-400'}`}></span>
                                 </span>
-                                <span className={`text-lg font-bold truncate max-w-[200px] md:max-w-[320px] ${isDisplayedMeetingOpen ? 'text-emerald-700' : 'text-slate-700'}`}>{currentMeeting.title}</span>
+                                <span className={`text-base sm:text-lg font-bold leading-tight line-clamp-2 break-keep md:max-w-[320px] ${isDisplayedMeetingOpen ? 'text-emerald-700' : 'text-slate-700'}`}>{currentMeeting.title}</span>
                                 <span className={`hidden sm:inline-flex shrink-0 rounded-full px-2 py-0.5 text-[11px] font-bold ${isDisplayedMeetingOpen ? 'bg-emerald-50 text-emerald-700' : 'bg-slate-100 text-slate-500'}`}>
                                     {displayMeetingStatusLabel}
                                 </span>
@@ -736,7 +753,7 @@ function CheckInSession() {
 
                     {/* Compact Stats Bar (Always Visible) */}
                     {displayMeetingId && (
-                        <div className="px-4 py-2 bg-white">
+                        <div className="desk-stats px-4 py-2 bg-white">
                             <div className="relative flex flex-col py-1 md:py-2 px-1 md:px-2 gap-2 cursor-pointer max-w-xl mx-auto" onClick={() => setIsStatsOpen(!isStatsOpen)}>
                                 
                                 {/* Row 1: Total Context & Detail Button */}
@@ -802,7 +819,7 @@ function CheckInSession() {
 
                             {/* Collapsible Detail Stats */}
                             {isStatsOpen && (
-                                <div className="mt-1 space-y-3 border-t border-slate-100 pt-2 animate-in slide-in-from-top-2 duration-200">
+                                <div className="mt-1 max-h-[32cqh] overflow-y-auto overscroll-contain space-y-3 border-t border-slate-100 pt-2 animate-in slide-in-from-top-2 duration-200">
                                     <div className={`grid grid-cols-2 ${hasElectionAgenda ? 'md:grid-cols-4' : 'md:grid-cols-3'} gap-2 text-center`}>
                                         <div className="bg-cyan-50 border border-cyan-100 rounded-xl p-2">
                                             <div className="text-sm text-cyan-700 font-bold mb-1">직접</div>
@@ -859,19 +876,37 @@ function CheckInSession() {
             </header>
 
             {/* 2. Search & List */}
-            <main className="flex-1 overflow-hidden flex flex-col max-w-4xl mx-auto w-full px-4 pt-2 pb-4">
-                <div className="relative mb-2">
+            <main className="flex-1 min-h-0 overflow-hidden flex flex-col max-w-4xl mx-auto w-full px-4 pt-2 pb-4">
+                <form role="search" className="relative mb-2" onSubmit={event => {
+                    event.preventDefault();
+                    event.currentTarget.elements.namedItem('memberSearch').blur();
+                }}>
                     <Search className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" size={18} />
                     <input
                         className="w-full pl-9 pr-4 py-3 md:py-2.5 rounded-lg border border-slate-300 shadow-sm focus:ring-2 focus:ring-blue-500 focus:border-blue-500 outline-none text-base bg-white text-slate-900 placeholder:text-slate-400"
-                        placeholder="조합원넘버 또는 성명..."
+                        type="search"
+                        name="memberSearch"
+                        enterKeyHint="search"
+                        autoComplete="off"
+                        autoCorrect="off"
+                        aria-label="조합원 번호, 성명 또는 대리인 검색"
+                        placeholder="조합원 번호 또는 성명..."
                         value={searchTerm}
-                        onChange={e => setSearchTerm(e.target.value)}
+                        onFocus={() => { setIsStatsOpen(false); setReceipt(''); }}
+                        onChange={e => { setSearchTerm(e.target.value); setReceipt(''); }}
                         disabled={!displayMeetingId}
                     />
-                </div>
+                    {receipt && (
+                        <div role="status" className="pointer-events-none absolute inset-0 flex items-center gap-2 rounded-lg border border-slate-300 bg-white px-3 text-sm font-bold text-slate-800">
+                            {receipt}
+                        </div>
+                    )}
+                </form>
 
-                <div className="flex-1 overflow-y-auto space-y-2 pb-40">
+                <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain space-y-2 pb-4">
+                    {!filteredMembers.length && searchTerm.trim() && (
+                        <p role="status" className="py-6 text-center text-sm text-slate-600">일치하는 조합원이 없습니다.</p>
+                    )}
                     {filteredMembers.map(member => {
                         const record = displayMeetingId ? attendanceRecordByMemberId.get(member.id) : null;
                         const isCheckedIn = !!record;
@@ -886,7 +921,7 @@ function CheckInSession() {
                             <div key={member.id} className="p-2 rounded-xl border border-slate-200 bg-white shadow-sm transition-all hover:border-blue-300">
                                 <div className="flex justify-between items-center">
                                     {/* Member Info (Compact Left) */}
-                                    <div className="flex flex-col">
+                                    <div className="flex min-w-0 flex-col pr-1 [overflow-wrap:anywhere]">
                                         <div className="flex flex-wrap items-center gap-2 mb-1">
                                             <div className={`text-2xl font-black leading-none ${isCheckedIn ? 'text-emerald-700' : 'text-slate-700'}`}>
                                                 {member.unit}
@@ -921,10 +956,10 @@ function CheckInSession() {
                                             <button
                                                 onClick={() => handleOpenCheckInModal(member)}
                                                 disabled={!canRegisterForDisplayedMeeting}
-                                                className="min-w-[4.25rem] h-10 md:h-12 px-3 rounded-lg bg-slate-600 hover:bg-slate-700 active:bg-slate-800 text-white shadow-sm disabled:opacity-30 disabled:cursor-not-allowed transition-all active:scale-95 flex items-center justify-center gap-1.5"
+                                                className="min-w-[4.25rem] h-11 md:h-12 px-3 rounded-lg bg-slate-600 hover:bg-slate-700 active:bg-slate-800 text-white shadow-sm disabled:opacity-30 disabled:cursor-not-allowed transition-all active:scale-95 flex items-center justify-center gap-1.5"
                                             >
                                                 <UserCheck size={16} className="md:w-[18px] md:h-[18px]" />
-                                                <span className="text-[11px] md:text-sm font-bold leading-none">접수</span>
+                                                <span className="text-sm font-bold leading-none">접수</span>
                                             </button>
                                         ) : (
                                             <div className="flex items-center gap-1.5">
@@ -932,7 +967,7 @@ function CheckInSession() {
                                                     aria-label={member.unit + ' 접수 수정'}
                                                     onClick={() => handleOpenEditCheckInModal(member, record)}
                                                     disabled={!canRegisterForDisplayedMeeting}
-                                                    className="w-10 h-10 md:w-12 md:h-12 rounded-lg bg-white border border-slate-200 text-slate-400 active:text-blue-600 active:bg-blue-50 disabled:opacity-30 disabled:cursor-not-allowed flex items-center justify-center transition-colors shadow-sm"
+                                                    className="w-11 h-11 md:w-12 md:h-12 rounded-lg bg-white border border-slate-200 text-slate-400 active:text-blue-600 active:bg-blue-50 disabled:opacity-30 disabled:cursor-not-allowed flex items-center justify-center transition-colors shadow-sm"
                                                 >
                                                     <Pencil size={18} className="md:w-5 md:h-5" />
                                                 </button>
@@ -940,7 +975,7 @@ function CheckInSession() {
                                                     aria-label={member.unit + ' 접수 취소'}
                                                     onClick={() => handleCancelCheckIn(member.id)}
                                                     disabled={!canRegisterForDisplayedMeeting}
-                                                    className="w-10 h-10 md:w-12 md:h-12 rounded-lg bg-white border border-slate-200 text-slate-400 active:text-red-500 active:bg-red-50 disabled:opacity-30 disabled:cursor-not-allowed flex items-center justify-center transition-colors shadow-sm"
+                                                    className="w-11 h-11 md:w-12 md:h-12 rounded-lg bg-white border border-slate-200 text-slate-400 active:text-red-500 active:bg-red-50 disabled:opacity-30 disabled:cursor-not-allowed flex items-center justify-center transition-colors shadow-sm"
                                                 >
                                                     <RotateCcw size={18} className="md:w-5 md:h-5" />
                                                 </button>
@@ -954,9 +989,9 @@ function CheckInSession() {
                 </div>
             </main>
             {isCheckInModalOpen && selectedCheckInMember && (
-                <div className="fixed inset-0 z-50 bg-black/60 flex items-end md:items-center justify-center animate-in fade-in duration-200">
-                    <div className="bg-white rounded-t-3xl md:rounded-2xl shadow-2xl w-full max-w-lg overflow-hidden animate-in slide-in-from-bottom-8 md:zoom-in-95 duration-200 flex flex-col max-h-[92dvh]">
-                        <div className="p-5 border-b border-slate-100 bg-slate-50">
+                <div role="dialog" aria-modal="true" className="desk-overlay z-50 bg-black/60 flex items-end md:items-center justify-center animate-in fade-in duration-200">
+                    <div className="bg-white rounded-t-3xl md:rounded-2xl shadow-2xl w-full max-w-lg overflow-hidden animate-in slide-in-from-bottom-8 md:zoom-in-95 duration-200 flex flex-col">
+                        <div className="desk-dialog-header shrink-0 p-4 border-b border-slate-100 bg-slate-50">
                             <div className="flex items-start justify-between gap-3">
                                 <div>
                                     <h3 className="text-lg font-bold text-slate-800">{checkInModalMode === 'edit' ? (hasElectionAgenda ? '입장 및 선거 수정' : '입장 수정') : (hasElectionAgenda ? '입장 및 선거 접수' : '입장 접수')}</h3>
@@ -972,7 +1007,7 @@ function CheckInSession() {
                             </div>
                         </div>
 
-                        <div className="flex-1 overflow-y-auto p-5 space-y-5">
+                        <div className="min-h-0 overflow-y-auto overscroll-contain p-4 space-y-4">
                             {isCheckInModalLoading && (
                                 <section className="rounded-2xl border border-slate-200 bg-slate-50 px-4 py-5 flex items-center gap-3 text-sm font-semibold text-slate-600">
                                     <Loader2 size={18} className="animate-spin" />
@@ -1082,6 +1117,10 @@ function CheckInSession() {
                                     <input
                                         autoFocus
                                         className="w-full px-4 py-3 rounded-xl border-2 border-slate-200 focus:border-blue-500 focus:ring-0 outline-none text-base font-bold text-slate-800 placeholder:text-slate-300 transition-colors"
+                                        aria-label="대리인 성명" autoComplete="off" autoCorrect="off" enterKeyHint="done"
+                                        onKeyDown={event => {
+                                            if (event.key === 'Enter' && !event.nativeEvent.isComposing) event.currentTarget.blur();
+                                        }}
                                         placeholder="대리인 성명 입력 (선택)"
                                         value={checkInForm.proxyName}
                                         onChange={(e) => setCheckInForm((prev) => ({ ...prev, proxyName: e.target.value }))}
@@ -1191,20 +1230,20 @@ function CheckInSession() {
                         </div>
 
                         {formWarning && !isCheckInSubmitting && <p role="status" className="bg-amber-50 text-amber-900 text-sm px-4 py-2">{formWarning}</p>}
-                        <div className="flex items-center gap-3 border-t border-slate-200/60 bg-white/90 backdrop-blur-2xl px-5 py-4 pb-5 md:pb-4 w-full shadow-[0_-12px_36px_-6px_rgba(0,0,0,0.12)] relative z-10">
+                        <div className="desk-dialog-actions flex shrink-0 items-center gap-3 border-t border-slate-200/60 bg-white/90 backdrop-blur-2xl p-3 md:p-4 w-full shadow-[0_-12px_36px_-6px_rgba(0,0,0,0.12)] relative z-10">
                             <button
                                 disabled={isCheckInSubmitting || isCheckInModalLoading}
                                 onClick={closeCheckInModal}
                                 className="flex-1 rounded-2xl border-none bg-slate-100/80 px-4 py-4 text-[15px] font-bold text-slate-600 shadow-sm transition-all hover:bg-slate-200/80 active:bg-slate-300 active:scale-95 flex items-center justify-center"
                             >
-                                취소
+                                {staleForm ? '닫기' : '취소'}
                             </button>
                             <button
                                 onClick={handleConfirmCheckIn}
                                 disabled={isSubmitDisabled}
                                 className="flex-[2] rounded-2xl border-none bg-gradient-to-r from-blue-600 to-indigo-600 px-4 py-4 text-[16px] font-black text-white shadow-[0_8px_16px_-6px_rgba(79,70,229,0.5)] transition-all hover:from-blue-500 hover:to-indigo-500 hover:shadow-[0_12px_20px_-6px_rgba(79,70,229,0.6)] active:scale-95 disabled:pointer-events-none disabled:from-slate-200 disabled:to-slate-200 disabled:text-slate-400 disabled:shadow-none flex items-center justify-center"
                             >
-                                {isCheckInSubmitting ? '저장 중...' : (checkInModalMode === 'edit' ? '확인 (수정 완료)' : '확인 (접수 완료)')}
+                                {isCheckInSubmitting ? '저장 중...' : alreadyRegistered ? '이미 접수됨' : (checkInModalMode === 'edit' ? '확인 (수정 완료)' : '확인 (접수 완료)')}
                             </button>
                         </div>
                     </div>
@@ -1212,8 +1251,8 @@ function CheckInSession() {
             )}
 
             {transitionModal.isOpen && (
-                <div className="fixed inset-0 z-[60] bg-black/60 flex items-center justify-center px-4 animate-in fade-in duration-200">
-                    <div className="bg-white rounded-2xl shadow-2xl w-full max-w-md overflow-hidden animate-in zoom-in-95 duration-200">
+                <div role="dialog" aria-modal="true" className="desk-overlay z-[60] bg-black/60 flex items-center justify-center px-4 animate-in fade-in duration-200">
+                    <div className="bg-white rounded-2xl shadow-2xl w-full max-w-md overflow-y-auto animate-in zoom-in-95 duration-200">
                         <div className="p-5 border-b border-slate-100">
                             <h3 className="text-lg font-bold text-slate-800 mb-1">{transitionModal.title}</h3>
                             <p className="text-sm text-slate-500 whitespace-pre-wrap leading-relaxed">
@@ -1247,8 +1286,8 @@ function CheckInSession() {
             )}
 
             {isCancelModalOpen && cancelMember && (
-                <div className="fixed inset-0 z-50 bg-black/60 flex items-center justify-center px-4 animate-in fade-in duration-200">
-                    <div className="bg-white rounded-2xl shadow-2xl w-full max-w-xs overflow-hidden animate-in zoom-in-95 duration-200">
+                <div role="dialog" aria-modal="true" className="desk-overlay z-50 bg-black/60 flex items-center justify-center px-4 animate-in fade-in duration-200">
+                    <div className="bg-white rounded-2xl shadow-2xl w-full max-w-xs overflow-y-auto animate-in zoom-in-95 duration-200">
                         <div className="p-5">
                             <h3 className="text-lg font-bold text-slate-800 mb-1">입장 취소</h3>
                             <p className="text-sm text-slate-500 mb-4 break-keep">

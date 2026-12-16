@@ -2,6 +2,7 @@
 
 import React, { useState, useEffect, useRef, createContext, useContext } from 'react';
 import { programSettings } from './broadcast';
+import { supabase } from './supabase';
 import { buildDefaultDeclaration, calculateAgendaPass } from './voteCalculations';
 import {
     getVoteDataSyncVersion,
@@ -1133,19 +1134,26 @@ export function useStore() {
 }
 
 // The projector never subscribes to individual ballots or the member directory.
-export function useProjectorFeed() {
+export function useProjectorFeed({ standalone = false } = {}) {
     const [state, setState] = useState(null);
     const [offline, setOffline] = useState(false);
     useEffect(() => {
         let disposed = false;
         let timer;
         let previous;
-        let request = 0;
+        let busy = false;
+        let pending = false;
         const refresh = async () => {
+            if (disposed) return;
             clearTimeout(timer);
-            const id = ++request;
+            if (busy) {
+                pending = true;
+                return;
+            }
+            busy = true;
             const result = await queryWithRetry(fetchProjectorState, '송출 정보 조회 실패', { retries: 0 });
-            if (disposed || id !== request) return;
+            busy = false;
+            if (disposed) return;
             setOffline(!result);
             if (result) {
                 const serialized = JSON.stringify(result);
@@ -1154,25 +1162,39 @@ export function useProjectorFeed() {
                     setState({ ...result, projectorMode: normalizeProjectorModeValue(result.projectorMode) });
                 }
             }
-            timer = setTimeout(refresh, 1000);
+            timer = setTimeout(refresh, pending ? 0 : 1000);
+            pending = false;
         };
-        // Treat same-browser events only as a wake-up signal. Always read the filtered RPC.
+        // The admin preview already has an attendance subscription via StoreProvider.
+        // Never use a broadcast payload for counts; only the filtered server feed is authoritative.
+        let wakeTimer;
+        const onAttendance = () => {
+            if (disposed || wakeTimer) return;
+            wakeTimer = setTimeout(() => { wakeTimer = null; refresh(); }, 100);
+        };
+        const channel = standalone ? supabase.channel('attendance_sync')
+            .on('broadcast', { event: 'changed' }, onAttendance)
+            .subscribe(status => { if (status === 'SUBSCRIBED') onAttendance(); }) : null;
         const wake = e => { if (e.key === WINDOW_SYNC_STORAGE_KEY && e.newValue) refresh(); };
+        window.addEventListener('votecast-attendance-changed', onAttendance);
         window.addEventListener('storage',wake);
         window.addEventListener('votecast-program-saved',refresh);
         refresh();
         return () => {
             disposed = true;
             clearTimeout(timer);
+            clearTimeout(wakeTimer);
+            if (channel) supabase.removeChannel(channel);
+            window.removeEventListener('votecast-attendance-changed', onAttendance);
             window.removeEventListener('storage',wake);
             window.removeEventListener('votecast-program-saved',refresh);
         };
-    }, []);
+    }, [standalone]);
     return { state, offline };
 }
 
 export function ProjectorStoreProvider({ children }) {
-    const { state, offline } = useProjectorFeed();
+    const { state, offline } = useProjectorFeed({ standalone: true });
     if (!state) return <div className="p-6">{offline ? '송출 권한과 네트워크를 확인하세요.' : '송출 준비 중…'}</div>;
     return <StoreContext.Provider value={{ state }}>
         {offline && <div className="fixed top-0 z-[200] bg-amber-200 p-2">연결 끊김 · 마지막 수신 화면</div>}

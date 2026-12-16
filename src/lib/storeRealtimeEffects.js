@@ -22,7 +22,9 @@ export const useStoreRealtimeSubscriptions = ({
         let agendaTimer;
         let memberTimer;
         const schedule = () => {
-            clearTimeout(timer);
+            // Keep the first deadline even while multiple phones are registering people.
+            if (timer) return;
+            window.dispatchEvent(new Event('votecast-attendance-changed'));
             timer = setTimeout(() => { timer = null; refreshBallots(); }, 120);
         };
         const channel = supabase.channel('room_common')
@@ -57,6 +59,7 @@ export const useStoreRealtimeSubscriptions = ({
                 console.log('[Realtime] Subscription Status:', status);
 
                 if (status === 'SUBSCRIBED') {
+                    schedule();
                     await refreshSystemSettingsFromDb({ preserveCurrentMeetingId: true });
                 }
             });
