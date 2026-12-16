@@ -111,6 +111,10 @@ export { getInactiveMemberIds, getExcludedMemberIds } from './storeHelpers';
 // Create Context
 const StoreContext = createContext(null);
 
+export function DeskSessionProvider({ value, children }) {
+    return <StoreContext.Provider value={value}>{children}</StoreContext.Provider>;
+}
+
 // Provider Component
 export function StoreProvider({ children, role }) {
     const [state, setState] = useState(INITIAL_DATA);

@@ -10,7 +10,7 @@ function validateBallots(agendas, rows) {
     ) && ids.size === 0;
 }
 
-export function createAttendanceActions({ getState, getPending, getChannel, refreshBallots }) {
+export function createAttendanceActions({ getState, getPending, getChannel, refreshBallots, desk }) {
     async function persist(meetingId, key, request) {
         const pending = getPending();
         if (pending.has(key)) return { ok: false, error: new Error('이미 처리 중입니다.') };
@@ -27,6 +27,7 @@ export function createAttendanceActions({ getState, getPending, getChannel, refr
             await refreshBallots();
             return { ok: true };
         } catch (error) {
+            if (error.code === 'VC001') await refreshBallots();
             return { ok: false, error };
         } finally {
             pending.delete(key);
@@ -67,6 +68,7 @@ export function createAttendanceActions({ getState, getPending, getChannel, refr
             }
         }
         return persist(meetingId, key, () => {
+            if (desk) return desk.save(mode, { ...payload, memberId, meetingId, expectedId });
             if (input?.writtenOnly) return saveWrittenAdmission(memberId, meetingId, expectedId, mode === 'cancel');
             if (mode === 'cancel') return cancelCheckInMember(memberId, meetingId, expectedId);
             const save = mode === 'edit' ? replaceCheckInMember : checkInMember;
@@ -101,7 +103,8 @@ export function createAttendanceActions({ getState, getPending, getChannel, refr
                 attendanceRecord: record, meetingType: record.type || 'none',
                 electionMode: record.has_election ? (record.type === 'direct' ? 'onsite' : 'mail') : 'none',
                 proxyName: record.proxy_name || '', ballotIssued: !!record.ballot_issued,
-                writtenVotes: choices(latest.writtenVotes), electionVotes: choices(latest.mailElectionVotes)
+                writtenVotes: choices(latest.writtenVotes),
+                electionVotes: desk ? await desk.mail(memberId, meetingId, record.id) : choices(latest.mailElectionVotes)
             };
         }
     };

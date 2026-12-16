@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { ArrowLeft, Check, LockKeyhole, RefreshCw, ShieldCheck, UserPlus } from 'lucide-react';
 import AuthStatus from '@/components/ui/AuthStatus';
+import DeskAccounts from './DeskAccounts';
 import { supabase } from '@/lib/supabase';
 
 const roles = [
@@ -163,6 +164,7 @@ export default function OperatorsPage() {
                 <h1 className="flex items-center gap-3 text-2xl font-bold">
                     <ShieldCheck className="text-blue-700" size={28} /> 운영자 권한 관리
                 </h1>
+                <DeskAccounts />
                 <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
                     <h2 className="font-bold">운영자 추가</h2>
                     <p className="mt-1 text-sm leading-6 text-slate-600">

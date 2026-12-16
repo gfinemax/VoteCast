@@ -225,6 +225,90 @@ test('Supabase migration, role boundaries, atomic check-in, aggregate and frozen
     // First exercise the previous app above. Upgrade with its existing data in place.
     await db.exec('reset role');
     await db.exec(await readFile(new URL('../supabase/migrations/20261216111420_separate_written_counting.sql', import.meta.url), 'utf8'));
+    await db.exec(await readFile(new URL('../supabase/migrations/20261216125347_temporary_desk_accounts.sql', import.meta.url), 'utf8'));
+    await t.test('QR accounts need a single-use claim, versioned approval and an open matching meeting', async () => {
+        const manage = async (action, account, labels) => (await db.query(
+            'select public.votecast_desks($1,5,$2,$3,$4) as result',
+            [action,account?.id ?? null,account?.version ?? null,labels ? JSON.stringify(labels) : null])).rows[0].result;
+        const desk = async (action,key,payload={}) => (await db.query(
+            'select public.votecast_desk_request($1,$2,$3) as result',[action,key,JSON.stringify(payload)])).rows[0].result;
+        const anon = () => db.exec('set role anon');
+        await assume('checkin');
+        await assert.rejects(manage('create',null,['X']), /관리자/);
+        await assume('admin');
+        const created = await manage('create',null,['DESK01','DESK02']);
+        assert.equal(created.accounts.length,2);
+        await assert.rejects(manage('create',null,['DESK01']),/이미/);
+        const invite = await manage('issue',created.accounts[0]);
+        assert.ok(invite.token);
+        assert.equal((await manage('list')).token,null);
+        for (const role of ['anon', 'authenticated']) {
+            const signature = 'votecast_private.apply_admission(text,integer,integer,text,boolean,boolean,text,jsonb,jsonb,text)';
+            assert.equal((await db.query("select has_function_privilege($1, $2, 'execute') as allowed",
+                [role, signature])).rows[0].allowed, false);
+        }
+        await anon();
+        await assert.rejects(db.query('select * from desk_private.accounts'), /permission denied/);
+        await assert.rejects(manage('list'),/permission denied/);
+        assert.equal(await desk('read','0'.repeat(64)),null);
+        const {sessionKey:key,challenge} = await desk('claim',invite.token);
+        assert.match(challenge,/^[0-9]{6}$/);
+        assert.equal(await desk('claim',invite.token),null);
+        const payload={account:created.accounts[0].id,memberId:1,meetingId:5,meetingType:'direct'};
+        const pending=await desk('new',key,payload);
+        assert.equal(pending.status,'pending');
+        assert.equal(pending.members,undefined);
+        await assume('admin');
+        const request=(await manage('list')).accounts[0];
+        assert.equal(request.challenge,challenge);
+        await assert.rejects(manage('approve',invite.accounts[0]),/변경/);
+        const approved=await manage('approve',request);
+        await anon();
+        assert.equal((await desk('read',key)).status,'waiting');
+        await assume('admin');
+        await db.exec(`update system_settings set active_meeting_id=5,projector_data='{"program":{"kind":"quorum","agendaId":5}}',
+          vote_data=jsonb_set(vote_data,'{meetingAdmissionStatus,5}','"open"')`);
+        await anon();
+        const data=await desk('read',key);
+        assert.equal(data.status,'active');
+        assert.deepEqual(data.members.map(m=>m.id),[1,2,3]);
+        assert.ok(!data.agendas.some(item=>item.id===1));
+        assert.doesNotMatch(JSON.stringify(data),/tallyConfirmation|voteData|sealId|sessionKey|challenge/);
+        await assert.rejects(desk('new',key,{...payload,meetingId:1}),/변경/);
+        await assert.rejects(desk('new',key,{...payload,memberId:99}),/명부/);
+        assert.equal(await desk('written_count',key,payload),null);
+        assert.equal((await desk('new',key,payload)).status,'saved');
+        await assert.rejects(desk('new',key,payload),e=>e.code==='VC001');
+        const id=(await desk('read',key)).attendance[0].id;
+        await assume('projector');
+        assert.equal((await row('select public.votecast_projector() as feed')).feed.displayStats.total,1);
+        await assume('checkin');
+        await assert.rejects(db.exec("select public.votecast_admit('new',5,1,'proxy')"),e=>e.code==='VC001');
+        await anon();
+        await desk('edit',key,{...payload,meetingType:'proxy',expectedId:id,proxyName:'Test'});
+        await assert.rejects(desk('cancel',key,{...payload,expectedId:id}),e=>e.code==='VC001');
+        await desk('cancel',key,{...payload,expectedId:(await desk('read',key)).attendance[0].id});
+        await assume('admin');
+        const replacement=await manage('issue',approved.accounts[0]);
+        await anon();
+        assert.equal(await desk('read',key),null);
+        const next=(await desk('claim',replacement.token)).sessionKey;
+        await assume('admin');
+        await manage('approve',(await manage('list')).accounts[0]);
+        await db.exec('update system_settings set active_meeting_id=null;update system_settings set active_meeting_id=5');
+        await anon();
+        assert.equal(await desk('read',next),null);
+        assert.equal(await desk('new',next,payload),null);
+        await assume('admin');
+        const expired=await manage('issue',(await manage('list')).accounts[0]);
+        await db.exec("reset role; update desk_private.accounts set expires=now()-interval '1 minute'");
+        await anon();
+        assert.equal(await desk('claim',expired.token),null);
+        await assume('admin');
+        await manage('revoke_all');
+        for (const a of (await manage('list')).accounts) await manage('delete',a);
+        await db.exec("reset role; update system_settings set active_meeting_id=null,projector_data='{}'");
+    });
     await t.test('registration, each agenda count and their closing times are independent', async () => {
         await assume('admin');
         await db.exec(`

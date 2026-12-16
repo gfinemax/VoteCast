@@ -731,7 +731,11 @@ function CheckInSession() {
                         <div className="flex-grow"></div>
                         <FullscreenToggle />
                         <div className="w-px h-4 bg-slate-300 mx-2 hidden md:block"></div>
-                        <AuthStatus />
+                        {state.deskLabel ? (
+                            <button type="button" onClick={actions.logout} className="flex h-11 shrink-0 items-center gap-1 rounded-lg bg-slate-900 px-3 text-xs font-bold text-white">
+                                <span className="max-w-20 truncate">{state.deskLabel}</span> 종료
+                            </button>
+                        ) : <AuthStatus />}
                     </div>
 
                     {!isDisplayedMeetingOpen && currentMeeting && (

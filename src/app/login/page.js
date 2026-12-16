@@ -377,7 +377,9 @@ export default function LoginPage() {
                         <span>Google로 계속하기</span>
                     </button>
 
-                    {/* Footer - Moved inside card for better encapsulation */}
+                    <a href="/desk" className="mt-4 block text-center text-sm font-semibold text-blue-700 underline underline-offset-4">
+                        안내데스크 임시 접속 코드 입력
+                    </a>
                     <p className="text-center text-xs text-slate-300 mt-6 font-light">
                         VoteCast v1.0 © 2026
                     </p>

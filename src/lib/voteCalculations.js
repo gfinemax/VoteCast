@@ -420,7 +420,8 @@ export const getElectionAgendaValidationStats = ({
     mailElectionVotes.forEach((vote) => {
         if (vote?.agenda_id !== agenda.id) return;
         if (activeMemberIdSet && !activeMemberIdSet.has(vote.member_id)) return;
-        if (!['yes', 'no', 'abstain'].includes(vote?.choice)) return;
+        // QR desks receive only the presence of a valid mail vote, not its choice.
+        if (vote?.recorded !== true && !['yes', 'no', 'abstain'].includes(vote?.choice)) return;
         actualMailVoteIds.add(vote.member_id);
     });
 
