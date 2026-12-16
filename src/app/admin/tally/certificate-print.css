@@ -1,0 +1,67 @@
+#certificate-print-area:not([data-printing]) .certificate-sheet > footer {
+    margin: 2.5rem 0;
+}
+
+/* Use the same dimensions for beforeprint measurement and PDF layout.
+   Leave room inside the 180 × 267 mm printable area for browser rounding. */
+#certificate-print-area[data-printing] {
+    width: 179mm;
+    padding: 0;
+    margin: 0 auto;
+    box-shadow: none;
+    print-color-adjust: exact;
+    overflow-wrap: anywhere;
+}
+
+#certificate-print-area[data-printing] .certificate-sheet {
+    position: relative;
+    height: 264mm;
+}
+
+#certificate-print-area[data-printing] .certificate-sheet + .certificate-sheet {
+    break-before: page;
+}
+
+#certificate-print-area[data-printing] .certificate-sheet > footer {
+    position: absolute;
+    inset: auto 0 0;
+}
+
+#certificate-print-area[data-printing] .certificate-content {
+    display: flow-root;
+}
+
+#certificate-print-area[data-printing] .certificate-content > :first-child {
+    margin-top: 0;
+}
+
+#certificate-print-area[data-printing] .certificate-results table {
+    font-size: 13px;
+    line-height: 1.3;
+}
+
+#certificate-print-area[data-printing] .certificate-results :is(th, td) {
+    padding: 4px;
+}
+
+#certificate-print-area[data-printing] .certificate-results td div {
+    margin-top: 2px;
+    font-size: 11px;
+    line-height: 1.25;
+}
+
+@media print {
+    @page {
+        size: A4 portrait;
+        margin: 15mm;
+    }
+
+    /* Remove the dashboard from pagination, including scroll and flex containers. */
+    body:has(#certificate-print-area) *:has(#certificate-print-area) {
+        display: contents !important;
+    }
+
+    body:has(#certificate-print-area) :not(:has(#certificate-print-area), #certificate-print-area, #certificate-print-area *) {
+        display: none !important;
+    }
+}
