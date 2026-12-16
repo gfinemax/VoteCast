@@ -16,9 +16,28 @@ export function reportNumber(index) {
     return '제' + String(index + 1).padStart(2, '0') + '호 보고';
 }
 
-// Page references and completion belong to the destination meeting.
+// Keep the legacy done field for the database schema. Progress follows the live cue.
 export function copyReports(reports) {
     return reports.map(({ title }) => ({ id: crypto.randomUUID(), title, page: null, done: false }));
+}
+
+// Use the existing report PDF format so the projector follows the published meeting.
+export function materialCueId(anchor, kind, previousId) {
+    const reportSlide = !!anchor.report && kind === 'slides';
+    const wasReportSlide = previousId?.includes(':report:') && previousId.endsWith(':pdf');
+    if (previousId && reportSlide === wasReportSlide) return previousId;
+    const id = crypto.randomUUID();
+    return reportSlide ? anchor.id.split(':')[0] + ':report:' + id + ':pdf' : id;
+}
+
+export function pastReportIds(rows, liveId) {
+    const index = rows.findIndex(row => row.id === liveId);
+    if (index < 0) return new Set();
+    const past = new Set();
+    for (const row of rows.slice(0, index)) {
+        if (row.report && row.report.id !== rows[index].report?.id) past.add(row.report.id);
+    }
+    return past;
 }
 
 export function makeRundown(meeting, additions = []) {
@@ -29,7 +48,7 @@ export function makeRundown(meeting, additions = []) {
         const id = meeting.id + ':' + key;
         rows.push({ id, label, kind, title, body, agenda, section, report });
         for (const cue of additions.filter(item => item.after === id)) {
-            rows.push({ ...cue, label: cue.title, custom: true, section });
+            rows.push({ ...cue, label: cue.title, custom: true, section, report });
         }
     };
     push('intro', '개회 전 안내', 'notice', '잠시 후 총회를 시작합니다', '휴대전화를 진동으로 전환해 주세요.');
@@ -68,6 +87,8 @@ export function makeRundown(meeting, additions = []) {
     // Preserve custom announcements if their original parent agenda was removed.
     const known = new Set(rows.map(row => row.id));
     for (const cue of additions) {
+        // Never play an attachment from a deleted report during closing.
+        if (cue.kind === 'slides' && cue.after?.includes(':report:')) continue;
         if (!known.has(cue.id)) rows.splice(rows.findIndex(row=>row.id===meeting.id+':end'), 0, { ...cue, label: cue.title, custom: true, section });
     }
     return rows;

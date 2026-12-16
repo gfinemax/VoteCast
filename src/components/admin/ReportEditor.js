@@ -61,11 +61,10 @@ export default function ReportEditor({ meeting, groups, save, close }) {
                     </div>
                     <input className="w-full rounded-lg border border-slate-300 p-2" aria-label={number+' 제목'}
                         placeholder="보고 제목" required maxLength={100} value={item.title} onChange={e=>change(i,{title:e.target.value})}/>
-                    <div className="vc-row mt-2 justify-between text-xs">
+                    <div className="vc-row mt-2 text-xs">
                         <label>통합 PDF 시작 쪽 <input type="number" min="1" max="999999" placeholder="선택"
                             className="ml-1 w-20 rounded border border-slate-300 p-1.5" aria-label={number+' 시작 쪽'}
                             value={item.page ?? ''} onChange={e=>change(i,{page:e.target.value})}/></label>
-                        <label className="vc-row"><input type="checkbox" checked={item.done} onChange={e=>change(i,{done:e.target.checked})}/>보고 완료</label>
                     </div>
                 </div>;
             })}

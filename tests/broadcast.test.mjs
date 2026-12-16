@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { copyReports, makeRundown, meetingGroups, prepareProgram, programSettings, publishedProgram, showsQuorumFooter } from '../src/lib/broadcast.js';
+import { copyReports, makeRundown, materialCueId, meetingGroups, pastReportIds, prepareProgram, programSettings, publishedProgram, showsQuorumFooter } from '../src/lib/broadcast.js';
 
 const meetings = () => meetingGroups([
     { id:1, type:'folder', title:'A', presentation_source:'master.pdf' },
@@ -72,6 +72,38 @@ test('reports have independent numbering and optional PDF cues before voting, wi
     const empty = makeRundown(meeting,[cue]);
     assert.equal(empty.some(row=>row.section==='reports' || row.id==='1:deliberation'),false);
     assert.equal(empty.at(-2).id,cue.id);
+});
+
+test('report folders keep their materials across reordering and progress follows the live cue', () => {
+    const [meeting] = meetings();
+    const [first,second] = copyReports([{title:'A'}, {title:'B'}]);
+    meeting.report_items = [first,second];
+    const anchor = makeRundown(meeting).find(r=>r.report===second);
+    const files = ['first','second'].map(title=>({
+        id:materialCueId(anchor,'slides'),after:anchor.id,kind:'slides',title,src:title+'.pdf',page:2
+    }));
+    const rows = makeRundown(meeting,files);
+    const materials = rows.filter(row=>row.custom);
+    assert.equal(materials.length,2);
+    assert.equal(materialCueId(anchor,'slides',files[0].id),files[0].id);
+    for (const material of materials) {
+        assert.equal(material.report,second);
+        const program = prepareProgram(material,meeting);
+        assert.equal(program.agendaId,meeting.id);
+        assert.equal(program.page,2);
+        assert.equal(program.src,material.src);
+        assert.equal(showsQuorumFooter(program),true);
+        assert.deepEqual([...pastReportIds(rows,program.id)],[first.id]);
+    }
+    assert.equal(pastReportIds(rows,'other-meeting').size,0);
+    assert.equal(pastReportIds(rows,'1:reports').size,0);
+    assert.equal(pastReportIds(rows,'1:deliberation').size,2);
+    meeting.report_items = [second,first];
+    const reordered = makeRundown(meeting,files);
+    assert.equal(pastReportIds(reordered,files[1].id).size,0);
+    assert.equal(reordered.find(r=>r.id===anchor.id).body,'제01호 보고');
+    meeting.report_items = [first];
+    assert.equal(makeRundown(meeting,files).some(row=>row.custom),false);
 });
 
 test('selecting another agenda or page does not change the published PDF or announcement', () => {

@@ -3,12 +3,13 @@
 import { useEffect, useRef, useState } from 'react';
 import { Calculator, Check, ChevronDown, ChevronRight, Coffee, Flag, Folder, FolderOpen, Gavel, ImageIcon, Lock, Megaphone, Mic, Monitor, Pencil, PlaySquare, Plus, Settings2, Users, Vote } from 'lucide-react';
 import Link from 'next/link';
+import { pastReportIds } from '@/lib/broadcast';
 
 const icons = { intro:Megaphone, open:Gavel, greet:Mic, vote:Vote, count:Monitor, result:Monitor, quorum:Users, break:Coffee,
     end:Flag, slides:Monitor, video:PlaySquare, image:ImageIcon };
 
 export default function Rundown({ meeting, rows, selected, work, live, connected, choose, edit, manage, tallyUrl,
-    manageReports, toggleReport, savingReport }) {
+    manageReports, addMaterial }) {
     const [expanded,setExpanded] = useState({});
     const [folded,setFolded] = useState({});
     const list = useRef(null);
@@ -23,9 +24,39 @@ export default function Rundown({ meeting, rows, selected, work, live, connected
         }
     },[live?.id,meeting?.id]);
     const current = selected?.agenda?.id ?? rows.find(r=>r.id===selected?.after)?.agenda?.id ?? work?.id;
+    const liveRow = rows.find(row=>row.id===live?.id);
+    const past = pastReportIds(rows,live?.id);
+    function renderReport(row) {
+        const id = row.report.id;
+        const active = liveRow?.report?.id===id;
+        const prepared = selected?.report?.id===id;
+        const open = expanded[id] ?? (active || prepared);
+        const state = active ? 'vc-current' : prepared ? 'vc-selected' : past.has(id) ? 'vc-past' : '';
+        return <div key={row.id}>
+            <div className={'vc-group vc-report '+state}>
+                <button className="flex min-w-0 flex-1 items-center gap-2 text-left" title={row.label}
+                    onClick={()=>{setExpanded({...expanded,[id]:true});choose(row);}}>
+                    {open ? <FolderOpen size={16}/> : <Folder size={16}/>}
+                    <span className="min-w-0 flex-1 break-keep [overflow-wrap:anywhere]">{row.label}</span>
+                    {!open && active && <span className="vc-live-tag">{connected?'● LIVE':'선택됨'}</span>}
+                    {!open && !active && prepared && <span className="shrink-0 text-xs text-blue-700">준비</span>}
+                </button>
+                <button className="p-1" aria-expanded={open} aria-label={row.body+(open?' 접기':' 펼치기')}
+                    onClick={()=>setExpanded({...expanded,[id]:!open})}>
+                    {open?<ChevronDown size={15}/>:<ChevronRight size={15}/>}
+                </button>
+            </div>
+            {open && <>
+                {rows.filter(child=>child.report?.id===id).map(renderRow)}
+                <button className="vc-row vc-add-material" onClick={()=>addMaterial(row)}>
+                    <Plus size={15}/>발표 자료 추가
+                </button>
+            </>}
+        </div>;
+    }
     function renderRow(row) {
         const item = row.agenda;
-        const reportTitle = row.report && row.kind==='notice';
+        const reportTitle = row.report && !row.custom && row.kind==='notice';
         const isGroup = item && row.id.endsWith(':slides');
         const isChild = item || (row.custom && rows.find(r=>r.id===row.after)?.agenda);
         const key = row.custom || row.report ? row.kind : row.id.split(':').at(-1);
@@ -47,13 +78,10 @@ export default function Rundown({ meeting, rows, selected, work, live, connected
                     {open?<ChevronDown size={15}/>:<ChevronRight size={15}/>}
                 </button>
             </div>}
-            {(!isChild || open) && <div className={'vc-cue '+(isChild || row.report && row.kind==='slides'?'vc-child ':'')+(active?'vc-current':prepared?'vc-selected':'')}>
-                {reportTitle && <input type="checkbox" checked={row.report.done}
-                    className="size-4 shrink-0 cursor-pointer accent-emerald-600" title="보고 완료 표시"
-                    aria-label={row.label+' 완료'} disabled={savingReport} onChange={()=>toggleReport(row.report)}/>}
+            {(!isChild || open) && <div className={'vc-cue '+(isChild || row.report?'vc-child ':'')+(active?'vc-current':prepared?'vc-selected':past.has(row.report?.id)?'vc-past':'')}>
                 <button className="flex min-w-0 flex-1 items-center gap-2.5 text-left" onClick={()=>choose(row)} aria-pressed={prepared} title={row.label}>
-                    {reportTitle ? null : row.kind==='result' && !item?.vote_snapshot ? <Lock size={15}/> : <Icon size={16}/>}
-                    <span className={row.report?'line-clamp-2 break-keep [overflow-wrap:anywhere]':'truncate'}>{row.label}</span>
+                    {row.kind==='result' && !item?.vote_snapshot ? <Lock size={15}/> : <Icon size={16}/>}
+                    <span className={row.report?'break-keep [overflow-wrap:anywhere]':'truncate'}>{reportTitle?'보고 제목':row.label}</span>
                     {active ? <span className="vc-live-tag">{connected?'● LIVE':'선택됨'}</span>
                         : prepared ? <span className="ml-auto shrink-0 text-xs text-blue-700">준비</span>
                         : null}
@@ -87,7 +115,10 @@ export default function Rundown({ meeting, rows, selected, work, live, connected
                         <button className="rounded px-2 py-1 text-xs text-blue-700 hover:bg-blue-100" aria-label={heading+' 관리'}
                             onClick={reports?manageReports:manage}>관리</button>
                     </div>}
-                    {!folded[section] && group.map(renderRow)}
+                    {!folded[section] && group.map(row=>{
+                        if (!row.report) return renderRow(row);
+                        return !row.custom && row.kind==='notice' ? renderReport(row) : null;
+                    })}
                 </div>;
             })}
         </div>
