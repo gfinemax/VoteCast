@@ -1039,13 +1039,15 @@ function CertificateResults({ rows, election = false, offset = 0 }) {
             <table className="mt-3 w-full border-collapse text-center text-sm table-fixed">
                 <thead>
                     <tr className="bg-slate-50">
-                        <th className="border border-slate-400 px-2 py-2 w-[43%]">{election ? '후보자/선거' : '안건'}</th>
+                        <th className={`border border-slate-400 px-2 py-2 ${election ? 'w-[43%]' : 'w-[55%]'}`}>
+                            {election ? '후보자/선거' : '안건'}
+                        </th>
                         <th className="border border-slate-400 px-1 py-2 w-[8%]">출석</th>
                         <th className="border border-slate-400 px-1 py-2 w-[8%]">찬성</th>
                         <th className="border border-slate-400 px-1 py-2 w-[8%]">반대</th>
                         <th className="border border-slate-400 px-1 py-2 w-[8%]">무효</th>
                         <th className="border border-slate-400 px-2 py-2 w-[13%]">결과</th>
-                        <th className="border border-slate-400 px-2 py-2 w-[12%]">비고</th>
+                        {election && <th className="border border-slate-400 px-2 py-2 w-[12%]">비고</th>}
                     </tr>
                 </thead>
                 <tbody>
@@ -1054,6 +1056,9 @@ function CertificateResults({ rows, election = false, offset = 0 }) {
                             <td className="border border-slate-400 px-2 py-2 text-left">
                                 {election ? <strong>{result.title}</strong> : `제${offset + index + 1}호 ${result.title}`}
                                 <div className="mt-1 text-xs text-slate-600">{result.thresholdLabel}</div>
+                                {!election && result.resultReason?.trim() && (
+                                    <div className="mt-1 whitespace-pre-line text-xs text-slate-700">{result.resultReason}</div>
+                                )}
                             </td>
                             <td className="border border-slate-400 px-2 py-2">{formatNumber(result.attendanceCount)}명</td>
                             <td className="border border-slate-400 px-2 py-2">{formatNumber(result.final.yes)}표</td>
@@ -1062,12 +1067,14 @@ function CertificateResults({ rows, election = false, offset = 0 }) {
                             <td className="border border-slate-400 px-2 py-2 font-bold whitespace-pre-line">
                                 {result.result === '유회 (성원 미달)' ? '유회\n(성원 미달)' : result.result}
                             </td>
-                            <td className="border border-slate-400 px-2 py-2 text-center text-xs leading-relaxed">{result.resultReason || '-'}</td>
+                            {election && (
+                                <td className="border border-slate-400 px-2 py-2 text-center text-xs leading-relaxed">{result.resultReason || '-'}</td>
+                            )}
                         </tr>
                     ))}
                     {rows.length === 0 && (
                         <tr>
-                            <td colSpan={7} className="border border-slate-400 px-2 py-4 text-slate-400">
+                            <td colSpan={election ? 7 : 6} className="border border-slate-400 px-2 py-4 text-slate-400">
                                 일반 의결 안건이 없습니다.
                             </td>
                         </tr>
