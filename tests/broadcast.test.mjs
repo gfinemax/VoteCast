@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { copyReports, makeRundown, materialCueId, meetingGroups, pastReportIds, prepareProgram, programSettings, publishedProgram, showsQuorumFooter } from '../src/lib/broadcast.js';
+import { copyReports, isCorrectionFor, makeRundown, materialCueId, meetingGroups, pastReportIds, prepareProgram, programSettings, publishedProgram, showsQuorumFooter } from '../src/lib/broadcast.js';
 
 const meetings = () => meetingGroups([
     { id:1, type:'folder', title:'A', presentation_source:'master.pdf' },
@@ -138,4 +138,13 @@ test('a prepared result is a detached copy and cannot be prepared again after un
     assert.deepEqual(publishedProgram({program:correction,projectorMode:'RESULT',voteData:{resultDeclaration:sent.body}}),correction);
     assert.equal(showsQuorumFooter(correction),false);
     assert.equal(publishedProgram({projectorMode:'RESULT',currentAgendaId:2,agendas:a.items}).kind,'notice');
+});
+
+test('only the correction notice for the same agenda offers immediate publication', () => {
+    const notice = {kind:'notice',id:'correction:2',agendaId:2};
+    assert.equal(isCorrectionFor(notice,2),true);
+    assert.equal(isCorrectionFor(notice,3),false);
+    assert.equal(isCorrectionFor({...notice,id:'1:2:count'},2),false);
+    assert.equal(isCorrectionFor({...notice,kind:'result'},2),false);
+    assert.equal(isCorrectionFor(null,2),false);
 });

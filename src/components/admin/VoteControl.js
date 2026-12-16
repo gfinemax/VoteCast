@@ -6,6 +6,7 @@ import AttendanceSummaryPanel from '@/components/admin/AttendanceSummaryPanel';
 import ConfirmedDecisionToast from '@/components/admin/ConfirmedDecisionToast';
 import DeclarationEditor from '@/components/admin/DeclarationEditor';
 import DecisionConfirmModal from '@/components/admin/DecisionConfirmModal';
+import { isCorrectionFor } from '@/lib/broadcast';
 import FinalConfirmationPanel from '@/components/admin/FinalConfirmationPanel';
 import useAgendaTypeControls from '@/components/admin/useAgendaTypeControls';
 import useConfirmedDecisionToast from '@/components/admin/useConfirmedDecisionToast';
@@ -29,10 +30,11 @@ const getResultStatusFromAgenda = (agenda) => {
     return 'normal';
 };
 
-export default function VoteControl({ compact = false, onStep, onPrepareResult }) {
+export default function VoteControl({ compact = false, live, onStep, onPrepareResult }) {
     const { state, actions } = useStore();
     const { updateAgenda, setDeclarationEditMode, setAgendaTypeLock, moveAgendaSelection } = actions;
     const { members, attendance, agendas, currentAgendaId, voteData, mailElectionVotes } = state;
+    const correcting = state.role === 'admin' && isCorrectionFor(live ?? state.projectorData?.program, currentAgendaId);
     const [confirmReadyAgendaId, setConfirmReadyAgendaId] = useState(null);
     const [localVoteDraft, setLocalVoteDraft] = useState({
         agendaId: null,
@@ -260,7 +262,7 @@ export default function VoteControl({ compact = false, onStep, onPrepareResult }
 
     if (compact) return <>
         <VoteInspector
-            onPrepareResult={onPrepareResult} agenda={currentAgenda} confirmed={isConfirmed} error={ballotError}
+            onPrepareResult={onPrepareResult} agenda={currentAgenda} confirmed={isConfirmed} correcting={correcting} error={ballotError}
             attendance={effectiveTotalAttendance} quorumCount={quorumCount} totalMembers={totalMembers} quorumTarget={quorumTarget}
             directTarget={directTarget} quorum={isQuorumSatisfied} stats={displayStats}
             type={currentAgendaType} locked={isTypeLocked} onLock={toggleTypeLock} onType={handleTypeChange}
@@ -279,7 +281,7 @@ export default function VoteControl({ compact = false, onStep, onPrepareResult }
         />
         <VoteProgressFooter shortcutsOnly onPrevious={() => onStep(-1)} onNext={() => onStep(1)}
             onApply={handleApplyLocalVotes} onToggleAutoCalc={setIsAutoCalc} />
-        {confirmModalState.isOpen && <DecisionConfirmModal type={confirmModalState.type}
+        {confirmModalState.isOpen && <DecisionConfirmModal type={confirmModalState.type} correcting={correcting}
             onCancel={handleCancelDecisionModal} onConfirm={executeModalAction} />}
     </>;
     return (
@@ -407,6 +409,7 @@ export default function VoteControl({ compact = false, onStep, onPrepareResult }
             {confirmModalState.isOpen && (
                 <DecisionConfirmModal
                     type={confirmModalState.type}
+                    correcting={correcting}
                     onCancel={handleCancelDecisionModal}
                     onConfirm={executeModalAction}
                 />

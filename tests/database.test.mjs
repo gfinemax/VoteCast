@@ -231,6 +231,7 @@ test('Supabase migration, role boundaries, atomic check-in, aggregate and frozen
     await db.exec(await readFile(new URL('../supabase/migrations/20261216135936_published_quorum_footer.sql', import.meta.url), 'utf8'));
     await db.exec(await readFile(new URL('../supabase/migrations/20261216141053_meeting_reports.sql', import.meta.url), 'utf8'));
     await db.exec(await readFile(new URL('../supabase/migrations/20261216160111_result_correction_notice.sql', import.meta.url), 'utf8'));
+    await db.exec(await readFile(new URL('../supabase/migrations/20261216161005_publish_corrected_result.sql', import.meta.url), 'utf8'));
     await t.test('opening, direct attendance and bylaw thresholds are enforced independently at publication and decision', async () => {
         await db.exec('begin');
         try {
@@ -313,18 +314,35 @@ test('Supabase migration, role boundaries, atomic check-in, aggregate and frozen
                     'kind','result','agendaId',id,'title',title,'body',vote_snapshot->>'declaration',
                     'revision',vote_revision,'total',57,'yes',57,'no',0,'abstain',0) from agendas where id=801))`);
             await confirm('첫 발표');
+            assert.equal((await program()).kind,'quorum');
             await send();
             await db.exec('update agendas set vote_snapshot=null where id=801');
             const correction = await program();
             assert.equal(correction.kind,'notice');
-            await confirm('정정 발표');
+            await db.exec('update agendas set onsite_yes=52, onsite_no=5 where id=801');
+            await deny(()=>confirm('잘못된 집계'),/확정/);
             assert.deepEqual(await program(),correction);
-            await send();
-            assert.equal((await program()).body,'정정 발표');
+            const votes = {yes:52,no:5,abstain:0};
+            const corrected = {...decision(57,21,rules.twoThirds),votes,onsite:votes,declaration:'정정 발표'};
+            await decide(801,corrected);
+            await assume('projector');
+            const live = await program();
+            assert.equal(live.id,'800:801:result');
+            assert.equal(live.kind,'result');
+            assert.equal(live.body,'정정 발표');
+            assert.deepEqual([live.yes,live.no,live.abstain,live.total],[52,5,0,57]);
+            await assume('admin');
+            await db.exec('update agendas set vote_snapshot=null where id=801');
+            await assume('commission');
+            await decide(801,corrected);
+            await assume('admin');
+            assert.equal((await program()).id,'correction:801');
             await publishCue('800:quorum',800);
             await db.exec('update agendas set vote_snapshot=null where id=801');
             assert.equal((await program()).kind,'quorum');
+            await db.exec('update agendas set onsite_yes=57, onsite_no=0 where id=801');
             await confirm('이전 방식 발표');
+            assert.equal((await program()).kind,'quorum');
             await db.exec(`update system_settings set projector_mode='RESULT', projector_data='{}',
                 vote_data=vote_data || '{"resultAgendaId":801,"resultDeclaration":"이전 방식 발표"}'::jsonb;
                 update agendas set vote_snapshot=null where id=801`);

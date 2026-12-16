@@ -624,7 +624,7 @@ export function StoreProvider({ children, role }) {
                 ...prev,
                 agendas: prev.agendas.map(a => a.id === id ? data : a)
             }));
-            if (currentAgenda.vote_snapshot && fields.vote_snapshot === null) {
+            if (Object.hasOwn(fields, 'vote_snapshot')) {
                 window.dispatchEvent(new Event('votecast-program-saved'));
             }
             return { ok: true, data };

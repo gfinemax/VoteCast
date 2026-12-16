@@ -115,6 +115,11 @@ export function prepareProgram(cue, meeting, page) {
     return item;
 }
 
+export function isCorrectionFor(program, agendaId) {
+    return agendaId != null && program?.kind === 'notice'
+        && program.agendaId === agendaId && program.id === 'correction:' + agendaId;
+}
+
 export function programSettings(program) {
     const mode = { result: 'RESULT', slides: 'PPT', quorum: 'WAITING' }[program.kind] || 'IDLE';
     return {

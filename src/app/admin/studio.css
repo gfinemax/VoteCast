@@ -72,7 +72,7 @@
 .vc-screen { width:min(calc(100cqw - 6px),calc(177.77cqh - 10px)); aspect-ratio:16/9; overflow:hidden; border-radius:9px; outline:2px solid #465673; }
 .vc-screen.vc-active { outline:3px solid #31e8b1; }
 .vc-screen-foot { min-height:22px; padding-inline:3px; font-weight:500; color:#cbd5e1; }
-.vc-screen-foot button,.vc-next button:not(.vc-send,.vc-thumb) { border-radius:5px; padding:3px; background:#ffffff0b; border:1px solid #ffffff24; }
+.vc-screen-foot button:not(.vc-send),.vc-next button:not(.vc-send,.vc-thumb) { border-radius:5px; padding:3px; background:#ffffff0b; border:1px solid #ffffff24; }
 .vc-next { padding:clamp(10px,1.3vh,17px); }
 .vc-next h3 { font-weight:600; font-size:clamp(14px,1vw,18px); }
 .vc-preview { gap:clamp(10px,1vw,19px); }

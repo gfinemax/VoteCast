@@ -6,7 +6,7 @@ import VoteValidationAlert from './VoteValidationAlert';
 import { getElectionResultLabel } from '@/lib/electionRules';
 
 export default function VoteInspector({
-    onPrepareResult, agenda, confirmed, error, attendance, totalMembers, quorumCount, quorumTarget, directTarget, quorum, stats,
+    onPrepareResult, agenda, confirmed, correcting, error, attendance, totalMembers, quorumCount, quorumTarget, directTarget, quorum, stats,
     type, locked, onLock, onType, election, electionAgendas, validation, members,
     fixed, split, localVotes, summary, eligible, dirty, auto, onAuto, onChange, onApply, onReset, onSum,
     editing, declaration, automaticDeclaration, onEdit, onDraft, onFinish, status, reason, reasonError, onReason, onStatus,
@@ -117,11 +117,11 @@ export default function VoteInspector({
             </> : <>
                 <label className="flex items-center gap-2 text-xs font-medium"><input type="checkbox" checked={ready} disabled={dirty || editing || !!error} onChange={e=>setReady(e.target.checked)}/>
                     {dirty ? (valid ? '먼저 입력 적용을 눌러 주세요' : '집계를 확인한 후 입력을 적용해 주세요') : '현재 본인 직접 참석 인원과 집계 결과를 확인했습니다'}</label>
-                <button className="flex w-full items-center justify-center gap-2 rounded-lg bg-blue-600 py-3 font-semibold text-white disabled:bg-slate-300" disabled={!canConfirm} onClick={onConfirm}><Check size={17}/>투표 결과 확정</button>
+                <button className="flex w-full items-center justify-center gap-2 rounded-lg bg-blue-600 py-3 font-semibold text-white disabled:bg-slate-300" disabled={!canConfirm} onClick={onConfirm}><Check size={17}/>{correcting ? '정정 결과 확정 및 송출' : '투표 결과 확정'}</button>
             </>}
-            <p className="text-center text-xs text-slate-500">{confirmed
-                ? '확정을 취소하면 송출 중인 이 안건의 결과가 정정 안내로 바뀝니다.'
-                : '결과를 확정한 뒤 결과 송출을 눌러 공개하세요.'}</p>
+            <p className="text-center text-xs text-slate-500">{correcting
+                ? confirmed ? '정정 안내가 계속 보이면 현재 송출 화면 아래의 정정 결과 송출을 누르세요.' : '재확정하면 정정 안내가 끝나고 수정된 결과가 송출됩니다.'
+                : confirmed ? '확정을 취소하면 송출 중인 이 안건의 결과가 정정 안내로 바뀝니다.' : '결과를 확정한 뒤 결과 송출을 눌러 공개하세요.'}</p>
         </section>
     </div>;
 }

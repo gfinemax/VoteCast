@@ -2,8 +2,9 @@
 
 import { Lock, Unlock } from 'lucide-react';
 
-export default function DecisionConfirmModal({ type, onCancel, onConfirm }) {
+export default function DecisionConfirmModal({ type, correcting, onCancel, onConfirm }) {
     const isConfirm = type === 'confirm';
+    const publishCorrection = isConfirm && correcting;
 
     return (
         <div role="dialog" aria-modal="true" className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 backdrop-blur-sm p-4 animate-in fade-in duration-200">
@@ -19,13 +20,15 @@ export default function DecisionConfirmModal({ type, onCancel, onConfirm }) {
                         </div>
                     )}
                     <h3 className="text-xl font-bold">
-                        {isConfirm ? '의결 확정 확인' : '확정 취소 확인'}
+                        {publishCorrection ? '정정 결과 확정 및 송출' : isConfirm ? '의결 확정 확인' : '확정 취소 확인'}
                     </h3>
                 </div>
                 <div className="text-slate-600 leading-relaxed mb-8 whitespace-pre-line text-[15px]">
-                    {isConfirm
-                        ? "현재 기록 상태로 안건 의결 결과를 확정하시겠습니까?\n\n이후 실시간 성원이 변동되어도 결과는 영구 고정됩니다."
-                        : "이 안건의 확정을 취소하고 실시간 성원 집계로 돌아갈까요?\n\n이 안건의 결과를 송출 중이면 즉시 집계 정정 안내로 전환됩니다. 수정한 결과는 다시 확정한 뒤 직접 송출해 주세요."}
+                    {publishCorrection
+                        ? "정정한 투표 결과를 확정할까요?\n\n이 안건의 정정 안내가 끝나고 새 표 수와 선포 문구가 바로 송출됩니다."
+                        : isConfirm
+                            ? "현재 기록 상태로 안건 의결 결과를 확정하시겠습니까?\n\n확정 후에는 실시간 성원이 변동되어도 결과가 유지됩니다."
+                            : "이 안건의 확정을 취소하고 실시간 성원 집계로 돌아갈까요?\n\n이 안건의 결과를 송출 중이면 정정 안내로 바뀝니다. 안내 중 관리자가 재확정하면 수정된 결과가 바로 송출됩니다."}
                 </div>
                 <div className="flex justify-end gap-2">
                     <button
@@ -42,7 +45,7 @@ export default function DecisionConfirmModal({ type, onCancel, onConfirm }) {
                                 : 'bg-slate-700 hover:bg-slate-800 focus:ring-slate-200'
                         }`}
                     >
-                        {isConfirm ? '네, 확정합니다' : '네, 취소합니다'}
+                        {publishCorrection ? '네, 확정하고 송출합니다' : isConfirm ? '네, 확정합니다' : '네, 취소합니다'}
                     </button>
                 </div>
             </div>

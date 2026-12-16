@@ -4,7 +4,7 @@ import { useCallback, useEffect, useEffectEvent, useRef, useState } from 'react'
 import { ChevronLeft, ChevronRight, Coffee, ExternalLink, FileText, Lock, Maximize2, Monitor, MonitorOff, Play, Radio, Users, X } from 'lucide-react';
 import { useStore, getMeetingAttendanceStats, getAgendaAttendanceDisplayStats, getExcludedMemberIds } from '@/lib/store';
 import { configuredRule, specialLabel, evaluateQuorum } from '@/lib/quorum';
-import { prepareProgram, showsQuorumFooter } from '@/lib/broadcast';
+import { isCorrectionFor, prepareProgram, showsQuorumFooter } from '@/lib/broadcast';
 import { shouldHandleGlobalShortcut } from './keyboardScope';
 import ProgramScreen from '@/components/ProgramScreen';
 import AudioPlayer from './AudioPlayer';
@@ -78,6 +78,7 @@ export default function BroadcastDesk({ meeting, rows, selected, work, live, fee
         || rows.find(row=>row.kind==='quorum');
     const pause = rows.find(row=>row.id.endsWith(':break'));
     const workingResult = rows.find(row=>row.kind==='result' && row.agenda?.id===work?.id);
+    const correctedResult = isCorrectionFor(live,work?.id) ? prepareProgram(workingResult,meeting) : null;
     const currentAgenda = state.agendas.find(item=>item.id===live.agendaId);
     const outdated = live.kind==='result' && live.sentAt && (!currentAgenda?.vote_snapshot || currentAgenda.vote_snapshot.declaration!==live.body || currentAgenda.title!==live.title ||
         ['yes','no','abstain'].some(field=>currentAgenda.vote_snapshot.votes[field]!==live[field]) || currentAgenda.vote_snapshot.stats.total!==live.total);
@@ -154,6 +155,8 @@ export default function BroadcastDesk({ meeting, rows, selected, work, live, fee
         </div></div>
         <div className="vc-row vc-screen-foot">
             <span className="min-w-0 flex-1 truncate">{live.meeting && live.meeting!==meeting?.title ? live.meeting+' · ' : ''}{live.label || live.title}</span>
+            {correctedResult && <button className="vc-send" disabled={locked} title={correctedResult.title}
+                onClick={()=>send(correctedResult)}><Play size={15}/>정정 결과 송출</button>}
             {live.kind==='slides' && <PageControls page={live.page} max={liveMax} disabled={locked} change={moveLive}/>}
             <button aria-label="송출 화면 확대" onClick={()=>setZoom('live')}><Maximize2 size={16}/></button>
         </div>
