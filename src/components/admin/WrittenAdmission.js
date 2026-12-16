@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Check, FilePenLine, Search, X } from 'lucide-react';
 import { useStore } from '@/lib/store';
 import { getMeetingAdmissionStatus, isWrittenCountingOpen } from '@/lib/storeHelpers';
@@ -18,12 +18,14 @@ const memberLabel = m => [m.unit, m.name].filter(Boolean).join(' · ');
 
 export default function WrittenAdmission({ meetingId, compact = false, onAdmission, saving }) {
     const { state, actions } = useStore();
-    const { agendas, voteData, activeMeetingId, dataConnectionError } = state;
+    const { agendas, voteData, members, attendance, writtenVotes, activeMeetingId, dataConnectionError } = state;
     const [view, setView] = useState(null);
     const [busy, setBusy] = useState(false);
     const [error, setError] = useState('');
     const [expanded, setExpanded] = useState(false);
     const meeting = agendas.find(a => a.type === 'folder' && a.id === meetingId);
+    const report = useMemo(() => meeting && writtenReport({ agendas, voteData, members, attendance, writtenVotes }, meetingId),
+        [meeting, meetingId, agendas, voteData, members, attendance, writtenVotes]);
     if (!meeting) return <p className="rounded-xl border border-slate-200 bg-white p-4 text-sm">
         관리자가 총회 접수를 시작하면 서면 명단과 개표 현황을 확인할 수 있습니다.
     </p>;
@@ -31,7 +33,6 @@ export default function WrittenAdmission({ meetingId, compact = false, onAdmissi
     const status = getMeetingAdmissionStatus(voteData, meetingId);
     const admission = activeMeetingId === meetingId && status === 'open';
     const counting = isWrittenCountingOpen(voteData, meetingId, activeMeetingId);
-    const report = writtenReport(state, meetingId);
     const { roster, stats, items, complete, remaining } = report;
     const { rows, message } = quorumReport(meetingReportStats(meeting, items, stats, roster.length));
     const admin = state.role === 'admin';

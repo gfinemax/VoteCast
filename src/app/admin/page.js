@@ -1,23 +1,26 @@
 'use client';
 
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import dynamic from 'next/dynamic';
 import Link from 'next/link';
 import { Check, Clock3, PanelLeft, Power, Settings, UserCheck, Users, X } from 'lucide-react';
 import { useStore, useProjectorFeed } from '@/lib/store';
 import { makeRundown, meetingGroups, publishedProgram } from '@/lib/broadcast';
 import { getMeetingAdmissionStatus } from '@/lib/storeHelpers';
 import { useProjector } from '@/components/admin/ProjectorContext';
-import QuorumSettings from '@/components/admin/QuorumSettings';
-import AgendaList from '@/components/admin/AgendaList';
 import VoteControl from '@/components/admin/VoteControl';
 import WrittenAdmission from '@/components/admin/WrittenAdmission';
 import BroadcastDesk from '@/components/admin/BroadcastDesk';
 import Rundown from '@/components/admin/Rundown';
-import CueEditor from '@/components/admin/CueEditor';
-import ReportEditor from '@/components/admin/ReportEditor';
 import AuthStatus from '@/components/ui/AuthStatus';
 import FullscreenToggle from '@/components/ui/FullscreenToggle';
 import './studio.css';
+
+const QuorumSettings = dynamic(() => import('@/components/admin/QuorumSettings'));
+const AgendaList = dynamic(() => import('@/components/admin/AgendaList'));
+const CueEditor = dynamic(() => import('@/components/admin/CueEditor'));
+const ReportEditor = dynamic(() => import('@/components/admin/ReportEditor'));
+const noCues = [];
 
 function Elapsed({ start }) {
     const [now, setNow] = useState(Date.now);
@@ -59,13 +62,13 @@ export default function AdminPage() {
     const [error,setError] = useState('');
     const [saving,setSaving] = useState(false);
     const { agendas, voteData, currentAgendaId, activeMeetingId } = state;
-    const groups = meetingGroups(agendas);
+    const groups = useMemo(() => meetingGroups(agendas), [agendas]);
     const currentGroup = groups.find(g=>g.id===currentAgendaId || g.items.some(a=>a.id===currentAgendaId));
     const meeting = groups.find(g=>g.id===preferred) || groups.find(g=>g.id===activeMeetingId) || currentGroup || groups.at(-1);
     const work = meeting?.items.find(a=>a.id===currentAgendaId);
     const cuesByMeeting = voteData.broadcastCues || {};
-    const additions = cuesByMeeting[meeting?.id] || [];
-    const rows = makeRundown(meeting,additions);
+    const additions = cuesByMeeting[meeting?.id] || noCues;
+    const rows = useMemo(() => makeRundown(meeting,additions), [meeting,additions]);
     const live = publishedProgram(feed);
     const index = rows.findIndex(row=>row.id===live.id);
     const selected = rows.find(row=>row.id===next) || rows[index+1] || rows[0];

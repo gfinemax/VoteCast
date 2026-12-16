@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useEffect, useState, useMemo } from 'react';
+import React, { useCallback, useEffect, useState, useMemo } from 'react';
 import { configuredRule, evaluateQuorum } from '@/lib/quorum';
 import { useDeskViewport } from './useDeskViewport';
 import Link from 'next/link';
@@ -197,6 +197,7 @@ function CheckInSession() {
 
     const [isStatsOpen, setIsStatsOpen] = useState(false);
     const [isCheckInModalOpen, setIsCheckInModalOpen] = useState(false);
+    const [isCancelModalOpen, setIsCancelModalOpen] = useState(false);
     const [checkInModalMode, setCheckInModalMode] = useState('create');
     const [isCheckInModalLoading, setIsCheckInModalLoading] = useState(false);
     const [isCheckInSubmitting, setIsCheckInSubmitting] = useState(false);
@@ -321,7 +322,7 @@ function CheckInSession() {
     const displayedDirect = stats.q.direct;
 
 
-    const closeCheckInModal = () => {
+    const closeCheckInModal = useCallback(() => {
         setIsCancelModalOpen(false);
         setIsCheckInModalOpen(false);
         setCheckInModalMode('create');
@@ -344,9 +345,9 @@ function CheckInSession() {
             proxyName: '',
             electionVotes: {}
         });
-    };
+    }, []);
 
-    const handleOpenCheckInModal = (member) => {
+    const handleOpenCheckInModal = useCallback((member) => {
         if (!displayMeetingId) {
             alert("⚠️ 등록할 총회가 없습니다.\n관리자에게 문의하세요.");
             return;
@@ -367,9 +368,9 @@ function CheckInSession() {
             electionVotes: {}
         });
         setIsCheckInModalOpen(true);
-    };
+    }, [displayMeetingId, canRegisterForDisplayedMeeting, hasElectionAgenda]);
 
-    const handleOpenEditCheckInModal = async (member, record) => {
+    const handleOpenEditCheckInModal = useCallback(async (member, record) => {
         if (!canRegisterForDisplayedMeeting || !displayMeetingId || !record) return;
 
         setCheckInModalMode('edit');
@@ -411,9 +412,8 @@ function CheckInSession() {
         } finally {
             setIsCheckInModalLoading(false);
         }
-    };
+    }, [displayMeetingId, canRegisterForDisplayedMeeting, hasElectionAgenda, actions, closeCheckInModal]);
 
-    const [isCancelModalOpen, setIsCancelModalOpen] = useState(false);
     const cancelRecord = checkInDetail?.attendanceRecord;
     const changes = deskChanges(checkInDetail, checkInForm, electionAgendas);
 

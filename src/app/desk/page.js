@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from 'react';
 import { QrCode } from 'lucide-react';
 import { DeskSessionProvider } from '@/lib/store';
 import { createAttendanceActions } from '@/lib/storeAttendanceActions';
+import { mergeDeskSnapshot } from '@/lib/deskSnapshot';
 import { supabase } from '@/lib/supabase';
 import CheckInPage from '../checkin/page';
 
@@ -144,7 +145,7 @@ function DeskSession({ onEnd }) {
         }
 
         async function read() {
-            const result = await request('read');
+            const result = await request('read', { versions: current?.versions ?? {} });
             if (disposed) return null;
             if (result.status === 'ended') {
                 finish(current ? '접속이 종료되었습니다. 새 QR을 요청하세요.' : '관리자가 발급한 QR을 스캔하거나 코드를 입력하세요.');
@@ -158,16 +159,15 @@ function DeskSession({ onEnd }) {
                 return null;
             }
             if (!channel) {
-                channel = supabase.channel('attendance_sync').on('broadcast',{event:'changed'},wake)
+                channel = supabase.channel('attendance_sync')
+                    .on('broadcast',{event:'changed'},({payload}) => {
+                        if (payload?.change !== 'written' && (!payload?.meetingId || payload.meetingId === current?.mid)) wake();
+                    })
                     .subscribe(status => { if (status === 'SUBSCRIBED') wake(); });
             }
-            current = {
-                ...result, role: 'checkin', deskLabel: result.label, activeMeetingId: result.mid,
-                voteData: { meetingAdmissionStatus: { [result.mid]: 'open' } },
-                mailElectionVotes: result.mailElectionVotes.map(row => ({...row, recorded:true})),
-                writtenVotes: [], lastDataSyncAt: new Date().toISOString()
-            };
-            setStore({ state: current, actions });
+            const snapshot = mergeDeskSnapshot(current, result);
+            current = snapshot;
+            setStore(previous => previous?.state === snapshot ? previous : { state: snapshot, actions });
             return current;
         }
 

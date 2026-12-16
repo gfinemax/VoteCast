@@ -232,6 +232,56 @@ test('Supabase migration, role boundaries, atomic check-in, aggregate and frozen
     await db.exec(await readFile(new URL('../supabase/migrations/20261216141053_meeting_reports.sql', import.meta.url), 'utf8'));
     await db.exec(await readFile(new URL('../supabase/migrations/20261216160111_result_correction_notice.sql', import.meta.url), 'utf8'));
     await db.exec(await readFile(new URL('../supabase/migrations/20261216161005_publish_corrected_result.sql', import.meta.url), 'utf8'));
+    // Run exactly the same transactions before and after the aggregate migration.
+    async function measureCounts(size, items) {
+        await db.exec('begin');
+        try {
+            await db.exec(`
+                insert into members select id,'demo' from generate_series(4,${size}) id;
+                insert into agendas(id,order_index,title,type) values (900,900,'demo','folder');
+                insert into agendas(id,order_index,title,type)
+                    select 900+i,900+i,'demo',case when i=1 then 'election' else 'majority' end
+                    from generate_series(1,${items}) i;
+                update system_settings set vote_data='{}',active_meeting_id=900;
+                insert into attendance(meeting_id,member_id,type,has_election)
+                    select 900,id,'written',true from members where id<=${Math.floor(size * .4)};
+                insert into mail_election_votes(meeting_id,member_id,agenda_id,choice)
+                    select 900,member_id,901,'no' from attendance where meeting_id=900;
+                insert into written_votes(meeting_id,member_id,agenda_id,choice)
+                    select 900,member_id,i,case member_id%3 when 0 then 'no' when 1 then 'yes' else 'abstain' end
+                    from attendance cross join generate_series(902,${900+items}) i where meeting_id=900;
+                select votecast_private.refresh_vote_counts(900,null);
+                insert into attendance(meeting_id,member_id,type) values(900,${size},'direct');
+            `);
+            const timings = [];
+            for (let i=0; i<5; i++) {
+                const start = performance.now();
+                await db.exec('select votecast_private.refresh_vote_counts(900,null)');
+                timings.push(performance.now()-start);
+            }
+            const ms = timings.sort((a,b) => a-b)[2];
+            const {rows} = await db.query('select id, written_yes,written_no,written_abstain,votes_yes,votes_no,votes_abstain from agendas where id>900 order by id');
+            const {writes} = await row('select count(*)::int as writes from agendas where id>900 and vote_revision>1');
+            await db.exec("update written_votes set choice='no' where agenda_id=902 and member_id=1; select votecast_private.refresh_vote_counts(900,array[902]::bigint[])");
+            assert.equal((await row('select votes_no from agendas where id=902')).votes_no,rows[1].votes_no+1);
+            return { rows, writes, ms };
+        } finally {
+            await db.exec('rollback');
+        }
+    }
+    const sizes = [[85,24],[300,24],[1000,50]];
+    const before = [];
+    for (const [size,items] of sizes) before.push(await measureCounts(size,items));
+    await db.exec(await readFile(new URL('../supabase/migrations/20261216205713_batch_vote_totals.sql', import.meta.url), 'utf8'));
+    await t.test('batched admission totals match legacy votes without rewriting unchanged decisions', async t => {
+        for (const [i,[size,items]] of sizes.entries()) {
+            const after = await measureCounts(size,items);
+            assert.deepEqual(after.rows,before[i].rows);
+            assert.equal(after.writes,0);
+            assert.equal(before[i].writes,items);
+            t.diagnostic(`${size} members, ${items} agendas: ${before[i].ms.toFixed(1)} -> ${after.ms.toFixed(1)} ms, ${before[i].writes} -> ${after.writes} updates`);
+        }
+    });
     await t.test('opening, direct attendance and bylaw thresholds are enforced independently at publication and decision', async () => {
         await db.exec('begin');
         try {
@@ -549,7 +599,7 @@ test('Supabase migration, role boundaries, atomic check-in, aggregate and frozen
         assert.equal(projected.direct,election.direct);
     });
 
-    await t.test('two desks share one admission per member and the published quorum follows saved rows', async () => {
+    await t.test('ten competing requests share one admission per member and the published quorum follows saved rows', async () => {
         await assume('admin');
         await db.exec(`update system_settings set projector_data='{"program":{"kind":"quorum","agendaId":5}}'`);
         const totals = async () => {
@@ -560,9 +610,9 @@ test('Supabase migration, role boundaries, atomic check-in, aggregate and frozen
         };
         assert.deepEqual(await totals(), [58, 58, 0]);
         const admit = (id, type) => db.query("select public.votecast_admit('new',5,$1,$2)", [id, type]);
-        const [first, second] = await Promise.allSettled([admit(61, 'direct'), admit(61, 'proxy')]);
+        const [first, ...others] = await Promise.allSettled([admit(61, 'direct'), ...Array.from({length:9},()=>admit(61,'proxy'))]);
         assert.equal(first.status, 'fulfilled');
-        assert.equal(second.reason?.code, 'VC001');
+        assert.equal(others.filter(result => result.reason?.code === 'VC001').length,9);
         assert.deepEqual(await totals(), [59, 59, 0]);
         await admit(62, 'proxy');
         assert.deepEqual(await totals(), [60, 59, 1]);

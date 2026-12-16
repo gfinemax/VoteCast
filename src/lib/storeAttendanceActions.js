@@ -11,7 +11,7 @@ function validateBallots(agendas, rows) {
 }
 
 export function createAttendanceActions({ getState, getPending, getChannel, refreshBallots, desk }) {
-    async function persist(meetingId, key, request) {
+    async function persist(meetingId, key, request, change) {
         const pending = getPending();
         if (pending.has(key)) return { ok: false, error: new Error('이미 처리 중입니다.') };
         pending.add(key);
@@ -22,9 +22,10 @@ export function createAttendanceActions({ getState, getPending, getChannel, refr
                 return { ok: false, error };
             }
             // Broadcast invalidation only. Individual answers stay off the public channel.
-            getChannel()?.send({ type: 'broadcast', event: 'changed', payload: { meetingId } })
+            getChannel()?.send({ type: 'broadcast', event: 'changed', payload: { meetingId, change } })
                 .catch(() => {});
-            await refreshBallots();
+            window.dispatchEvent(new Event('votecast-attendance-changed'));
+            await refreshBallots([change]);
             return { ok: true };
         } catch (error) {
             if (error.code === 'VC001') await refreshBallots();
@@ -67,6 +68,7 @@ export function createAttendanceActions({ getState, getPending, getChannel, refr
                 return fail('미기재 또는 중복된 표가 있습니다. 안건별 선택을 확인하세요.');
             }
         }
+        const touchesMail = electionMode === 'mail' || (existing?.has_election && existing.type !== 'direct');
         return persist(meetingId, key, () => {
             if (desk) return desk.save(mode, { ...payload, memberId, meetingId, expectedId });
             if (input?.writtenOnly) return saveWrittenAdmission(memberId, meetingId, expectedId, mode === 'cancel');
@@ -75,7 +77,7 @@ export function createAttendanceActions({ getState, getPending, getChannel, refr
             return save({ memberId, meetingId, expectedId, type: meetingType, hasElection,
                 proxyName: payload.proxyName, ballotIssued: payload.ballotIssued,
                 electionVotes: electionVotes.length ? electionVotes : null });
-        });
+        }, touchesMail ? 'election' : 'attendance');
     }
     return {
         saveWrittenAdmission: (memberId, meetingId, expectedId, cancel = false) =>
@@ -87,7 +89,7 @@ export function createAttendanceActions({ getState, getPending, getChannel, refr
             if (state.dataConnectionError || !isWrittenCountingOpen(state.voteData, meetingId, state.activeMeetingId)) {
                 return { ok: false, error: new Error(state.dataConnectionError || '서면 개표가 열려 있지 않습니다.') };
             }
-            return persist(meetingId, 'count:' + meetingId, () => saveWrittenCount(meetingId, entries));
+            return persist(meetingId, 'count:' + meetingId, () => saveWrittenCount(meetingId, entries), 'written');
         },
         checkInMember: (...args) => commit('new', ...args),
         replaceCheckInMember: (...args) => commit('edit', ...args),

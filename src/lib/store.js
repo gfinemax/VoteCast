@@ -3,12 +3,11 @@
 import React, { useState, useEffect, useRef, createContext, useContext } from 'react';
 import { programSettings } from './broadcast';
 import { configuredRule, evaluateQuorum } from './quorum';
-import { supabase } from './supabase';
+import { notifyProgramSaved, useProjectorFeed } from './useProjectorFeed';
 import { buildDefaultDeclaration, calculateAgendaPass } from './voteCalculations';
 import {
     getVoteDataSyncVersion,
     INITIAL_DATA,
-    WINDOW_SYNC_STORAGE_KEY,
     normalizeProjectorModeValue,
     stampVoteDataWithSyncVersion
 } from './storeState';
@@ -22,6 +21,7 @@ import {
     useAttendancePollingFallback,
 } from './storeLifecycleEffects';
 import { useInitialStoreData } from './storeInitialLoad';
+import { useBallotRefresh } from './useBallotRefresh';
 import { useStoreRealtimeSubscriptions } from './storeRealtimeEffects';
 import { createAttendanceActions } from './storeAttendanceActions';
 import {
@@ -43,21 +43,15 @@ import {
 import {
     areAgendaListsEqual,
     areAgendaRecordsEqual,
-    areAttendanceListsEqual,
-    normalizeAttendanceRecord,
     normalizeMemberPayload,
     upsertMemberInList
 } from './storeNormalizers';
 import {
     requestAgendaDeletion,
     deleteMemberById,
-    fetchProjectorState,
-    fetchWrittenVotes,
     trackRevision,
     fetchAgendaOrderRowsFrom,
     fetchAgendas,
-    fetchAttendance,
-    fetchMailElectionVotes,
     fetchMaxAgendaId,
     fetchMaxAgendaOrder,
     fetchMaxMemberId,
@@ -189,18 +183,19 @@ export function StoreProvider({ children, role }) {
 
         const normalizedProjectorMode = normalizeProjectorModeValue(settings.projector_mode);
 
-        setState((prev) => ({
-            ...prev,
-            currentMeetingId: preserveCurrentMeetingId
-                ? prev.currentMeetingId
-                : (defaultMeetingId ?? prev.currentMeetingId),
-            voteData: { ...INITIAL_DATA.voteData, ...(settings.vote_data || {}) },
-            currentAgendaId: settings.current_agenda_id || 1,
-            activeMeetingId: settings.active_meeting_id || null,
-            projectorMode: normalizedProjectorMode,
-            projectorData,
-            masterPresentationSource: settings.master_presentation_source
-        }));
+        setState(prev => {
+            const voteData = { ...INITIAL_DATA.voteData, ...(settings.vote_data || {}) };
+            const updates = {
+                currentMeetingId: preserveCurrentMeetingId ? prev.currentMeetingId : (defaultMeetingId ?? prev.currentMeetingId),
+                voteData: JSON.stringify(prev.voteData) === JSON.stringify(voteData) ? prev.voteData : voteData,
+                currentAgendaId: settings.current_agenda_id || 1,
+                activeMeetingId: settings.active_meeting_id || null,
+                projectorMode: normalizedProjectorMode,
+                projectorData: JSON.stringify(prev.projectorData) === JSON.stringify(projectorData) ? prev.projectorData : projectorData,
+                masterPresentationSource: settings.master_presentation_source
+            };
+            return Object.keys(updates).every(key => prev[key] === updates[key]) ? prev : { ...prev, ...updates };
+        });
     }, [shouldApplySystemSettings]);
 
     const refreshSystemSettingsFromDb = React.useCallback(async (options = {}) => {
@@ -298,44 +293,7 @@ export function StoreProvider({ children, role }) {
         return data;
     }, [applyAgendaRowsToState]);
 
-    const inFlight = useRef(null);
-    const refreshBallots = React.useCallback(async () => {
-        // Coalesce event bursts but always fetch once more after an overlapping commit.
-        if (inFlight.current) {
-            inFlight.current.again = true;
-            return inFlight.current.promise;
-        }
-        const job = { again: false };
-        inFlight.current = job;
-        job.promise = (async () => {
-            let result;
-            do {
-                job.again = false;
-                const [agendas, rows, mailElectionVotes, writtenVotes] = await Promise.all([
-                    queryWithRetry(fetchAgendas, '안건 조회 실패'),
-                    queryWithRetry(fetchAttendance, '출석 조회 실패'),
-                    queryWithRetry(fetchMailElectionVotes, '우편투표 조회 실패'),
-                    queryWithRetry(fetchWrittenVotes, '서면투표 조회 실패')
-                ]);
-                if (!agendas || !rows || !mailElectionVotes || !writtenVotes) {
-                    result = null;
-                    setState(prev => ({ ...prev, dataConnectionError: '출석·투표 원본을 확인할 수 없어 확정을 중지했습니다.' }));
-                    continue;
-                }
-                const next = { attendance: rows.map(normalizeAttendanceRecord), mailElectionVotes, writtenVotes };
-                result = { ...next, agendas };
-                if (!isReorderingAgendasRef.current) applyAgendaRowsToState(agendas);
-                setState(prev => {
-                    if (!prev.dataConnectionError && areAttendanceListsEqual(prev.attendance, next.attendance)
-                        && areAgendaListsEqual(prev.mailElectionVotes, next.mailElectionVotes)
-                        && areAgendaListsEqual(prev.writtenVotes, next.writtenVotes)) return prev;
-                    return { ...prev, ...next, dataConnectionError: null, lastDataSyncAt: new Date().toISOString() };
-                });
-            } while (job.again);
-            return result;
-        })().finally(() => { inFlight.current = null; });
-        return job.promise;
-    }, [applyAgendaRowsToState]);
+    const refreshBallots = useBallotRefresh(setState, applyAgendaRowsToState, isReorderingAgendasRef);
 
     useInitialStoreData({ setState, setIsInitialized, refreshBallots, refreshSystemSettingsFromDb });
 
@@ -347,7 +305,6 @@ export function StoreProvider({ children, role }) {
         stateRef,
         setState,
         applySystemSettingsToState,
-        refreshAgendasFromDb,
         refreshBallots,
         refreshSystemSettingsFromDb
     });
@@ -625,7 +582,7 @@ export function StoreProvider({ children, role }) {
                 agendas: prev.agendas.map(a => a.id === id ? data : a)
             }));
             if (Object.hasOwn(fields, 'vote_snapshot')) {
-                window.dispatchEvent(new Event('votecast-program-saved'));
+                notifyProgramSaved(attendanceSyncChannelRef.current);
             }
             return { ok: true, data };
         },
@@ -937,7 +894,7 @@ export function StoreProvider({ children, role }) {
             stateRef.current = { ...stateRef.current, ...patch };
             setState(prev => ({ ...prev, ...patch }));
             broadcastSystemSettingsSync(updates);
-            window.dispatchEvent(new Event('votecast-program-saved'));
+            notifyProgramSaved(attendanceSyncChannelRef.current);
         },
 
         updatePresentationPage: async (delta) => {
@@ -1121,9 +1078,12 @@ export function StoreProvider({ children, role }) {
     }), [runAttendance, broadcastSystemSettingsSync, createStampedVoteData, refreshAgendasFromDb, setAgendaById]); // Actions are stable because they use stateRef to access current state values
 
     const { agendas, members, attendance, writtenVotes, mailElectionVotes, voteData } = state;
+    const { inactiveMemberIds, inactiveMemberIdsByMeeting, memberJoinedMeetingId } = voteData;
     const resolved = React.useMemo(() => deriveBallots({
-        agendas, members, attendance, writtenVotes, mailElectionVotes, voteData
-    }), [agendas, members, attendance, writtenVotes, mailElectionVotes, voteData]);
+        agendas, members, attendance, writtenVotes, mailElectionVotes,
+        voteData: { inactiveMemberIds, inactiveMemberIdsByMeeting, memberJoinedMeetingId }
+    }), [agendas, members, attendance, writtenVotes, mailElectionVotes,
+        inactiveMemberIds, inactiveMemberIdsByMeeting, memberJoinedMeetingId]);
 
     if (!isInitialized) return <div className="p-8 text-center">{state.dataConnectionError || '총회 자료를 확인하고 있습니다…'}</div>;
     return (
@@ -1143,65 +1103,7 @@ export function useStore() {
     return context;
 }
 
-// The projector never subscribes to individual ballots or the member directory.
-export function useProjectorFeed({ standalone = false } = {}) {
-    const [state, setState] = useState(null);
-    const [offline, setOffline] = useState(false);
-    useEffect(() => {
-        let disposed = false;
-        let timer;
-        let previous;
-        let busy = false;
-        let pending = false;
-        const refresh = async () => {
-            if (disposed) return;
-            clearTimeout(timer);
-            if (busy) {
-                pending = true;
-                return;
-            }
-            busy = true;
-            const result = await queryWithRetry(fetchProjectorState, '송출 정보 조회 실패', { retries: 0 });
-            busy = false;
-            if (disposed) return;
-            setOffline(!result);
-            if (result) {
-                const serialized = JSON.stringify(result);
-                if (previous !== serialized) {
-                    previous = serialized;
-                    setState({ ...result, projectorMode: normalizeProjectorModeValue(result.projectorMode) });
-                }
-            }
-            timer = setTimeout(refresh, pending ? 0 : 1000);
-            pending = false;
-        };
-        // The admin preview already has an attendance subscription via StoreProvider.
-        // Never use a broadcast payload for counts; only the filtered server feed is authoritative.
-        let wakeTimer;
-        const onAttendance = () => {
-            if (disposed || wakeTimer) return;
-            wakeTimer = setTimeout(() => { wakeTimer = null; refresh(); }, 100);
-        };
-        const channel = standalone ? supabase.channel('attendance_sync')
-            .on('broadcast', { event: 'changed' }, onAttendance)
-            .subscribe(status => { if (status === 'SUBSCRIBED') onAttendance(); }) : null;
-        const wake = e => { if (e.key === WINDOW_SYNC_STORAGE_KEY && e.newValue) refresh(); };
-        window.addEventListener('votecast-attendance-changed', onAttendance);
-        window.addEventListener('storage',wake);
-        window.addEventListener('votecast-program-saved',refresh);
-        refresh();
-        return () => {
-            disposed = true;
-            clearTimeout(timer);
-            clearTimeout(wakeTimer);
-            if (channel) supabase.removeChannel(channel);
-            window.removeEventListener('votecast-attendance-changed', onAttendance);
-            window.removeEventListener('storage',wake);
-            window.removeEventListener('votecast-program-saved',refresh);
-        };
-    }, [standalone]);
-    return { state, offline };
-}
+export { useProjectorFeed };
 
 export function ProjectorStoreProvider({ children }) {
     const { state, offline } = useProjectorFeed({ standalone: true });

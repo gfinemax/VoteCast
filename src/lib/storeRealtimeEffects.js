@@ -13,19 +13,24 @@ export const useStoreRealtimeSubscriptions = ({
     stateRef,
     setState,
     applySystemSettingsToState,
-    refreshAgendasFromDb,
     refreshSystemSettingsFromDb,
     refreshBallots
 }) => {
     useEffect(() => {
         let timer;
-        let agendaTimer;
         let memberTimer;
-        const schedule = () => {
+        const changes = new Set();
+        const schedule = (change = 'all') => {
+            changes.add(change);
             // Keep the first deadline even while multiple phones are registering people.
             if (timer) return;
             window.dispatchEvent(new Event('votecast-attendance-changed'));
-            timer = setTimeout(() => { timer = null; refreshBallots(); }, 120);
+            timer = setTimeout(() => {
+                timer = null;
+                const batch = [...changes];
+                changes.clear();
+                refreshBallots(batch);
+            }, 120);
         };
         const channel = supabase.channel('room_common')
             .on('broadcast', { event: 'system_settings_sync' }, () => {
@@ -33,6 +38,7 @@ export const useStoreRealtimeSubscriptions = ({
             })
             .on('postgres_changes', { event: 'UPDATE', schema: 'public', table: 'system_settings' }, (payload) => {
                 if (payload.new && payload.new.id === 1) {
+                    window.dispatchEvent(new Event('votecast-program-saved'));
                     applySystemSettingsToState(payload.new, {
                         preserveCurrentMeetingId: true,
                         projectorData: payload.new.projector_data ?? null
@@ -40,10 +46,7 @@ export const useStoreRealtimeSubscriptions = ({
                 }
             })
             .on('postgres_changes', { event: '*', schema: 'public', table: 'agendas' }, () => {
-                clearTimeout(agendaTimer);
-                agendaTimer = setTimeout(() => {
-                    if (!isReorderingAgendasRef.current && !timer) refreshAgendasFromDb();
-                }, 100);
+                if (!isReorderingAgendasRef.current) schedule('agenda');
             })
             .on('postgres_changes', { event: '*', schema: 'public', table: 'members' }, () => {
                 clearTimeout(memberTimer);
@@ -52,9 +55,9 @@ export const useStoreRealtimeSubscriptions = ({
                     if (data) setState((prev) => ({ ...prev, members: data }));
                 }, 120);
             })
-            .on('postgres_changes', { event: '*', schema: 'public', table: 'attendance' }, schedule)
-            .on('postgres_changes', { event: '*', schema: 'public', table: 'written_votes' }, schedule)
-            .on('postgres_changes', { event: '*', schema: 'public', table: 'mail_election_votes' }, schedule)
+            .on('postgres_changes', { event: '*', schema: 'public', table: 'attendance' }, () => schedule('attendance'))
+            .on('postgres_changes', { event: '*', schema: 'public', table: 'written_votes' }, () => schedule('written'))
+            .on('postgres_changes', { event: '*', schema: 'public', table: 'mail_election_votes' }, () => schedule('election'))
             .subscribe(async (status) => {
                 console.log('[Realtime] Subscription Status:', status);
 
@@ -99,14 +102,21 @@ export const useStoreRealtimeSubscriptions = ({
             })
             .subscribe();
 
+        let connected = false;
+        const reportConnection = () => window.dispatchEvent(new CustomEvent('votecast-feed-connected', { detail: connected }));
+        window.addEventListener('votecast-feed-status', reportConnection);
         const attendanceSyncChannel = supabase.channel('attendance_sync')
-            .on('broadcast', { event: 'changed' }, schedule)
-            .subscribe();
+            .on('broadcast', { event: 'changed' }, ({payload}) => schedule(payload?.change))
+            .on('broadcast', { event: 'program' }, () => window.dispatchEvent(new Event('votecast-program-saved')))
+            .subscribe(status => {
+                connected = status === 'SUBSCRIBED';
+                reportConnection();
+            });
         attendanceSyncChannelRef.current = attendanceSyncChannel;
 
         return () => {
+            window.removeEventListener('votecast-feed-status', reportConnection);
             clearTimeout(timer);
-            clearTimeout(agendaTimer);
             clearTimeout(memberTimer);
             supabase.removeChannel(channel);
             if (systemSettingsChannelRef.current === channel) {
@@ -120,7 +130,6 @@ export const useStoreRealtimeSubscriptions = ({
         applySystemSettingsToState,
         attendanceSyncChannelRef,
         isReorderingAgendasRef,
-        refreshAgendasFromDb,
         refreshBallots,
         refreshSystemSettingsFromDb,
         setState,

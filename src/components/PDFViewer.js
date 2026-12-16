@@ -6,8 +6,10 @@ let pdfjsPromise = null;
 let pdfSourceCacheDbPromise = null;
 const pdfDocumentCache = new Map();
 const renderedPageCache = new Map();
+const renderingPages = new Map();
 const pendingPdfSourceFetches = new Map();
-const MAX_RENDERED_PAGE_CACHE = 48;
+const MAX_RENDERED_PAGE_CACHE = 24;
+const MAX_RENDERED_PIXELS = 32 * 1024 * 1024;
 const PDF_SOURCE_CACHE_DB = 'votecast-pdf-source-cache';
 const PDF_SOURCE_CACHE_STORE = 'pdfs';
 const PDF_SOURCE_CACHE_MAX_BYTES = 512 * 1024 * 1024;
@@ -258,8 +260,12 @@ function getCacheKey(url, pageNumber, width, height) {
 }
 
 function trimRenderedPageCache() {
-    while (renderedPageCache.size > MAX_RENDERED_PAGE_CACHE) {
+    let pixels = 0;
+    for (const page of renderedPageCache.values()) pixels += page.width * page.height;
+    while (renderedPageCache.size > 1 && (renderedPageCache.size > MAX_RENDERED_PAGE_CACHE || pixels > MAX_RENDERED_PIXELS)) {
         const oldestKey = renderedPageCache.keys().next().value;
+        const page = renderedPageCache.get(oldestKey);
+        pixels -= page.width * page.height;
         renderedPageCache.delete(oldestKey);
     }
 }
@@ -282,8 +288,19 @@ async function renderPageToCache(url, pageNumber, width, height) {
     const cacheKey = getCacheKey(url, safePageNumber, width, height);
     const cached = renderedPageCache.get(cacheKey);
 
-    if (cached) return cached;
+    if (cached) {
+        renderedPageCache.delete(cacheKey);
+        renderedPageCache.set(cacheKey, cached);
+        return cached;
+    }
+    if (!renderingPages.has(cacheKey)) {
+        renderingPages.set(cacheKey, renderPage(pdfDocument, safePageNumber, width, height, cacheKey)
+            .finally(() => renderingPages.delete(cacheKey)));
+    }
+    return renderingPages.get(cacheKey);
+}
 
+async function renderPage(pdfDocument, safePageNumber, width, height, cacheKey) {
     const page = await pdfDocument.getPage(safePageNumber);
     const { viewport, pixelRatio } = getFittedViewport(page, width, height);
     const canvas = document.createElement('canvas');
@@ -453,7 +470,7 @@ export default function PDFViewer({ url, pageNumber, preloadPages = [], classNam
 
         const renderWithRetry = (attempt = 0) => renderPageToCache(resolvedUrl, targetPage, containerSize.width, containerSize.height)
             .catch((error) => {
-                if (attempt >= 2) throw error;
+                if (attempt >= 2 || renderTokenRef.current !== renderToken) throw error;
                 return new Promise((resolve) => {
                     window.setTimeout(resolve, 250 * (attempt + 1));
                 }).then(() => renderWithRetry(attempt + 1));
@@ -472,10 +489,11 @@ export default function PDFViewer({ url, pageNumber, preloadPages = [], classNam
                 });
 
                 const runWhenIdle = window.requestIdleCallback || ((callback) => window.setTimeout(callback, 50));
-                runWhenIdle(() => {
-                    normalizedPreloadPages.forEach((page) => {
-                        renderPageToCache(resolvedUrl, page, containerSize.width, containerSize.height).catch(() => {});
-                    });
+                runWhenIdle(async () => {
+                    for (const page of normalizedPreloadPages) {
+                        if (renderTokenRef.current !== renderToken) return;
+                        await renderPageToCache(resolvedUrl, page, containerSize.width, containerSize.height).catch(() => {});
+                    }
                 }, { timeout: 1500 });
             })
             .catch(() => {
@@ -486,7 +504,7 @@ export default function PDFViewer({ url, pageNumber, preloadPages = [], classNam
                 });
             });
 
-        return undefined;
+        return () => { renderTokenRef.current++; };
     }, [containerSize.height, containerSize.width, normalizedPreloadPages, resolvedUrl, sourceKey, targetPage, onPageCount]);
 
     return (

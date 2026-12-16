@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { memo, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Check, FileText, Search, User, Users } from 'lucide-react';
 import { rosterView } from './deskView';
 
@@ -18,12 +18,44 @@ function Badge({ type }) {
     </span>;
 }
 
+const MemberRow = memo(function MemberRow({ member, record, hasElection, electionMode, canRegister, onEdit, onCreate }) {
+    const proxy = (!record || record.type === 'proxy') && (record?.proxy_name || member.proxy);
+    return <div className="desk-row flex items-center gap-2 py-1.5 min-[375px]:gap-3 min-[375px]:px-1 sm:gap-5 sm:px-4 sm:py-2">
+        <span className="min-w-[3ch] max-w-[22%] text-base font-semibold leading-tight text-slate-600 tabular-nums [overflow-wrap:anywhere] min-[375px]:text-lg">
+            {member.unit}
+        </span>
+        <div className="min-w-0 flex-1 [overflow-wrap:anywhere]">
+            <div className="text-base font-bold leading-tight text-slate-950 min-[375px]:text-lg">{member.name}</div>
+            {proxy && <div className="mt-0.5 text-xs text-slate-600">대리인 {proxy}
+                {hasElection && <span className="block font-bold text-red-700">선거권 없음</span>}
+            </div>}
+        </div>
+        {record && <div className="flex w-[30%] min-w-20 flex-col items-start gap-1 sm:flex-row sm:flex-wrap">
+            <Badge type={record.type} />
+            {hasElection && <Badge type={electionMode} />}
+        </div>}
+        <button
+            aria-label={member.unit + (record ? ' 접수 수정' : ' 접수')}
+            onClick={() => record ? onEdit(member, record) : onCreate(member)}
+            disabled={!canRegister}
+            className={'desk-button min-h-11 w-[22%] min-w-14 max-w-24 shrink-0 text-sm min-[375px]:text-base ' +
+                (record ? 'desk-secondary' : 'desk-primary')}>
+            {record ? '수정' : '접수'}
+        </button>
+    </div>;
+});
+
 export default function DeskRoster({
     members, records, electionModes, hasElection, enabled, canRegister, onCreate, onEdit,
     search, onSearch, onFocus, receipt, dialogOpen,
 }) {
     const [filter, setFilter] = useState('all');
-    const { visible, searching } = rosterView(members, records, filter, search);
+    const list = useRef(null);
+    useLayoutEffect(() => {
+        list.current.scrollTop = 0;
+    }, [search, filter]);
+    const { visible, searching } = useMemo(() => rosterView(members, records, filter, search),
+        [members, records, filter, search]);
     // A saved desk record can include an election-only participant excluded from quorum.
     const tabs = [
         ['all', '전체', members.length],
@@ -66,38 +98,14 @@ export default function DeskRoster({
                 </div>
             )}
         </div>
-        <div key={searching ? 'search-' + search : filter} className="min-h-0 divide-y divide-slate-200 overflow-y-auto overscroll-contain rounded-2xl border border-slate-200 bg-white px-2 shadow-xs">
+        <div ref={list} className="min-h-0 divide-y divide-slate-200 overflow-y-auto overscroll-contain rounded-2xl border border-slate-200 bg-white px-2 shadow-xs">
             {!visible.length && <p role="status" className="py-6 text-center text-sm text-slate-600">
                 {searching ? '일치하는 조합원이 없습니다.' : filter === 'pending' ? '미접수 조합원이 없습니다.'
                     : filter === 'done' ? '접수된 조합원이 없습니다.' : '표시할 조합원이 없습니다.'}
             </p>}
-            {visible.map(member => {
-                const record = records.get(member.id);
-                const proxy = (!record || record.type === 'proxy') && (record?.proxy_name || member.proxy);
-                return <div key={member.id} className="desk-row flex items-center gap-2 py-1.5 min-[375px]:gap-3 min-[375px]:px-1 sm:gap-5 sm:px-4 sm:py-2">
-                    <span className="min-w-[3ch] max-w-[22%] text-base font-semibold leading-tight text-slate-600 tabular-nums [overflow-wrap:anywhere] min-[375px]:text-lg">
-                        {member.unit}
-                    </span>
-                    <div className="min-w-0 flex-1 [overflow-wrap:anywhere]">
-                        <div className="text-base font-bold leading-tight text-slate-950 min-[375px]:text-lg">{member.name}</div>
-                        {proxy && <div className="mt-0.5 text-xs text-slate-600">대리인 {proxy}
-                            {hasElection && <span className="block font-bold text-red-700">선거권 없음</span>}
-                        </div>}
-                    </div>
-                    {record && <div className="flex w-[30%] min-w-20 flex-col items-start gap-1 sm:flex-row sm:flex-wrap">
-                        <Badge type={record.type} />
-                        {hasElection && <Badge type={electionModes.get(member.id)} />}
-                    </div>}
-                    <button
-                        aria-label={member.unit + (record ? ' 접수 수정' : ' 접수')}
-                        onClick={() => record ? onEdit(member, record) : onCreate(member)}
-                        disabled={!canRegister}
-                        className={'desk-button min-h-11 w-[22%] min-w-14 max-w-24 shrink-0 text-sm min-[375px]:text-base ' +
-                            (record ? 'desk-secondary' : 'desk-primary')}>
-                        {record ? '수정' : '접수'}
-                    </button>
-                </div>;
-            })}
+            {visible.map(member => <MemberRow key={member.id} member={member} record={records.get(member.id)}
+                hasElection={hasElection} electionMode={electionModes.get(member.id)}
+                canRegister={canRegister} onCreate={onCreate} onEdit={onEdit}/>)}
         </div>
     </main>;
 }

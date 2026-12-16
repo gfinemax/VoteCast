@@ -5,6 +5,12 @@ import { getUniqueAttendanceRecords, withLegacyVoteTotals } from './voteCalculat
 export function deriveBallots({ agendas, members, attendance, writtenVotes, mailElectionVotes, voteData }) {
     const choices = new Map();
     const mail = [];
+    const mailByAgenda = new Map();
+    const attendanceByMeeting = new Map();
+    for (const row of attendance) {
+        if (!attendanceByMeeting.has(row.meeting_id)) attendanceByMeeting.set(row.meeting_id, []);
+        attendanceByMeeting.get(row.meeting_id).push(row);
+    }
     const errors = {};
     const meetingByAgenda = new Map();
     const eligible = new Map();
@@ -14,7 +20,7 @@ export function deriveBallots({ agendas, members, attendance, writtenVotes, mail
             meetingId = agenda.id;
             const excluded = new Set(getExcludedMemberIds(voteData, meetingId, agendas));
             const active = new Set(members.filter(m => m.is_active !== false && !excluded.has(m.id)).map(m => m.id));
-            const records = getUniqueAttendanceRecords(attendance, meetingId, active);
+            const records = getUniqueAttendanceRecords(attendanceByMeeting.get(meetingId), meetingId, active);
             eligible.set(meetingId, {
                 active,
                 written: new Set(records.filter(r => r.type === 'written').map(r => r.member_id)),
@@ -43,7 +49,11 @@ export function deriveBallots({ agendas, members, attendance, writtenVotes, mail
                 continue;
             }
             votes.set(member, choice);
-            if (election) mail.push(row);
+            if (election) {
+                mail.push(row);
+                if (!mailByAgenda.has(id)) mailByAgenda.set(id, []);
+                mailByAgenda.get(id).push(row);
+            }
         }
     }
     collect(writtenVotes, false);
@@ -58,7 +68,7 @@ export function deriveBallots({ agendas, members, attendance, writtenVotes, mail
         } else if (!roster || (target.election && votes.size !== roster.mail.size)) {
             errors[agenda.id] ??= '총회 소속 또는 우편투표 미기재 내역을 확인하세요.';
         }
-        if (target.election) return withLegacyVoteTotals(agenda, { mailElectionVotes: mail });
+        if (target.election) return withLegacyVoteTotals(agenda, { mailElectionVotes: mailByAgenda.get(agenda.id) || [] });
         if (!Object.hasOwn(agenda, 'onsite_yes')) {
             if (roster?.written.size) errors[agenda.id] = '서면·현장 분리 집계 설정이 필요합니다.';
             return agenda;

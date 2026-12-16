@@ -53,8 +53,9 @@ having count(*) > 1;
 10. [송출 화면 하단 성원 집계 SQL](../supabase/migrations/20261216135936_published_quorum_footer.sql)을 적용한 뒤 앱을 배포하고 관리자와 송출창을 새로고침합니다. 다른 안건을 준비하는 동안에도 하단 집계가 송출 중인 안건을 따르는지 확인합니다.
 11. [총회별 보고안건 SQL](../supabase/migrations/20261216141053_meeting_reports.sql)을 적용하고 앱을 배포한 뒤 관리자와 송출창을 새로고침합니다. **진행 순서 → 보고안건 → 관리**에서 보고 제목을 저장하고 개의 기준으로 성원 현황이 표시되는지 확인합니다.
 12. [투표 집계 정정 안내 SQL](../supabase/migrations/20261216160111_result_correction_notice.sql)과 [정정 결과 송출 SQL](../supabase/migrations/20261216161005_publish_corrected_result.sql)을 순서대로 적용합니다. 연습 총회에서 송출 중인 결과의 확정을 취소하고 관리자가 재확정하면 정정 안내가 새 결과로 바뀌는지 확인합니다.
-13. **이미 로그인 가능한 관리자가 있다면 아래 SQL을 건너뛰세요.** 첫 관리자는 Google로 한 번 로그인하거나 이메일 인증을 마칩니다. Supabase 프로젝트 관리자가 Authentication → Users에서 담당자의 이메일과 UUID를 대조합니다.
-14. 프로젝트 관리자가 SQL Editor에서 아래 UUID를 바꿔 한 번 실행합니다. 반환된 이메일이 본인이고 역할이 `admin`인지 확인한 뒤 VoteCast에서 로그아웃하고 다시 로그인합니다. 혼자 운영한다면 이 계정만으로 모든 화면을 사용할 수 있습니다.
+13. [안건 일괄 집계 SQL](../supabase/migrations/20261216205713_batch_vote_totals.sql)을 적용합니다. 이 파일은 접수·개표 후 집계하는 함수만 교체합니다. 기존 성원 계산 함수가 다르다는 경고가 나오면 적용 전에 해당 버전을 대조하세요.
+14. **이미 로그인 가능한 관리자가 있다면 아래 SQL을 건너뛰세요.** 첫 관리자는 Google로 한 번 로그인하거나 이메일 인증을 마칩니다. Supabase 프로젝트 관리자가 Authentication → Users에서 담당자의 이메일과 UUID를 대조합니다.
+15. 프로젝트 관리자가 SQL Editor에서 아래 UUID를 바꿔 한 번 실행합니다. 반환된 이메일이 본인이고 역할이 `admin`인지 확인한 뒤 VoteCast에서 로그아웃하고 다시 로그인합니다. 혼자 운영한다면 이 계정만으로 모든 화면을 사용할 수 있습니다.
 
 ```sql
 update auth.users

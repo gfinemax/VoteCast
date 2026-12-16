@@ -1,5 +1,6 @@
 import { createClient } from '@supabase/supabase-js';
 import { NextResponse } from 'next/server';
+import { deskResponse } from './deskResponse';
 
 const production = process.env.NODE_ENV === 'production';
 const cookie = production ? '__Host-vc-desk' : 'vc-desk';
@@ -30,7 +31,7 @@ export async function POST(request) {
     const client = createClient(process.env.NEXT_PUBLIC_SUPABASE_URL, process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY,
         { auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false } });
     const { data, error } = await client.rpc('votecast_desk_request', {
-        p_action: action, p_secret: secret, p_data: claim ? { device } : (body.data || {})
+        p_action: action, p_secret: secret, p_data: claim ? { device } : action === 'read' ? {} : (body.data || {})
     });
     if (error) {
         const known = ['VC001', 'P0001'].includes(error.code);
@@ -38,7 +39,7 @@ export async function POST(request) {
     }
     if (!data) return reply({ status: 'ended' }, 401);
     const { sessionKey, ...result } = data;
-    const response = reply(result);
+    const response = reply(action === 'read' ? deskResponse(result, body.data?.versions) : result);
     if (claim || action === 'logout') {
         response.cookies.set(cookie, claim ? sessionKey : '', {
             httpOnly: true, sameSite: 'strict', secure: production, path: '/', maxAge: claim ? 13 * 3600 : 0
