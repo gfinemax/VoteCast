@@ -8,6 +8,7 @@ import { isCorrectionFor, isDecisionMaterial, prepareProgram, showsQuorumFooter 
 import { shouldHandleGlobalShortcut } from './keyboardScope';
 import ProgramScreen from '@/components/ProgramScreen';
 import AudioPlayer from './AudioPlayer';
+import ScreenDialog from './ScreenDialog';
 
 function quorumPreview(state, meeting, agenda) {
     const meetingId = meeting.id;
@@ -28,19 +29,6 @@ function PageControls({ page, max, change, disabled }) {
         <span>{page} / {max || '…'}</span>
         <button aria-label="다음 페이지" disabled={disabled || !max || page>=max} onClick={()=>change(page+1)}><ChevronRight size={18}/></button>
     </div>;
-}
-
-function ScreenDialog({ program, preview, stats, close }) {
-    const ref = useRef(null);
-    useEffect(()=>{
-        const node = ref.current;
-        node.showModal();
-        return ()=>node.close();
-    },[]);
-    return <dialog ref={ref} className="m-auto w-[min(94vw,146dvh)] rounded-xl bg-slate-950 p-3 text-white" aria-modal="true" onCancel={close}>
-        <div className="vc-row mb-2 justify-between text-sm font-semibold">{preview?'다음 화면 미리보기':'현재 송출 화면'}<button aria-label="닫기" onClick={close}><X size={20}/></button></div>
-        <div className="aspect-video"><ProgramScreen program={program} stats={stats} preview={preview}/></div>
-    </dialog>;
 }
 
 export default function BroadcastDesk({ meeting, rows, selected, work, live, feed, offline, connected, projector, onPrepare, onPublished }) {

@@ -25,23 +25,24 @@ export default function VoteProgressFooter({
     const handleKeyDown = useCallback((e) => {
         if (document.querySelector('[aria-modal=true]') || e.repeat || e.isComposing || e.altKey || e.ctrlKey || e.metaKey) return;
 
-        const isInputFocused = isEditableKeyTarget(e.target || document.activeElement);
+        const target = e.target || document.activeElement;
+        const isInputFocused = isEditableKeyTarget(target);
 
         if (e.key === ' ' || e.code === 'Space') {
             // Space: 입력 적용 / 확인 — input 안에서는 동작하지 않음
-            if (isInputFocused) return;
+            if (isInputFocused || !onApply || target?.closest?.('button, a, summary, [role="button"]')) return;
             e.preventDefault();
             onApply?.();
         } else if (e.key === 'a' || e.key === 'A') {
-            if (isInputFocused) return;
+            if (isInputFocused || !onToggleAutoCalc) return;
             e.preventDefault();
             onToggleAutoCalc?.((prev) => !prev);
         } else if (e.key === 'ArrowUp') {
-            if (isInputFocused) return;
+            if (isInputFocused || !onPrevious) return;
             e.preventDefault();
             onPrevious?.();
         } else if (e.key === 'ArrowDown') {
-            if (isInputFocused) return;
+            if (isInputFocused || !onNext) return;
             e.preventDefault();
             onNext?.();
         }

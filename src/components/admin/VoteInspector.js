@@ -3,16 +3,19 @@
 import { Check, CircleCheck, Lock, LockOpen, PencilLine, RotateCcw, TriangleAlert } from 'lucide-react';
 import VoteNumericInput from './VoteNumericInput';
 import VoteValidationAlert from './VoteValidationAlert';
-import { getElectionResultLabel } from '@/lib/electionRules';
+import { getElectionQuorumConditionLabel, getElectionResultLabel } from '@/lib/electionRules';
+
+const voteTypes = { majority: '일반결의', twoThirds: '해산 / 규약', election: '선거' };
 
 export default function VoteInspector({
-    onPrepareResult, agenda, confirmed, correcting, error, attendance, totalMembers, quorumCount, quorumTarget, directTarget, quorum, stats,
+    commission, quorumLocked, onPrepareResult, agenda, confirmed, correcting, error, attendance, totalMembers, quorumCount, quorumTarget, directTarget, quorum, stats,
     type, locked, onLock, onType, election, electionAgendas, validation, members,
     fixed, split, localVotes, summary, eligible, dirty, auto, onAuto, onChange, onApply, onReset, onSum,
     editing, declaration, automaticDeclaration, onEdit, onDraft, onFinish, status, reason, reasonError, onReason, onStatus,
     ready, setReady, canConfirm, onConfirm, onUndo, passed, votesYes
 }) {
     const valid = !summary.isApplyDisabled && !error;
+    const canSetResultStatus = !confirmed && (!commission || !election);
     const rows = [['yes','찬성','text-emerald-700'],['no','반대','text-rose-700'],['abstain','기권','text-slate-700']];
     const fixedCount = split ? fixed.yes + fixed.no + fixed.abstain : 0;
     const expected = status === 'withdrawn' ? '상정 철회' : status === 'adjourned' || !quorum ? '유회'
@@ -23,15 +26,15 @@ export default function VoteInspector({
     return <div className="vc-inspector">
         <div className="flex items-center justify-between gap-2">
             <h2 className="text-base font-semibold">안건 관리</h2>
-            <div className="flex items-center gap-1 text-xs font-medium">
+            {onType ? <div className="flex items-center gap-1 text-xs font-medium">
                 <button title={locked ? '투표 유형 잠금 해제' : '투표 유형 잠금'} onClick={onLock} disabled={confirmed}>
                     {locked || confirmed ? <Lock size={14}/> : <LockOpen size={14}/>}
                 </button>
                 <select aria-label="의결 유형" className="rounded-md bg-slate-100 p-1.5" disabled={locked || confirmed || editing}
                     value={type} onChange={e => onType(e.target.value)}>
-                    <option value="majority">일반결의</option><option value="twoThirds">해산 / 규약</option><option value="election">선거</option>
+                    {Object.entries(voteTypes).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
                 </select>
-            </div>
+            </div> : <span className="rounded-md bg-slate-100 px-2 py-1 text-xs font-medium">{voteTypes[type]}</span>}
         </div>
         <h1 className="text-[clamp(16px,1.28vw,23px)] leading-snug font-semibold text-slate-800 break-keep">{agenda.title}</h1>
         {error && <div className="rounded-lg bg-red-50 p-2 text-xs font-bold text-red-800" role="alert">{error} 입력 적용과 확정을 중지했습니다.</div>}
@@ -45,12 +48,16 @@ export default function VoteInspector({
                 <span>본인 {stats.direct}{directTarget > 0 ? ' / 필요 '+directTarget : ''}{election ? '' : ' · 대리 '+stats.proxy} · {election?'우편':'서면'} {stats.fixedAttendanceCount}</span>
                 <span>기준 {quorumTarget}명</span>
                 {attendance !== quorumCount && <span className="w-full">투표 집계 대상 {attendance}명 · 성원 인정 {quorumCount}명</span>}
+                {commission && <span className="w-full">{election
+                    ? getElectionQuorumConditionLabel(agenda, electionAgendas, quorumTarget, directTarget)
+                    : type === 'twoThirds' ? '찬성 출석 2/3' : '찬성 출석 과반'}</span>}
             </div>
         </section>
         <section>
             <div className="mb-2 flex items-center justify-between">
                 <h3 className="font-semibold">투표 결과 {confirmed ? '확정' : '입력'}</h3>
-                {!confirmed && <label className="flex items-center gap-1 text-xs"><input type="checkbox" checked={auto} onChange={()=>onAuto(!auto)}/>자동 계산</label>}
+                {!confirmed && !quorumLocked && <label className="flex items-center gap-1 text-xs"><input type="checkbox" checked={auto} onChange={()=>onAuto(!auto)}/>자동 계산</label>}
+                {quorumLocked && <span className="text-xs font-medium text-amber-800">성원 미달 · 입력 잠금</span>}
             </div>
             <div className="overflow-hidden rounded-lg border border-slate-200">
                 <table className="w-full table-fixed text-center text-sm tabular-nums" data-vote-input-scope="">
@@ -59,7 +66,7 @@ export default function VoteInspector({
                         {rows.map(([key,name,tone])=><tr key={key}>
                             <th className={tone}>{name}</th>
                             {split && <td>{fixed[key]}</td>}
-                            <td><label><span className="sr-only">현장 {name}</span><VoteNumericInput value={localVotes[key]} onChange={value=>onChange(key,value)} disabled={confirmed} placeholder="0"
+                            <td><label><span className="sr-only">현장 {name}</span><VoteNumericInput value={localVotes[key]} onChange={value=>onChange(key,value)} disabled={confirmed || quorumLocked} placeholder="0"
                                 className="w-full rounded-md border border-slate-300 bg-white py-1 text-center font-semibold text-slate-700 outline-blue-500 disabled:bg-slate-50" /></label></td>
                             <td className={tone+' font-semibold'}>{(split ? fixed[key] : 0) + Number(localVotes[key])}</td>
                         </tr>)}
@@ -67,7 +74,7 @@ export default function VoteInspector({
                     </tbody>
                 </table>
             </div>
-            {!confirmed && <div className="mt-2 flex flex-wrap items-center gap-2 text-xs font-medium">
+            {!confirmed && !quorumLocked && <div className="mt-2 flex flex-wrap items-center gap-2 text-xs font-medium">
                 <span className={'mr-auto flex items-center gap-1 '+(valid?'text-emerald-700':'text-amber-700')}>
                     {valid ? <CircleCheck size={14}/> : <TriangleAlert size={14}/>}
                     {valid ? '출석 인원과 일치' : summary.isOnsiteOverflow ? `현장 ${summary.onsiteVotesCast - eligible}표 초과`
@@ -91,7 +98,7 @@ export default function VoteInspector({
                     {automaticDeclaration ? '미리보기 · 미저장' : '수동 문구 · 표수 확인 필요'}
                 </span>}
                 {!confirmed && election && !editing && !dirty && <span className="text-xs text-slate-500">선거 기준 자동 생성</span>}
-                {!confirmed && (!election || editing) && <button className="flex items-center gap-1 text-xs font-medium text-blue-800" onClick={editing?onFinish:onEdit}>
+                {!confirmed && (commission || !election || editing) && <button className="flex items-center gap-1 text-xs font-medium text-blue-800" onClick={editing?onFinish:onEdit}>
                     <PencilLine size={14}/>{editing?'저장':'편집'}
                 </button>}
             </div>
@@ -103,25 +110,27 @@ export default function VoteInspector({
         <section className="space-y-2.5 border-t border-slate-200 pt-3">
             <div className="flex flex-wrap items-center justify-between gap-1 font-semibold">
                 <span>{confirmed ? '확정 결과' : '예상 결과'}</span><strong className="text-base font-semibold text-blue-800">{result}</strong>
-                {!confirmed && <select aria-label="결과 처리 방식" value={status} onChange={e=>onStatus(e.target.value)} className="rounded-md border border-slate-200 p-1.5 text-xs font-medium">
+                {canSetResultStatus && <select aria-label="결과 처리 방식" value={status} onChange={e=>onStatus(e.target.value)} className="rounded-md border border-slate-200 p-1.5 text-xs font-medium">
                     <option value="normal">일반 확정</option>{!election && <option value="conditional_approved">조건부 가결</option>}<option value="withdrawn">상정 철회</option><option value="adjourned">유회 처리</option>
                 </select>}
             </div>
-            {!confirmed && !quorum && <p className="text-xs font-medium text-amber-800">출석 기준 미달 · 투표 결과 확정은 불가하며 유회 또는 철회만 가능합니다.</p>}
+            {!confirmed && !quorum && <p className="text-xs font-medium text-amber-800">{canSetResultStatus
+                ? '출석 기준 미달 · 투표 결과 확정은 불가하며 유회 또는 철회만 가능합니다.' : '출석 기준을 충족해야 선거 결과를 확정할 수 있습니다.'}</p>}
             {!confirmed && status==='conditional_approved' && !passed && <p className="text-xs text-amber-800">조건부 가결에도 찬성 기준 충족이 필요합니다.</p>}
             {!confirmed && status !== 'normal' && <><textarea className="w-full rounded-lg border border-slate-200 p-2 text-sm" placeholder="조건 또는 사유" value={reason} onChange={e=>onReason(e.target.value)}/>
                 {reasonError && <p className="text-xs text-red-700">{reasonError}</p>}</>}
             {confirmed ? <>
-                <button className="w-full rounded-lg bg-blue-600 p-3 font-semibold text-white" onClick={onPrepareResult}>확정 결과 송출 준비</button>
+                {onPrepareResult && <button className="w-full rounded-lg bg-blue-600 p-3 font-semibold text-white" onClick={onPrepareResult}>확정 결과 송출 준비</button>}
                 <button className="w-full rounded-lg border border-slate-200 p-2 font-medium" onClick={onUndo}>확정 취소 및 수정</button>
             </> : <>
                 <label className="flex items-center gap-2 text-xs font-medium"><input type="checkbox" checked={ready} disabled={dirty || editing || !!error} onChange={e=>setReady(e.target.checked)}/>
                     {dirty ? (valid ? '먼저 입력 적용을 눌러 주세요' : '집계를 확인한 후 입력을 적용해 주세요') : '현재 본인 직접 참석 인원과 집계 결과를 확인했습니다'}</label>
                 <button className="flex w-full items-center justify-center gap-2 rounded-lg bg-blue-600 py-3 font-semibold text-white disabled:bg-slate-300" disabled={!canConfirm} onClick={onConfirm}><Check size={17}/>{correcting ? '정정 결과 확정 및 송출' : '투표 결과 확정'}</button>
             </>}
-            <p className="text-center text-xs text-slate-500">{correcting
+            {commission ? confirmed && <p className="text-center text-xs text-slate-500">확정된 결과는 총회관리자가 송출할 수 있습니다.</p>
+                : <p className="text-center text-xs text-slate-500">{correcting
                 ? confirmed ? '정정 안내가 계속 보이면 현재 송출 화면 아래의 정정 결과 송출을 누르세요.' : '재확정하면 정정 안내가 끝나고 수정된 결과가 송출됩니다.'
-                : confirmed ? '확정을 취소하면 송출 중인 이 안건의 결과가 정정 안내로 바뀝니다.' : '결과를 확정한 뒤 결과 송출을 눌러 공개하세요.'}</p>
+                : confirmed ? '확정을 취소하면 송출 중인 이 안건의 결과가 정정 안내로 바뀝니다.' : '결과를 확정한 뒤 결과 송출을 눌러 공개하세요.'}</p>}
         </section>
     </div>;
 }

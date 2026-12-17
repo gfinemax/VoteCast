@@ -30,7 +30,7 @@ const getResultStatusFromAgenda = (agenda) => {
     return 'normal';
 };
 
-export default function VoteControl({ compact = false, live, onStep, onPrepareResult }) {
+export default function VoteControl({ compact = false, commission = false, live, onStep, onPrepareResult }) {
     const { state, actions } = useStore();
     const { updateAgenda, setDeclarationEditMode, setAgendaTypeLock, moveAgendaSelection } = actions;
     const { members, attendance, agendas, currentAgendaId, voteData, mailElectionVotes } = state;
@@ -260,12 +260,17 @@ export default function VoteControl({ compact = false, live, onStep, onPrepareRe
         setConfirmReadyAgendaId(null);
     };
 
+    const canChangeType = state.role === 'admin';
+    const quorumLocked = commission && !isQuorumSatisfied && !isConfirmed;
     if (compact) return <>
+        {commission && confirmedDecisionToast.isVisible && <ConfirmedDecisionToast onDismiss={confirmedDecisionToast.dismiss}/>}
         <VoteInspector
-            onPrepareResult={onPrepareResult} agenda={currentAgenda} confirmed={isConfirmed} correcting={correcting} error={ballotError}
+            commission={commission} quorumLocked={quorumLocked} onPrepareResult={onPrepareResult}
+            agenda={currentAgenda} confirmed={isConfirmed} correcting={correcting} error={ballotError}
             attendance={effectiveTotalAttendance} quorumCount={quorumCount} totalMembers={totalMembers} quorumTarget={quorumTarget}
             directTarget={directTarget} quorum={isQuorumSatisfied} stats={displayStats}
-            type={currentAgendaType} locked={isTypeLocked} onLock={toggleTypeLock} onType={handleTypeChange}
+            type={currentAgendaType} locked={isTypeLocked} onLock={canChangeType ? toggleTypeLock : undefined}
+            onType={canChangeType ? handleTypeChange : undefined}
             election={isElection} electionAgendas={currentMeetingElectionAgendas} validation={electionValidation}
             members={members} fixed={fixedVoteTotals} split={hasSplitVoteColumns} localVotes={localVotes}
             summary={voteCountSummary} eligible={effectiveOnsiteEligibleCount} dirty={isLocalDirty}
@@ -279,8 +284,8 @@ export default function VoteControl({ compact = false, live, onStep, onPrepareRe
             canConfirm={canConfirmDecision} onConfirm={handleConfirmDecision} onUndo={handleResetDecision}
             passed={isPassed} votesYes={votesYes}
         />
-        <VoteProgressFooter shortcutsOnly onPrevious={() => onStep(-1)} onNext={() => onStep(1)}
-            onApply={handleApplyLocalVotes} onToggleAutoCalc={setIsAutoCalc} />
+        <VoteProgressFooter shortcutsOnly onPrevious={onStep && (() => onStep(-1))} onNext={onStep && (() => onStep(1))}
+            onApply={quorumLocked ? undefined : handleApplyLocalVotes} onToggleAutoCalc={quorumLocked ? undefined : setIsAutoCalc} />
         {confirmModalState.isOpen && <DecisionConfirmModal type={confirmModalState.type} correcting={correcting}
             onCancel={handleCancelDecisionModal} onConfirm={executeModalAction} />}
     </>;
