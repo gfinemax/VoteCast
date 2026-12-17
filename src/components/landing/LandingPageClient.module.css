@@ -1,0 +1,31 @@
+@media (prefers-reduced-motion: no-preference) {
+  .logo svg {
+    animation: pinDrop 640ms ease-out;
+  }
+
+  .logo {
+    position: relative;
+  }
+
+  .logo::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    border: 1px solid #5eead4;
+    border-radius: inherit;
+    opacity: 0;
+    animation: ripple 650ms 280ms ease-out;
+  }
+}
+
+@keyframes pinDrop {
+  0% { transform: translateY(-45%); opacity: 0; }
+  45% { transform: translateY(5%); opacity: 1; }
+  70% { transform: translateY(-10%); }
+  100% { transform: translateY(0); }
+}
+
+@keyframes ripple {
+  from { transform: scale(1); opacity: 0.55; }
+  to { transform: scale(1.35); opacity: 0; }
+}

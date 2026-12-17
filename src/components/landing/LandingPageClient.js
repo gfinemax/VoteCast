@@ -6,8 +6,8 @@ import { useRouter } from 'next/navigation';
 import {
   ArrowRight,
   ArrowUpRight,
-  CircleCheck,
   LogOut,
+  MapPin,
   Monitor,
   PanelsTopLeft,
   ShieldCheck,
@@ -18,6 +18,7 @@ import {
 import FullscreenToggle from '@/components/ui/FullscreenToggle';
 import { APP_VERSION } from '@/lib/appVersion';
 import { createClient } from '@/utils/supabase/client';
+import styles from './LandingPageClient.module.css';
 
 const menus = [
   {
@@ -60,40 +61,39 @@ export default function LandingPageClient({ initialUser }) {
 
   return (
     <div className="flex min-h-dvh flex-col bg-[#0b1425] bg-[radial-gradient(ellipse_at_top,#192e4b,transparent_72%)] text-white">
-      <header className="border-b border-white/10 bg-slate-950/25 [&_button:focus-visible]:outline-2 [&_button:focus-visible]:outline-white">
-        <div className="mx-auto flex max-w-7xl items-center justify-between gap-2 px-4 py-2 sm:px-8 sm:py-4">
-          <div className="flex items-center gap-2.5">
-            <span className="grid size-9 place-items-center rounded-xl bg-linear-to-br from-emerald-500 to-blue-600">
-              <CircleCheck size={21} aria-hidden="true" />
-            </span>
-            <span className="text-xl font-bold tracking-tight">VoteCast</span>
-          </div>
-          <div className="flex items-center gap-1 sm:gap-2">
-            <div className="mr-3 hidden items-center gap-2 border-r border-white/15 pr-5 text-sm text-slate-300 sm:flex">
-              <User size={16} aria-hidden="true" />
-              <span className="max-w-52 truncate" title={user?.email}>{user?.email}</span>
-            </div>
-            <FullscreenToggle
-              iconOnly
-              className="grid size-10 cursor-pointer place-items-center border-transparent! bg-transparent! text-slate-300! shadow-none! hover:bg-white/10! hover:text-white!"
-            />
-            <button
-              type="button"
-              onClick={handleLogout}
-              className="grid size-10 cursor-pointer place-items-center rounded-lg text-slate-300 hover:bg-white/10 hover:text-white"
-              title="로그아웃"
-              aria-label="로그아웃"
-            >
-              <LogOut size={18} aria-hidden="true" />
-            </button>
-          </div>
+      <header className="mx-auto flex items-center justify-end gap-1 px-3 py-2 max-sm:absolute max-sm:top-0 max-sm:right-0 sm:w-full sm:max-w-7xl sm:gap-2 sm:px-8 [&_button:focus-visible]:outline-2 [&_button:focus-visible]:outline-white">
+        <div className="mr-3 hidden items-center gap-2 border-r border-white/15 pr-5 text-sm text-slate-300 sm:flex">
+          <User size={16} aria-hidden="true" />
+          <span className="max-w-52 truncate" title={user?.email}>{user?.email}</span>
         </div>
+        <FullscreenToggle
+          iconOnly
+          className="grid size-10 cursor-pointer place-items-center border-transparent! bg-transparent! text-slate-300! shadow-none! hover:bg-white/10! hover:text-white!"
+        />
+        <button
+          type="button"
+          onClick={handleLogout}
+          className="grid size-10 cursor-pointer place-items-center rounded-lg text-slate-300 hover:bg-white/10 hover:text-white"
+          title="로그아웃"
+          aria-label="로그아웃"
+        >
+          <LogOut size={18} aria-hidden="true" />
+        </button>
       </header>
 
-      <main className="mx-auto flex w-full max-w-xl flex-1 flex-col justify-center px-3 py-3 min-[360px]:px-4 min-[360px]:py-6 sm:px-6 md:max-w-6xl md:py-12">
-        <h1 className="mb-4 text-center text-[clamp(1.25rem,5.6vw,2.25rem)] font-bold tracking-tight break-keep min-[360px]:mb-6 md:mb-10">
-          지역주택조합 총회 운영 시스템
-        </h1>
+      <main className="mx-auto flex w-full max-w-xl flex-1 flex-col justify-center p-3 min-[360px]:p-4 sm:px-6 md:max-w-6xl">
+        <div className="mb-4 flex flex-col items-center text-center sm:mb-7 lg:mb-10">
+          <span
+            aria-hidden="true"
+            className={`${styles.logo} mb-2.5 grid size-12 place-items-center rounded-[30%] bg-linear-to-br from-emerald-500 to-blue-600 shadow-2xl shadow-emerald-500/20 sm:mb-4 sm:size-16 lg:mb-6 lg:size-20`}
+          >
+            <MapPin className="size-[45%]" />
+          </span>
+          <h1 className="text-3xl font-black sm:text-4xl lg:text-5xl">VoteCast</h1>
+          <p className="mt-1 text-sm text-slate-400 sm:mt-2 sm:text-base lg:mt-3 lg:text-lg">
+            지역주택조합 총회 운영 시스템
+          </p>
+        </div>
         <nav aria-label="운영 메뉴" className="grid gap-2 min-[360px]:gap-3 md:grid-cols-3 md:gap-4 lg:gap-6">
           {menus.map(({ href, title, icon: Icon, color, description, action }) => (
             <Link
@@ -106,7 +106,7 @@ export default function LandingPageClient({ initialUser }) {
               </span>
               <div className="flex-1">
                 <h2 className="text-lg font-bold tracking-tight text-white md:text-2xl">{title}</h2>
-                <p className="mt-1 text-balance text-sm leading-relaxed break-keep text-slate-300 md:mt-3 lg:text-base">
+                <p className="mt-1 text-balance text-sm leading-5 break-keep text-slate-300 min-[360px]:leading-relaxed md:mt-3 lg:text-base">
                   {description}
                 </p>
               </div>
