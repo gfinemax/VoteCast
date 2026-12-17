@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useImperativeHandle, useMemo, useRef, useState } from 'react';
 import { Check, FilePenLine, Search, X } from 'lucide-react';
 import { useStore } from '@/lib/store';
 import { getMeetingAdmissionStatus, isWrittenCountingOpen } from '@/lib/storeHelpers';
@@ -10,7 +10,9 @@ import { writtenCells, writtenKey, writtenReport } from '@/lib/writtenCounting';
 const options = [
     ['yes', '찬성', 'bg-emerald-700 text-white'],
     ['no', '반대', 'bg-rose-700 text-white'],
-    ['abstain', '기권', 'bg-slate-700 text-white']
+    ['abstain', '기권', 'bg-slate-700 text-white'],
+    ['hold', '판독 보류', 'bg-amber-700 text-white'],
+    ['invalid', '무효', 'bg-slate-900 text-white']
 ];
 const primary = 'flex items-center justify-center gap-1.5 rounded-lg bg-blue-700 px-3 py-2.5 text-sm font-semibold text-white hover:bg-blue-800 disabled:opacity-50';
 const secondary = 'rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-50';
@@ -34,9 +36,9 @@ export default function WrittenAdmission({ meetingId, compact = false, onAdmissi
     const admission = activeMeetingId === meetingId && status === 'open';
     const counting = isWrittenCountingOpen(voteData, meetingId, activeMeetingId);
     const { roster, stats, items, complete, remaining } = report;
-    const { rows, message } = quorumReport(meetingReportStats(meeting, items, stats, roster.length));
+    const { rows, message } = quorumReport(meetingReportStats(meeting, meeting.items || items, stats, roster.length));
     const admin = state.role === 'admin';
-    const reason = dataConnectionError || (!items.length ? '서면결의 대상 안건이 없습니다.' : '');
+    const reason = dataConnectionError || (!items.length && !report.hasSecret ? '서면결의 대상 안건이 없습니다.' : '');
     const toggleCount = async () => {
         const question = counting ? '서면 개표를 마감할까요?' : '서면 개표를 시작할까요?';
         if (!window.confirm(meeting.title + '\n' + question + ' 접수 상태는 유지됩니다.' +
@@ -101,13 +103,17 @@ export default function WrittenAdmission({ meetingId, compact = false, onAdmissi
     </section>;
 }
 
-function WrittenDialog({ meeting, report, view, admission, counting, onClose }) {
+export function WrittenDialog({ meeting, report, view, admission, counting, onClose, inline = false, ref, initialAgenda }) {
     const { state, actions } = useStore();
     const dialog = useRef(null);
     const search = useRef(null);
+    const entryList = useRef(null);
+    const [filter, setFilter] = useState('all');
     const [query, setQuery] = useState('');
-    const [axis, setAxis] = useState('agenda');
-    const [target, setTarget] = useState(null);
+    const [axis, setAxis] = useState(inline && !initialAgenda ? 'member' : 'agenda');
+    const [target, setTarget] = useState(initialAgenda ? {id: initialAgenda.id, label: initialAgenda.title} : null);
+    const [blind, setBlind] = useState(false);
+    const [compared, setCompared] = useState(false);
     const [draft, setDraft] = useState({});
     const [onlyMissing, setOnlyMissing] = useState(false);
     const [busy, setBusy] = useState(false);
@@ -122,17 +128,28 @@ function WrittenDialog({ meeting, report, view, admission, counting, onClose }) 
     const warning = state.dataConnectionError || (stale ? '접수나 응답이 변경되었습니다. 목록으로 돌아가 다시 확인하세요.' : error);
     const blocked = busy || !!state.dataConnectionError || stale;
     const canWrite = !blocked && counting;
-    const choiceFor = c => draft[c.key]?.choice ?? c.choice;
-    const answered = cells.filter(c => choiceFor(c) && choiceFor(c) !== 'clear').length;
+    const choiceFor = c => draft[c.key]?.choice ?? (blind ? null : c.choice);
+    useImperativeHandle(ref, () => ({
+        canLeave: () => !busy && (!dirty || window.confirm('저장하지 않은 응답을 버리고 이동할까요?'))
+    }));
+    useEffect(() => {
+        if (!dirty) return;
+        const stop = e => { e.preventDefault(); e.returnValue = ''; };
+        window.addEventListener('beforeunload', stop);
+        return () => window.removeEventListener('beforeunload', stop);
+    }, [dirty]);
+    const answered = cells.filter(c => choiceFor(c) && !['hold','clear'].includes(choiceFor(c))).length;
 
     useEffect(() => {
         const node = dialog.current;
+        if (!node) return;
         node.showModal();
         return () => node.close();
     }, []);
     useEffect(() => {
         if (!target) search.current?.focus();
-    }, [target, axis]);
+        else entryList.current?.querySelector('[data-entry]')?.focus();
+    }, [target, axis, blind]);
 
     function leave(close) {
         if (busy || (dirty && !window.confirm('저장하지 않은 응답을 버릴까요?'))) return;
@@ -143,18 +160,19 @@ function WrittenDialog({ meeting, report, view, admission, counting, onClose }) 
         setNotice('');
     }
 
-    async function submit(request, message) {
+    async function submit(request, message, next = null) {
         if (blocked) return;
         setBusy(true);
         setNotice('');
         setError('');
         try {
             const result = await request();
+            setCompared(false);
             if (!result.ok) throw result.error;
             setNotice(message);
             setQuery('');
             setDraft({});
-            setTarget(null);
+            setTarget(next);
         } catch (e) { setError(e?.message || '저장하지 못했습니다. 다시 확인하세요.'); }
         finally { setBusy(false); }
     }
@@ -169,16 +187,18 @@ function WrittenDialog({ meeting, report, view, admission, counting, onClose }) 
 
     function choose(cell, value) {
         const next = { ...draft };
-        if (cell.choice === value || !value) delete next[cell.key];
+        setCompared(false);
+        if ((!blind && cell.choice === value) || !value) delete next[cell.key];
         else next[cell.key] = { version: cell.version, choice: value, entry: cell.entry };
         setDraft(next);
     }
 
-    function save() {
+    function save(next = null) {
+        if (blind || !dirty || !canWrite) return;
         const entries = changes.map(([, edit]) => ({ ...edit.entry, choice: edit.choice }));
         const corrections = entries.filter(v => v.expected_vote).length;
         if (corrections && !window.confirm('기존 응답 ' + corrections + '건을 변경합니다. 원본과 대조하셨나요?')) return;
-        submit(() => actions.saveWrittenCount(meeting.id, entries), target.label + ' · ' + entries.length + '건 저장 완료');
+        submit(() => actions.saveWrittenCount(meeting.id, entries), target.label + ' · ' + entries.length + '건 저장 완료', next);
     }
 
     const rows = registering ? roster.map(m => {
@@ -190,14 +210,99 @@ function WrittenDialog({ meeting, report, view, admission, counting, onClose }) 
                 : started ? '개표 내역 있음' : type === 'written' ? '접수 취소' : '서면 접수',
             select: () => register(m, record) };
     }) : axis === 'agenda' ? items.map(a => {
-        const missing = registered.filter(m => !ballots.has(writtenKey(a.id, m.id))).length;
+        const missing = registered.filter(m => !ballots.has(writtenKey(a.id, m.id)) || ballots.get(writtenKey(a.id,m.id))?.choice === 'hold').length;
         return { id: a.id, label: a.title, missing: !a.vote_snapshot && missing,
             detail: a.vote_snapshot ? '확정됨' : missing ? '미입력 ' + missing + '명' : '입력 완료' };
     }) : registered.map(m => ({
         id: m.id, label: memberLabel(m), missing: pending.get(m.id),
         detail: pending.get(m.id) ? '미입력 ' + pending.get(m.id) + '건' : '입력 완료'
     }));
-    const matches = rows.filter(r => r.label.includes(query.trim()) && (registering || !onlyMissing || r.missing));
+    const matches = rows.filter(r => r.label.includes(query.trim()) && (registering
+        ? filter==='all' || filter===(byMember.get(r.id)?.type || 'none') : !onlyMissing || r.missing));
+
+    if (inline) {
+        const change = (next, mode = axis) => {
+            if (busy || (dirty && !window.confirm('현재 입력을 버리고 이동할까요?'))) return;
+            setTarget(next); setDraft({}); setError(''); setNotice(''); setCompared(false);
+            if (axis !== mode) { setAxis(mode); setQuery(''); }
+        };
+        const upcoming = matches.slice(matches.findIndex(r => r.id === target?.id) + 1).find(r => r.missing);
+        const different = cells.filter(c => choiceFor(c) !== c.choice).length;
+        const comparisonComplete = cells.every(c=>choiceFor(c) && choiceFor(c)!=='clear');
+        const keys = (e, cell) => {
+            if (busy || e.repeat || e.ctrlKey || e.altKey || e.metaKey || (!blind && (!canWrite || cell.frozen))) return;
+            if (e.key === 'Enter' && e.target === e.currentTarget) {
+                e.preventDefault();
+                const all = [...e.currentTarget.parentElement.querySelectorAll('[data-entry]')];
+                all[all.indexOf(e.currentTarget)+1]?.focus();
+            } else if (/^[1-5]$/.test(e.key)) {
+                e.preventDefault();
+                choose(cell,options[Number(e.key)-1][0]);
+                e.currentTarget.focus();
+            }
+        };
+        return <div className="cm-work">
+            <aside className="cm-list">
+                <h2>{registering ? '조합원 명부' : axis === 'member' ? '서면 접수' : '기명 안건'} <b>{rows.length}{axis === 'member' ? '명' : '건'}</b></h2>
+                <input ref={search} type="search" aria-label="목록 검색" placeholder={axis==='member' ? '조합원 번호 · 성명' : '안건 검색'} value={query} onChange={e=>setQuery(e.target.value)}/>
+                {!registering && <label><input type="checkbox" checked={onlyMissing} onChange={e=>setOnlyMissing(e.target.checked)}/> 미입력·보류만</label>}
+                {registering ? <div className="cm-scroll">
+                    {[['all','전체 명부'],['none','미접수'],['written','서면 제출'],['direct','직접 참석'],['proxy','대리 참석']].map(([key,label])=>
+                        <button key={key} aria-pressed={filter===key} onClick={()=>setFilter(key)}>{label}
+                            <small>{key==='all'?roster.length:key==='none'?roster.length-report.stats.total:report.stats[key]}명</small>
+                        </button>)}
+                    {quorumReport(meetingReportStats(meeting, meeting.items || items,report.stats,roster.length)).rows.map(row=>
+                        <p className="cm-rule" key={row.label}>{row.label}{row.label==='직접 참석'?' (의결 시)':''} {row.count} / {row.target}명
+                            <b className={row.met?'cm-good':'cm-warn'}>{row.met?'충족':(row.target-row.count)+'명 부족'}</b></p>)}
+                </div> : <div className="cm-scroll">{matches.map(r=><button key={r.id} disabled={busy || r.disabled} aria-pressed={target?.id===r.id}
+                    onClick={()=>change(r)}><span>{r.label}</span><small className={r.missing?'cm-warn':''}>{r.detail}</small></button>)}
+                    {!matches.length && <p>해당 항목이 없습니다.</p>}</div>}
+            </aside>
+            <main className="cm-pane">
+                {warning && <p role="alert">{warning}</p>}
+                {notice && <p role="status">{notice}</p>}
+                {registering ? <>
+                    <div className="cm-row"><h2>서면결의서 접수</h2><span>{matches.length}명 표시</span></div>
+                    <p>{admission ? '명부에서 제출자를 확인하고 서면 접수를 누르세요. 접수한 뒤 서면 개표에서 응답을 입력합니다.' : '접수가 닫혀 있습니다. 총회관리에서 접수를 시작하거나 재개하세요.'}</p>
+                    {!matches.length && <p>해당 조합원이 없습니다.</p>}
+                    <table><thead><tr><th>조합원</th><th>참석 방식</th><th>접수 처리</th></tr></thead>
+                        <tbody>{matches.map(r=><tr key={r.id}><th>{r.label}</th>
+                            <td>{{direct:'직접',proxy:'대리',written:'서면'}[byMember.get(r.id)?.type] || '미접수'}</td>
+                            <td><button className="cm-btn" disabled={blocked || !admission || r.disabled} onClick={r.select}>{r.detail}</button></td></tr>)}</tbody></table>
+                </> : <>
+                    <div className="cm-row"><h2>{target?.label || '서면 개표'}</h2>
+                        <div className="cm-group">{['member','agenda'].map(a=><button key={a} aria-pressed={axis===a} onClick={()=>change(null,a)}>{a==='member'?'조합원별':'안건별'}</button>)}</div>
+                    </div>
+                    <div className="cm-row"><span>{counting ? '개표 중' : '개표 마감 · 조회 전용'} · 전체 미입력·보류 {report.remaining}건</span>
+                        <label><input type="checkbox" checked={blind} disabled={busy || dirty && !blind} onChange={e=>{setDraft({});setBlind(e.target.checked);setCompared(false);}}/> 원본 재검산</label></div>
+                    {!target || !cells.length ? <p className="cm-empty">{!items.length ? '기명 서면 안건이 없습니다. 비밀투표는 안건 검산에서 익명으로 합산하세요.' : !registered.length ? '먼저 서면 제출자를 접수하세요.' : '왼쪽 목록에서 입력할 서류 또는 안건을 선택하세요.'}</p> :
+                    <div ref={entryList} key={axis+target.id}>
+                        <progress className="cm-progress" aria-label="선택한 서류의 입력률" value={answered} max={cells.length}/>
+                        <div className="cm-help">1 찬성　2 반대　3 기권　4 보류　5 무효　Enter 다음 칸</div>
+                        {blind && <p role="status">원본을 보고 다시 입력하세요. 비교 결과는 저장된 응답을 변경하지 않습니다.</p>}
+                        {cells.map(c=>{
+                            const picked=choiceFor(c);
+                            const enabled=blind ? !busy : canWrite && !c.frozen;
+                            return <div key={c.key} role="group" aria-label={c.label} className="cm-entry" data-entry={enabled?'':undefined}
+                                tabIndex={enabled?0:-1} onKeyDown={e=>keys(e,c)}>
+                                <strong>{c.label}</strong>
+                                <div className="cm-group">{options.map(([value,label])=><button key={value}
+                                    disabled={!enabled} aria-pressed={picked===value} onClick={()=>choose(c,value)}>{label}</button>)}</div>
+                                <small className={picked==='hold'||!picked?'cm-warn':''}>{blind ? (compared ? picked===c.choice ? '일치' : '불일치' : picked?'입력':'대기')
+                                    : c.frozen ? '확정' : draft[c.key] ? picked==='clear'?'삭제 예정':'저장 전' : picked==='hold'?'보류':picked?'저장됨':'미입력'}</small>
+                                <button disabled={!enabled || (!draft[c.key] && (blind || !c.choice))} onClick={()=>choose(c,draft[c.key]?null:'clear')}>{draft[c.key]?'되돌리기':'취소'}</button>
+                            </div>;
+                        })}
+                        <footer className="cm-actions"><b>판독 완료 {answered} / {cells.length}</b>
+                            {blind ? <><span>{compared && ('불일치 '+different+'건')}</span><button className="cm-primary" disabled={!comparisonComplete || !!warning} onClick={()=>setCompared(true)}>원본 대조</button></> :
+                            <><button className="cm-btn" disabled={!canWrite || !dirty} onClick={()=>save()}>변경 {changes.length}건 저장</button>
+                            <button className="cm-primary" disabled={!canWrite || !dirty} onClick={()=>save(upcoming)}>{upcoming?'저장 후 다음 항목':'저장 후 목록'}</button></>}
+                        </footer>
+                    </div>}
+                </>}
+            </main>
+        </div>;
+    }
 
     return <dialog ref={dialog} aria-modal="true" aria-labelledby="written-heading"
         onCancel={e => { e.preventDefault(); leave(true); }}
@@ -267,7 +372,7 @@ function WrittenDialog({ meeting, report, view, admission, counting, onClose }) 
                 </div>
                 <footer className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-200 p-4">
                     <span>응답 {answered} / {cells.length} · 미입력 {cells.filter(c => !c.frozen && (!choiceFor(c) || choiceFor(c)==='clear')).length}</span>
-                    <button className={primary} disabled={!canWrite || !dirty} onClick={save}>
+                    <button className={primary} disabled={!canWrite || !dirty} onClick={()=>save()}>
                         {busy ? '저장 중…' : '변경 ' + changes.length + '건 저장'}
                     </button>
                 </footer>

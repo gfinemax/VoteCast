@@ -23,7 +23,7 @@ export default function useVoteDeclarationSync({
     updateAgenda,
     setDeclarationEditMode
 }) {
-    const declarationEditState = declarationEditStateByAgenda?.[currentAgendaId] || { isEditing: false, isAutoCalc: true };
+    const declarationEditState = declarationEditStateByAgenda?.[currentAgendaId] || { isEditing: false, isAutoCalc: false };
     const isEditingDeclaration = declarationEditState.isEditing;
     const isAutoCalc = declarationEditState.isAutoCalc;
     const [declarationDraft, setDeclarationDraft] = useState({ agendaId: null, value: '' });
@@ -44,7 +44,7 @@ export default function useVoteDeclarationSync({
         overrides
     });
     // Turning off automatic vote balancing should not freeze a generated declaration.
-    const automaticDeclaration = isElection || isAutoCalc || !declaration || declaration === generateDefaultDeclaration();
+    const automaticDeclaration = currentAgenda?.ballot_sheet !== undefined || isElection || isAutoCalc || !declaration || declaration === generateDefaultDeclaration();
     const preview = getDeclarationPreview({
         confirmed: isConfirmed, saved: declaration, editing: isEditingDeclaration, draft: localDeclaration,
         automatic: automaticDeclaration, totals: entryTotals, blocked: previewBlocked, generate: generateDefaultDeclaration

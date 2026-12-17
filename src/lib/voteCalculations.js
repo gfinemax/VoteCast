@@ -44,19 +44,19 @@ export const buildDefaultDeclaration = ({
         return '"' + agenda.title + '"은 ' + fixedSourceText + ' 총 ' + totalAttendanceText
             + ' 중 ' + yesCount + '표를 얻었습니다. ' + status + ' 단계입니다. 최종 당락은 선거관리위원회 확인 후 발표합니다.';
     }
-    const criterion = isSpecialVote ? "3분의 2 이상" : "과반수 이상";
+    const criterion = isSpecialVote ? "3분의 2 이상" : "과반수";
     const passed = calculateAgendaPass(yesCount, effectiveTotalAttendance, isSpecialVote);
 
-    const resultReason = passed ? `${criterion} 찬성으로` : '찬성 미달로';
+    const resultReason = passed ? `출석 인원의 ${criterion} 찬성을 얻어` : `출석 인원의 ${criterion} 찬성을 얻지 못해`;
     const resultSuffix = isElection ? (passed ? '당선' : '낙선') : (passed ? '가결' : '부결');
     const resultLine = isElection
-        ? `후보자는 ${resultSuffix} 되었음을 선포합니다.`
-        : `${resultSuffix} 되었음을 선포합니다.`;
+        ? `후보자는 ${resultSuffix}되었음을 선포합니다.`
+        : `${resultSuffix}되었음을 선포합니다.`;
 
     const attendancePrefix = `${fixedSourceText} 총 ${totalAttendanceText} 중`;
 
     return `"${agenda.title}"은 ${attendancePrefix}
-찬성 ${yesCount}표, 반대 ${noCount}표, 기권 ${abstainCount}표인 ${resultReason}
+찬성 ${yesCount}표, 반대 ${noCount}표, ${agenda.written_invalid || agenda.ballot_sheet?.invalid || overrides.invalid ? '기권·무효' : '기권'} ${abstainCount}표입니다. ${resultReason}
 ${resultLine}`;
 };
 
@@ -131,7 +131,7 @@ export const getAgendaVoteBuckets = (agenda = {}, options = {}) => {
         ? getMailElectionVoteStats(options.mailElectionVotes, agenda?.id, options.activeMemberIdSet)
         : null;
 
-    const fixed = isElectionAgenda
+    const fixed = agenda?.secret_ballot ? { ...EMPTY_VOTE_TOTALS } : isElectionAgenda
         ? {
             yes: mailVoteStats?.yes || 0,
             no: mailVoteStats?.no || 0,
@@ -416,7 +416,7 @@ export const getElectionAgendaValidationStats = ({
             .map((record) => record.member_id)
     );
 
-    const actualMailVoteIds = new Set();
+    const actualMailVoteIds = new Set(agenda.secret_ballot ? expectedMailVoteIds : []);
     mailElectionVotes.forEach((vote) => {
         if (vote?.agenda_id !== agenda.id) return;
         if (activeMemberIdSet && !activeMemberIdSet.has(vote.member_id)) return;

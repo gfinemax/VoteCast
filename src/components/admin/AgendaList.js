@@ -5,9 +5,10 @@ import { supabase } from '@/lib/supabase';
 import { useStore } from '@/lib/store';
 import { Plus, Trash2, Edit2, FolderOpen, ChevronDown, ChevronRight, FolderPlus, CheckCircle2, Play, Link2, FileText, Upload, Loader2, GripVertical, Lock, Unlock, Square, RotateCcw } from 'lucide-react';
 import AgendaDeleteDialog from './AgendaDeleteDialog';
+import MeetingMaintenance from './MeetingMaintenance';
 import { getMeetingAdmissionStatus } from '@/lib/storeHelpers';
 import Button from '@/components/ui/Button';
-import { ELECTION_METHOD_SETTING_OPTIONS } from '@/lib/electionRules';
+import { candidateDetails, ELECTION_METHOD_SETTING_OPTIONS } from '@/lib/electionRules';
 
 const GHOST_GROUP_ID = 'ghost';
 
@@ -137,7 +138,8 @@ export default function AgendaList() {
                 targetIndex = lastItem ? lastItem.order_index : 0;
             }
 
-            await actions.addAgenda({ title: newAgendaTitle, type: 'majority' }, targetIndex);
+            const result = await actions.addAgenda({ title: newAgendaTitle, type: 'majority' }, targetIndex);
+            if (!result.ok) return alert(result.error?.message || '안건 추가에 실패했습니다.');
             setNewAgendaTitle("");
             setAddingAgendaFolderId(null);
         } catch (error) {
@@ -224,7 +226,7 @@ export default function AgendaList() {
             meeting_date: editMeetingDate || null
         };
 
-        if (currentAgenda?.type === 'election') {
+        if (currentAgenda?.type === 'election' && !candidateDetails(currentAgenda) && Object.hasOwn(currentAgenda, 'election_method')) {
             nextAgenda.election_method = editElectionMethod === 'auto' ? null : editElectionMethod;
         }
 
@@ -808,6 +810,7 @@ function AgendaGroup({
                                 })()}
                             </div>
 
+                            {state.role === 'admin' && <MeetingMaintenance key={group.folder.title} meeting={group.folder} />}
                             <div className="flex items-center gap-1 opacity-0 group-hover:opacity-100 transition-opacity">
                                 <button className="p-1 text-slate-400 hover:text-blue-600" onClick={(e) => { e.stopPropagation(); startEdit(group.folder); }}>
                                     <Edit2 size={12} />
@@ -991,6 +994,7 @@ function AgendaItem({
                             onChange={(e) => setEditTitle(e.target.value)}
                             autoFocus
                             placeholder="안건 제목"
+                            readOnly={agenda.type === 'election' && !!candidateDetails(agenda)}
                             onKeyDown={(e) => {
                                 if (e.key === 'Enter') handleEdit();
                                 if (e.key === 'Escape') setEditingId(null);
@@ -1014,7 +1018,9 @@ function AgendaItem({
                         </div>
                     </div>
 
-                    {agenda.type === 'election' && (
+                    {agenda.type === 'election' && (candidateDetails(agenda) || !Object.hasOwn(agenda, 'election_method') ? (
+                        <p className="text-xs text-slate-600">후보자와 선거 방식은 선거 관리에서 수정하세요.</p>
+                    ) : (
                         <div>
                             <label className="block text-[10px] font-bold text-slate-500 mb-1">선거 방식</label>
                             <select
@@ -1030,7 +1036,7 @@ function AgendaItem({
                                 자동 판별은 제목과 같은 총회 내 조합장 후보 수를 기준으로 보정합니다.
                             </p>
                         </div>
-                    )}
+                    ))}
 
                     {!editPresentationSource && group.folder?.presentation_source && (
                         <div className="mt-1 px-3 py-2 bg-blue-50 border border-blue-100 rounded-lg text-[10px] text-blue-700 flex items-center gap-1.5 animate-in fade-in slide-in-from-top-1">

@@ -4,7 +4,7 @@ import { useRef, useState } from 'react';
 import { getElectionRule, getElectionResultLabel } from '@/lib/electionRules';
 
 export default function useVoteDecisionModal({
-    currentAgenda, declaration, canConfirmDecision, isQuorumSatisfied, fixedVoteTotals, totalMembers, electionAgendas,
+    committeeMode, currentAgenda, declaration, canConfirmDecision, isQuorumSatisfied, fixedVoteTotals, totalMembers, electionAgendas,
     displayStats,
     effectiveTotalAttendance,
     votesYes,
@@ -47,6 +47,9 @@ export default function useVoteDecisionModal({
             return alert('안건 또는 집계가 변경되었습니다. 확인 후 다시 진행하세요.');
         }
         let snapshotData = null;
+        const reset = confirmModalState.type === 'reset';
+        const reason = reset ? window.prompt('확정 취소 사유를 입력하세요. 기존 인쇄본은 회수하고 재확정 후 교체하세요.')?.trim() : '';
+        if (reset && !reason) return;
 
         if (confirmModalState.type === 'confirm') {
             const trimmedReason = String(resultReason || '').trim();
@@ -60,14 +63,9 @@ export default function useVoteDecisionModal({
             const resultLabel = isWithdrawn
                 ? '상정 철회'
                 : (isAdjourned ? '유회 (성원 미달)' : (isConditionalApproved ? '조건부 가결' : normalLabel));
-            const finalDeclaration = isWithdrawn
-                ? `"${currentAgenda.title}"은 다음 사유로 상정 철회되었음을 선포합니다.\n사유: ${trimmedReason}`
-                : (isAdjourned
-                    ? `"${currentAgenda.title}"은 ${isElection ? '우편투표를 포함한' : '서면결의서를 포함한'} 총 ${Number(effectiveTotalAttendance || 0).toLocaleString()}명으로 조합규약에서 정한 의사정족수에 미달하였습니다. 이에 따라 본 안건은 유회되었음을 선포합니다.`
-                    : (isConditionalApproved
-                        ? `"${currentAgenda.title}"은 출석 ${Number(effectiveTotalAttendance || 0).toLocaleString()}명 중 찬성 ${Number(votesYes || 0).toLocaleString()}표, 반대 ${Number(votesNo || 0).toLocaleString()}표, 기권 ${Number(votesAbstain || 0).toLocaleString()}표로 조건부 가결 되었음을 선포합니다.\n조건/사유: ${trimmedReason}`
-                        : declaration));
             snapshotData = {
+                ...(committeeMode ? { committeeMode: true } : {}),
+                writtenInvalid: currentAgenda.written_invalid || 0,
                 fixed: fixedVoteTotals,
                 onsite: { yes: votesYes - fixedVoteTotals.yes, no: votesNo - fixedVoteTotals.no, abstain: votesAbstain - fixedVoteTotals.abstain },
                 totalMembers,
@@ -76,7 +74,7 @@ export default function useVoteDecisionModal({
                     total: effectiveTotalAttendance
                 },
                 votes: { yes: votesYes, no: votesNo, abstain: votesAbstain },
-                declaration: finalDeclaration,
+                declaration,
                 result: isWithdrawn ? 'WITHDRAWN' : (isAdjourned ? 'ADJOURNED' : (isConditionalApproved ? 'CONDITIONAL_PASSED' : (contest ? 'PENDING' : isPassed ? 'PASSED' : 'FAILED'))),
                 resultLabel,
                 resultReason: trimmedReason,
@@ -85,7 +83,7 @@ export default function useVoteDecisionModal({
         }
         saving.current = true;
         try {
-            const result = await updateAgenda({ id: currentAgenda.id, vote_snapshot: snapshotData });
+            const result = await updateAgenda({ id: currentAgenda.id, vote_snapshot: snapshotData, ...(reset && 'correction_reason' in currentAgenda ? {correction_reason: reason} : {}) }, currentAgenda.vote_revision);
             if (!result?.ok) throw result?.error || new Error('저장 실패');
             setConfirmReadyAgendaId(null);
             handleCancelDecisionModal();

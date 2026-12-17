@@ -16,7 +16,7 @@ export const VOTE_CHOICE_LABELS = {
     yes: '찬성',
     no: '반대',
     abstain: '기권',
-    missing: '미기재',
+    hold: '판독 보류', invalid: '무효', secret: '비밀', missing: '미기재',
     onsite: '현장'
 };
 
@@ -104,7 +104,8 @@ const getChoiceCounts = (votes = []) => {
     const counts = { ...EMPTY_TOTALS };
 
     votes.forEach((vote) => {
-        if (['yes', 'no', 'abstain'].includes(vote?.choice)) {
+        if (vote?.choice === 'invalid') counts.abstain++;
+        else if (['yes', 'no', 'abstain'].includes(vote?.choice)) {
             counts[vote.choice] += 1;
         }
     });
@@ -115,7 +116,7 @@ const getChoiceCounts = (votes = []) => {
 const buildVoteLookup = (votes = []) => {
     const lookup = new Map();
     votes.forEach((vote) => {
-        if (!vote?.member_id || !vote?.agenda_id || !['yes', 'no', 'abstain'].includes(vote?.choice)) return;
+        if (!vote?.member_id || !vote?.agenda_id || !['yes', 'no', 'abstain','hold','invalid'].includes(vote?.choice)) return;
         lookup.set(`${vote.member_id}:${vote.agenda_id}`, vote.choice);
     });
     return lookup;
@@ -158,7 +159,7 @@ const getResultLabel = (agenda, yesCount, attendanceCount, electionAgendas = [],
     return passed ? '가결' : '미가결';
 };
 
-const getThresholdLabel = (agenda, attendanceCount, electionAgendas = []) => {
+export const getThresholdLabel = (agenda, attendanceCount, electionAgendas = []) => {
     if (getAgendaSpecialResult(agenda)?.isWithdrawn) {
         return '상정 철회로 투표 미실시';
     }
@@ -230,7 +231,7 @@ export const buildTallyAudit = ({
             frozen ? frozenRule(snapshot,agendaType) : configuredRule(meeting, agenda));
         const quorumTarget = q.target;
         const directSatisfied = q.directMet;
-        const liveResult = getResultLabel(agenda, finalTotals.yes, attendanceCount, electionAgendas, quorumTarget, q.ready);
+        const liveResult = !frozen && !totalVotes && !specialResult ? '대기' : getResultLabel(agenda, finalTotals.yes, attendanceCount, electionAgendas, quorumTarget, q.ready);
         const result = specialResult?.result || (frozen && snapshot.result === 'PASSED'
             ? (isElection ? '당선' : '가결')
             : frozen && snapshot.result === 'FAILED'
@@ -281,13 +282,14 @@ export const buildTallyAudit = ({
         }
 
         if (record?.type === 'written') {
-            const missingWrittenAgendaCount = standardVotes.filter((vote) => !vote.choice).length;
+            const missingWrittenAgendaCount = standardVotes.filter(vote => !vote.agenda.secret_ballot && !vote.agenda.vote_snapshot && (!vote.choice || vote.choice === 'hold')).length;
             if (standardAgendas.length > 0 && missingWrittenAgendaCount > 0) {
                 issues.push(`서면 안건 ${missingWrittenAgendaCount}건 미기재`);
             }
         }
 
-        const hasMailElectionVote = electionVotes.some((vote) => !!vote.choice);
+        const hasMailElectionVote = electionVotes.some(vote => !!vote.choice)
+            || (record?.type !== 'direct' && record?.has_election && electionVotes.some(vote => vote.agenda.secret_ballot));
         if (record?.type === 'direct' && hasMailElectionVote) {
             issues.push('직접참석/우편투표 중복');
         }

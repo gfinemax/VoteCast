@@ -162,8 +162,11 @@ export default function useVoteControlDerivedContext({
     };
     const isDraftForCurrentAgenda = localVoteDraft.agendaId === currentAgendaId;
     const localVotes = isDraftForCurrentAgenda && localVoteDraft.dirty && !isConfirmed ? localVoteDraft.values : syncedLocalVotes;
-    const isLocalDirty = isDraftForCurrentAgenda && localVoteDraft.dirty;
-    const isReadyToConfirm = confirmReadyAgendaId === currentAgendaId;
+    const isLocalDirty = isDraftForCurrentAgenda && localVoteDraft.dirty && !isConfirmed;
+    const totalMembers = snapshot?.totalMembers ?? activeMembers.length;
+    const verificationKey = JSON.stringify([currentAgendaId, currentAgenda?.vote_revision, displayStats,
+        totalMembers, fixedVoteTotals, syncedLocalVotes, currentAgenda?.ballot_sheet, declaration]);
+    const isReadyToConfirm = confirmReadyAgendaId === verificationKey;
     const currentAgendaType = normalizeAgendaType(currentAgenda?.type);
     const isSpecialVote = currentAgendaType === 'twoThirds';
     const isElection = currentAgendaType === 'election';
@@ -177,8 +180,8 @@ export default function useVoteControlDerivedContext({
     const effectiveTotalAttendance = isConfirmed
         ? displayStats.total
         : (isElection ? electionValidation.expectedTotalVotes : displayStats.total);
-    const effectiveOnsiteEligibleCount = isConfirmed
-        ? (displayStats.direct + displayStats.proxy)
+    const effectiveOnsiteEligibleCount = currentAgenda?.secret_ballot ? effectiveTotalAttendance : isConfirmed
+        ? (isElection ? displayStats.direct : displayStats.direct + displayStats.proxy)
         : (isElection ? electionValidation.onsiteEligibleCount : (displayStats.direct + displayStats.proxy));
     const navigableAgendas = useMemo(() => agendas.filter(agenda => agenda.type !== 'folder'), [agendas]);
     const currentNavIndex = navigableAgendas.findIndex(agenda => agenda.id === currentAgendaId);
@@ -188,7 +191,6 @@ export default function useVoteControlDerivedContext({
         [currentAgendaId, meetingAgendas]
     );
     const progressPercent = agendaProgressSummary.progressPercent;
-    const totalMembers = snapshot?.totalMembers ?? activeMembers.length;
     const { target: quorumTarget, directTarget, directMet: isDirectSatisfied, ready: isQuorumSatisfied, included: quorumCount }
         = evaluateQuorum(currentAgendaType, displayStats, totalMembers, quorumRule);
     const isPassed = isQuorumSatisfied && calculateAgendaPass(votesYes, effectiveTotalAttendance, isSpecialVote);
@@ -226,7 +228,7 @@ export default function useVoteControlDerivedContext({
         totalFixedVotes,
         localVotes,
         isLocalDirty,
-        isReadyToConfirm,
+        verificationKey, isReadyToConfirm,
         currentAgendaType,
         isSpecialVote,
         isElection,

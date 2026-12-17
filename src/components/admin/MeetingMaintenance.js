@@ -1,0 +1,184 @@
+'use client';
+
+import { useEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
+import { DatabaseBackup, X } from 'lucide-react';
+import { maintainMeeting, requestAgendaDeletion } from '@/lib/votecastRepository';
+import { PinInput } from './AgendaDeleteDialog';
+
+const messages = {
+    incorrect: 'PIN이 맞지 않습니다. 5회 연속 오류 시 5분간 잠깁니다.',
+    invalid: '숫자 4자리를 입력해 주세요.',
+    locked: 'PIN이 잠겼습니다. 5분 뒤 다시 열어 주세요.',
+    unset: 'PIN 설정이 필요합니다. 창을 다시 열어 주세요.',
+    stale: '미리보기 이후 기록이 변경되었습니다. 이 창을 닫고 다시 열어 확인해 주세요.',
+};
+
+function Summary({ data }) {
+    return (
+        <dl className="grid grid-cols-2 gap-x-4 gap-y-2 rounded-xl bg-slate-50 p-3 text-sm sm:grid-cols-3">
+            {[
+                ['접수 기록', data.attendance + '건'], ['의결 안건', data.agendas + '개'],
+                ['확정 안건', data.confirmed + '개'], ['서면 응답', data.written + '건'],
+                ['우편 응답', data.mail + '건'], ['현장 집계', data.onsite + '표'],
+                ['확인서', data.certificate ? '저장됨' : '없음'],
+            ].map(([label, value]) => (
+                <div key={label} className="flex flex-wrap justify-between gap-1">
+                    <dt className="text-slate-600">{label}</dt>
+                    <dd className="font-bold tabular-nums">{value}</dd>
+                </div>
+            ))}
+        </dl>
+    );
+}
+
+function MaintenanceDialog({ meeting, close }) {
+    const dialog = useRef(null);
+    const [preview, setPreview] = useState(null);
+    const [backupId, setBackupId] = useState('');
+    const [pin, setPin] = useState('');
+    const [confirmation, setConfirmation] = useState('');
+    const [busy, setBusy] = useState(false);
+    const [blocked, setBlocked] = useState('');
+    const [error, setError] = useState('');
+    const [saved, setSaved] = useState(false);
+    const setup = preview?.pin === 'unset';
+    const backup = preview?.backups.find(item => item.id === backupId);
+    const label = backup ? '복원' : '초기화';
+    const phrase = label + ' ' + meeting.id;
+    const ready = !busy && !blocked && preview && pin.length === 4 && confirmation === (setup ? pin : phrase);
+
+    useEffect(() => {
+        const element = dialog.current;
+        element.showModal();
+        let cancelled = false;
+        maintainMeeting(meeting.id, 'preview').then(result => {
+            if (cancelled) return;
+            if (result.title !== meeting.title) {
+                setBlocked('총회명이 변경되었습니다. 목록을 새로고침해 주세요.');
+                return;
+            }
+            setPreview(result);
+            if (!['ready','unset'].includes(result.pin)) setBlocked(messages[result.pin] || 'PIN 설정을 확인해 주세요.');
+        }).catch(err => { if (!cancelled) setBlocked(err.message); });
+        return () => { cancelled = true; element.close(); };
+    }, [meeting.id, meeting.title]);
+
+    async function submit(event) {
+        event.preventDefault();
+        if (!ready) return;
+        setBusy(true);
+        setError('');
+        setPin('');
+        try {
+            if (setup) {
+                const status = await requestAgendaDeletion('setup', { newPin: pin });
+                setConfirmation('');
+                if (status === 'saved') setPreview({ ...preview, pin: 'ready' });
+                else setBlocked(messages[status] || 'PIN 설정 상태를 다시 확인하려면 창을 닫고 다시 열어 주세요.');
+                return;
+            }
+            const result = await maintainMeeting(meeting.id, backup ? 'restore' : 'reset', {
+                token: preview.token, pin, confirmation, backup: backup?.id,
+            });
+            if (result.status === 'saved') setSaved(true);
+            else if (result.status === 'incorrect') setError(messages.incorrect);
+            else setBlocked(messages[result.status] || '작업을 완료하지 못했습니다. 다시 열어 확인해 주세요.');
+        } catch (err) {
+            setBlocked(err.message);
+        } finally {
+            setBusy(false);
+        }
+    }
+
+    function dismiss() {
+        if (busy) return;
+        if (saved) window.location.reload();
+        else close();
+    }
+
+    return (
+        <dialog ref={dialog} aria-labelledby="maintenance-title"
+            onCancel={event => { event.preventDefault(); dismiss(); }}
+            className="m-auto max-h-[92dvh] w-[calc(100%-1.5rem)] max-w-lg overflow-auto rounded-2xl bg-white text-slate-900 shadow-2xl backdrop:bg-slate-950/50">
+            <form className="space-y-4 p-5 text-sm break-keep" onSubmit={submit}>
+                <div className="flex items-center justify-between gap-2">
+                    <h2 id="maintenance-title" className="text-lg font-bold">총회 운영 데이터 초기화 · 복원</h2>
+                    <button type="button" disabled={busy} onClick={dismiss} className="rounded-lg p-2 hover:bg-slate-100" aria-label="닫기"><X size={18}/></button>
+                </div>
+                <p className="break-words font-bold text-blue-800">{meeting.title} <span className="text-slate-500">#{meeting.id}</span></p>
+                {!preview && !blocked && <p role="status">저장된 기록을 확인하고 있습니다…</p>}
+                {saved ? <>
+                    <p role="status">작업 직전 기록을 백업하고 {label}했습니다. {backup ? '접수와 서면 개표는 마감 상태입니다.' : '접수는 대기 상태입니다.'} 다른 기기에서도 새로고침해 주세요.</p>
+                    <button type="button" onClick={dismiss} className="w-full rounded-lg bg-blue-700 p-3 font-bold text-white">최신 화면 불러오기</button>
+                </> : setup && !blocked ? <>
+                    <p>초기화·복원과 총회·안건 삭제에 사용할 관리자 공용 PIN을 설정하세요. PIN을 저장해도 총회 기록은 바뀌지 않습니다.</p>
+                    <PinInput label="새 PIN 4자리" value={pin} onChange={setPin} disabled={busy}/>
+                    <PinInput label="새 PIN 확인" value={confirmation} onChange={setConfirmation} disabled={busy}/>
+                    {confirmation.length === 4 && confirmation !== pin && <p role="alert" className="text-red-700">PIN이 일치하지 않습니다.</p>}
+                    <button disabled={!ready} type="submit" className="w-full rounded-lg bg-blue-700 p-3 font-bold text-white disabled:bg-slate-300">PIN 저장</button>
+                </> : preview && <>
+                    <section className="space-y-2">
+                        <h3 className="font-semibold">현재 기록</h3>
+                        <Summary data={preview.summary}/>
+                    </section>
+                    <label className="block font-semibold">
+                        작업 선택
+                        <select className="mt-1 block w-full rounded-lg border border-slate-300 bg-white p-2" value={backupId}
+                            disabled={busy || !!blocked} onChange={event => {
+                                setBackupId(event.target.value);
+                                setPin('');
+                                setConfirmation('');
+                                setError('');
+                            }}>
+                            <option value="">현재 기록 초기화</option>
+                            {preview.backups.map(item => <option key={item.id} value={item.id} disabled={!item.compatible}>
+                                {item.compatible ? '복원' : '구성 변경으로 복원 불가'} · {new Date(item.date).toLocaleString('ko-KR')} ({item.action === 'reset' ? '초기화' : '복원'} 전)
+                            </option>)}
+                        </select>
+                    </label>
+                    {backup && <section className="space-y-2">
+                        <h3 className="font-semibold">복원할 백업</h3>
+                        <Summary data={backup.summary}/>
+                    </section>}
+                    <div className="space-y-1 rounded-xl bg-amber-50 p-3 leading-6 text-amber-950">
+                        <p className="font-bold">실행 직전 기록을 서버에 자동 백업합니다.</p>
+                        <p>{backup ? '현재 기록을 선택한 백업으로 교체하고 접수와 개표를 마감합니다.' :
+                            '출석·서면·우편·현장 투표와 의결 결과, 선거 검산 및 확인서를 지우고 접수를 대기로 돌립니다.'}</p>
+                        <p>이 총회의 송출과 임시 접속은 종료합니다. 명부, 안건, 후보자, 자료와 설정은 유지합니다.</p>
+                    </div>
+                    {!blocked && <>
+                        <div className="grid gap-3 sm:grid-cols-2">
+                            <PinInput label="관리자 삭제 PIN" value={pin} onChange={setPin} disabled={busy}/>
+                            <label className="font-semibold">‘{phrase}’ 입력
+                                <input autoComplete="off" disabled={busy} value={confirmation} onChange={e => setConfirmation(e.target.value)}
+                                    className="mt-1.5 block h-[46px] w-full rounded-lg border border-slate-300 p-2"/>
+                            </label>
+                        </div>
+                        {error && <p role="alert" className="text-red-700">{error}</p>}
+                        <div className="flex justify-end gap-2">
+                            <button type="button" disabled={busy} onClick={dismiss} className="rounded-lg border border-slate-300 px-4 py-3">취소</button>
+                            <button disabled={!ready} type="submit" className="rounded-lg bg-red-700 px-4 py-3 font-bold text-white disabled:bg-slate-200 disabled:text-slate-500">
+                                {busy ? '처리 중…' : '백업 후 ' + label}
+                            </button>
+                        </div>
+                    </>}
+                </>}
+                {blocked && <p role="alert" className="text-red-700">{blocked}</p>}
+            </form>
+        </dialog>
+    );
+}
+
+export default function MeetingMaintenance({ meeting }) {
+    const [open, setOpen] = useState(false);
+    return (
+        <div onClick={event => event.stopPropagation()}>
+            <button type="button" className="flex items-center gap-1 rounded-md border border-slate-300 bg-white px-2 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-100"
+                aria-label={meeting.title + ' 운영 데이터 초기화 · 복원'} onClick={() => setOpen(true)}>
+                <DatabaseBackup size={14} aria-hidden="true"/>초기화 · 복원
+            </button>
+            {open && createPortal(<MaintenanceDialog meeting={meeting} close={() => setOpen(false)}/>, document.body)}
+        </div>
+    );
+}

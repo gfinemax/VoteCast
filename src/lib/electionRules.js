@@ -22,14 +22,26 @@ const getChairAgendaCount = (electionAgendas = []) => (
     electionAgendas.filter((agenda) => isChairAgendaTitle(String(agenda?.title || ''))).length
 );
 
+// New candidate agendas keep the position visible to the studio and check-in desks.
+export function candidateDetails(agenda) {
+    const match = /^(.+?) 후보(?: \((찬반투표|조합장 경선|다득표 선출)\))? · (.+)$/.exec(agenda.title || '');
+    if (!match) return null;
+    return {
+        position: match[1], name: match[3],
+        method: ELECTION_METHOD_SETTING_OPTIONS.find(option => option.label === match[2])?.value
+    };
+}
+
 const getConfiguredElectionRule = (agenda = {}) => {
-    const setting = agenda?.election_method || agenda?.electionMethod || null;
+    const details = candidateDetails(agenda);
+    const setting = agenda?.election_method || agenda?.electionMethod || details?.method;
     const title = String(agenda?.title || '');
-    const isChair = isChairAgendaTitle(title);
+    const position = details?.position;
+    const isChair = position ? position === '조합장' : isChairAgendaTitle(title);
 
     if (setting === 'approval_majority') {
         return {
-            role: isChair ? '조합장' : '임원',
+            role: position || (isChair ? '조합장' : '임원'),
             method: ELECTION_METHODS.APPROVAL_MAJORITY,
             isContest: false,
             label: isChair ? '조합장 찬반투표' : '찬반투표',
@@ -52,7 +64,7 @@ const getConfiguredElectionRule = (agenda = {}) => {
     }
 
     if (setting === 'plurality') {
-        const role = includesAny(title, ['대의원']) ? '대의원' : (includesAny(title, ['이사']) ? '이사' : '임원');
+        const role = position || (includesAny(title, ['대의원']) ? '대의원' : (includesAny(title, ['이사']) ? '이사' : '임원'));
         return {
             role,
             method: ELECTION_METHODS.PLURALITY,

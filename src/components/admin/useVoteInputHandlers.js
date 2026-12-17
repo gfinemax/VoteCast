@@ -7,7 +7,7 @@ export default function useVoteInputHandlers({
     isConfirmed,
     currentAgenda,
     localVotes,
-    entryTotals,
+    sheet, draftRevision, entryTotals,
     isAutoCalc,
     automaticDeclaration,
     hasSplitVoteColumns,
@@ -47,6 +47,7 @@ export default function useVoteInputHandlers({
 
         setLocalVoteDraft({
             agendaId: currentAgenda.id,
+            sheet, revision: draftRevision ?? currentAgenda.vote_revision,
             values: newLocal,
             dirty: true
         });
@@ -72,10 +73,11 @@ export default function useVoteInputHandlers({
         }
 
         if (automaticDeclaration && !isEditingDeclaration) {
-            updates.declaration = generateDefaultDeclaration(entryTotals);
+            updates.declaration = generateDefaultDeclaration({ ...entryTotals, invalid: sheet?.invalid });
         }
 
-        const result = await updateAgenda({ id: currentAgenda.id, ...updates });
+        if (sheet) updates.ballot_sheet = sheet;
+        const result = await updateAgenda({ id: currentAgenda.id, ...updates }, draftRevision ?? currentAgenda.vote_revision);
         if (!result?.ok) return alert(result?.error?.message || '투표 저장에 실패했습니다.');
         setLocalVoteDraft({
             agendaId: currentAgenda.id,
@@ -118,7 +120,8 @@ export default function useVoteInputHandlers({
             });
         }
 
-        const result = await updateAgenda({ id: currentAgenda.id, ...updates });
+        if (sheet) updates.ballot_sheet = null;
+        const result = await updateAgenda({ id: currentAgenda.id, ...updates }, draftRevision ?? currentAgenda.vote_revision);
         if (!result?.ok) return alert(result?.error?.message || '투표 저장에 실패했습니다.');
         setLocalVoteDraft({
             agendaId: currentAgenda.id,

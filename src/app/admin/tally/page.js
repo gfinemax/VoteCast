@@ -19,9 +19,16 @@ import {
     ShieldCheck,
     Table2,
     Ticket,
+    Mail,
+    Trophy,
+    Vote,
     Trash2,
     Users
 } from 'lucide-react';
+import { electionGroups, rankElection } from '@/lib/electionManagement';
+import ElectionSetup from './ElectionSetup';
+import ElectionResults from './ElectionResults';
+import MailVoting from './MailVoting';
 import DashboardLayout from '@/components/admin/DashboardLayout';
 import CertificateSeal, { useCertificateSeal } from '@/components/admin/CertificateSeal';
 import { CertificateSheet, useCertificatePrint } from './CertificatePrint';
@@ -70,6 +77,9 @@ const normalizeCommitteeMembers = (members = []) => {
     });
 };
 const TAB_ITEMS = [
+    { id: 'setup', label: '선거 설정 · 후보자', icon: Vote },
+    { id: 'mail', label: '우편투표', icon: Mail },
+    { id: 'results', label: '선거 결과', icon: Trophy },
     { id: 'summary', label: '집계 현황', icon: ClipboardCheck },
     { id: 'matrix', label: '조합원별 검산표', icon: Table2 },
     { id: 'manual', label: '수기 보정/확정', icon: PenLine },
@@ -196,7 +206,7 @@ function SidebarContent({ groups, selectedMeetingId, setSelectedMeetingId, audit
             <Card className="space-y-3 p-4">
                 <div>
                     <div className="text-sm font-bold text-slate-900">총회 선택</div>
-                    <div className="text-xs text-slate-500">검산할 총회와 안건 구성을 확인합니다.</div>
+                    <div className="text-xs text-slate-500">선거와 검산을 진행할 총회를 선택하세요.</div>
                 </div>
                 <div className="space-y-1.5">
                     {meetingGroups.map((group) => {
@@ -269,7 +279,7 @@ function TallyStats({ audit }) {
     if (hasElection) {
         const uniqueMailVoteMembers = new Set();
         audit.memberRows?.forEach((row) => {
-            if (row.electionVotes?.some((vote) => !!vote.choice)) {
+            if (row.electionVotes?.some(vote => !!vote.choice || (vote.agenda.secret_ballot && row.hasElection && row.attendanceType !== 'direct'))) {
                 uniqueMailVoteMembers.add(row.member.id);
             }
         });
@@ -366,7 +376,7 @@ function SummaryTab({ audit, finalResults }) {
                         <tr key={result.id} className="border-t border-slate-100">
                             <td className="px-5 py-3">
                                 <div className="font-bold text-slate-900">{result.title}</div>
-                                <div className="mt-1 text-xs text-slate-500">{result.thresholdLabel}</div>
+                                <div className="mt-1 text-xs text-slate-500">{result.attendanceCount ? result.thresholdLabel : '기준 인원 대기'}</div>
                                 {result.resultReason && (
                                     <div className="mt-1 text-xs font-semibold text-slate-600">사유: {result.resultReason}</div>
                                 )}
@@ -377,12 +387,12 @@ function SummaryTab({ audit, finalResults }) {
                             <td className="px-5 py-3 text-center font-semibold text-slate-700">{formatNumber(result.final.abstain)}</td>
                             <td className="px-5 py-3 text-center">
                                 <span className={`inline-flex rounded-full border px-2.5 py-1 text-xs font-bold ${getResultClass(result.result)}`}>
-                                    {result.result}
+                                    {!result.frozen && !result.totalVotes ? '—' : result.result}
                                 </span>
                             </td>
                             <td className="px-5 py-3 text-center">
                                 <span className={`inline-flex rounded-full border px-2.5 py-1 text-xs font-bold ${getStatusClass(result.mismatch)}`}>
-                                    {result.mismatch ? '불일치' : '정상'}
+                                    {!result.frozen && !result.totalVotes ? '대기' : result.mismatch ? '불일치' : result.frozen ? '확정' : '검산 중'}
                                 </span>
                             </td>
                         </tr>
@@ -500,7 +510,7 @@ function MatrixTab({ audit, finalResults = audit.agendaResults }) {
 
         const getElectionStatus = (row) => {
             if (!row.hasElection) return 'none';
-            if (row.electionVotes.some((v) => !!v.choice)) return 'mail';
+            if (row.electionVotes.some(v => !!v.choice || (v.agenda.secret_ballot && row.hasElection && row.attendanceType !== 'direct'))) return 'mail';
             if (row.record?.ballot_issued) return 'onsite';
             return 'missing';
         };
@@ -663,7 +673,7 @@ function MatrixTab({ audit, finalResults = audit.agendaResults }) {
                                 </td>
                                 <td className="sticky left-[268px] z-20 w-[72px] bg-slate-50 group-hover:bg-blue-100/40 px-0.5 py-2.5 text-center">
                                     {(() => {
-                                        const hasMail = row.electionVotes.some((v) => !!v.choice);
+                                        const hasMail = row.electionVotes.some(v => !!v.choice || (v.agenda.secret_ballot && row.hasElection && row.attendanceType !== 'direct'));
                                         const isIssued = !!row.record?.ballot_issued;
                                         const status = !row.hasElection ? 'none' : (hasMail ? 'mail' : (isIssued ? 'onsite' : 'missing'));
                                         
@@ -676,7 +686,7 @@ function MatrixTab({ audit, finalResults = audit.agendaResults }) {
                                 </td>
                                 {row.standardVotes.map((vote) => {
                                     const isOnsite = row.attendanceType === 'direct' || row.attendanceType === 'proxy';
-                                    const displayChoice = vote.choice || (isOnsite ? 'onsite' : 'missing');
+                                    const displayChoice = vote.agenda.secret_ballot ? 'secret' : vote.choice || (isOnsite ? 'onsite' : 'missing');
                                     const isOnlyOnsite = displayChoice === 'onsite';
                                     
                                     return (
@@ -693,7 +703,7 @@ function MatrixTab({ audit, finalResults = audit.agendaResults }) {
                                     
                                     return (
                                         <td key={`${row.member.id}-${vote.agendaId}`} className="w-[72px] px-0.5 py-1.5 text-center bg-sky-50/30 group-hover:bg-sky-200/50 border-r border-sky-100/20 transition-colors">
-                                            {hasMailVote ? (
+                                            {vote.agenda.secret_ballot ? '비밀' : hasMailVote ? (
                                                 <span className="inline-flex items-center gap-0.5 rounded-full border border-emerald-200 bg-emerald-50 px-1 py-0 text-[10px] font-bold text-emerald-700">
                                                     우편✓
                                                 </span>
@@ -1043,8 +1053,8 @@ function CertificateResults({ rows, election = false, offset = 0 }) {
                             {election ? '후보자/선거' : '안건'}
                         </th>
                         <th className="border border-slate-400 px-1 py-2 w-[8%]">출석</th>
-                        <th className="border border-slate-400 px-1 py-2 w-[8%]">찬성</th>
-                        <th className="border border-slate-400 px-1 py-2 w-[8%]">반대</th>
+                        <th className="border border-slate-400 px-1 py-2 w-[8%]">{election ? '득표/찬성' : '찬성'}</th>
+                        <th className="border border-slate-400 px-1 py-2 w-[8%]">{election ? '미선택/반대' : '반대'}</th>
                         <th className="border border-slate-400 px-1 py-2 w-[8%]">무효</th>
                         <th className="border border-slate-400 px-2 py-2 w-[13%]">결과</th>
                         {election && <th className="border border-slate-400 px-2 py-2 w-[12%]">비고</th>}
@@ -1127,7 +1137,7 @@ function CertificatePreview({
     const firstElection = firstCount - firstStandard;
     const electionMailMemberIds = new Set();
     audit.memberRows?.forEach((row) => {
-        if (row.electionVotes?.some((vote) => !!vote.choice)) {
+        if (row.electionVotes?.some(vote => !!vote.choice || (vote.agenda.secret_ballot && row.hasElection && row.attendanceType !== 'direct'))) {
             electionMailMemberIds.add(row.member.id);
         }
     });
@@ -1393,7 +1403,7 @@ function CertificatePreview({
 }
 
 export default function AdminTallyPage() {
-    const { state: { agendas, activeMeetingId, currentMeetingId, currentAgendaId } } = useStore();
+    const { state: { agendas, activeMeetingId, currentMeetingId, currentAgendaId, voteData } } = useStore();
     const groups = useMemo(() => buildAgendaGroups(agendas), [agendas]);
     const meetingGroups = useMemo(() => groups.filter((group) => group.folder), [groups]);
     const initialMeetingId = useMemo(() => getDefaultMeetingId({
@@ -1405,24 +1415,29 @@ export default function AdminTallyPage() {
 
     const [preferredMeeting, setSelectedMeetingId] = useState(() =>
         (typeof window !== 'undefined' && new URLSearchParams(window.location.search).get('meeting'))
-        || readLocalStorageValue(SELECTED_TALLY_MEETING_KEY));
+        || readLocalStorageValue(SELECTED_TALLY_MEETING_KEY) || initialMeetingId);
     const selectedMeetingId = meetingGroups.find(group => isSameMeetingId(group.folder.id, preferredMeeting))?.folder.id
         ?? meetingGroups.find(group => isSameMeetingId(group.folder.id, initialMeetingId))?.folder.id
         ?? meetingGroups[0]?.folder.id ?? null;
-    return <MeetingTally key={selectedMeetingId} {...{ selectedMeetingId, setSelectedMeetingId, groups }} />;
+    const [activeTab, setActiveTab] = useState(() => {
+        const requested = typeof window !== 'undefined' && new URLSearchParams(window.location.search).get('tab');
+        const saved = readLocalStorageValue(ACTIVE_TALLY_TAB_KEY);
+        return isValidTallyTab(requested) ? requested : isValidTallyTab(saved) ? saved : 'setup';
+    });
+    const dataVersion = voteData.meetingDataVersions?.[selectedMeetingId];
+    return <MeetingTally key={selectedMeetingId + ':' + dataVersion} {...{ selectedMeetingId, dataVersion, setSelectedMeetingId, groups, activeTab, setActiveTab }} />;
 }
 
-function MeetingTally({ selectedMeetingId, setSelectedMeetingId, groups }) {
+function MeetingTally({ selectedMeetingId, dataVersion, setSelectedMeetingId, groups, activeTab, setActiveTab }) {
     const { state, actions } = useStore();
     const { agendas, members, attendance, mailElectionVotes, voteData, writtenVotes, dataConnectionError, ballotErrors } = state;
     const selectedMeeting = agendas.find(agenda => agenda.id === selectedMeetingId);
-    const [activeTab, setActiveTab] = useState(() => {
-        const saved = readLocalStorageValue(ACTIVE_TALLY_TAB_KEY);
-        return isValidTallyTab(saved) ? saved : 'summary';
-    });
     const confirmation = voteData?.tallyConfirmations?.[selectedMeetingId]
         || (voteData?.tallyConfirmation && isSameMeetingId(voteData.tallyConfirmation.meetingId, selectedMeetingId) ? voteData.tallyConfirmation : null);
-    const [initial] = useState(() => confirmation || readTallyDrafts()[getMeetingIdKey(selectedMeetingId)] || {});
+    const [initial] = useState(() => {
+        const draft = readTallyDrafts()[getMeetingIdKey(selectedMeetingId)];
+        return confirmation || (draft?.dataVersion === dataVersion && draft) || {};
+    });
     const inactiveMemberIds = useMemo(
         () => getExcludedMemberIds(voteData, selectedMeetingId, agendas),
         [voteData, selectedMeetingId, agendas]
@@ -1450,6 +1465,7 @@ function MeetingTally({ selectedMeetingId, setSelectedMeetingId, groups }) {
         writeTallyDrafts({
             ...drafts,
             [meetingKey]: {
+                dataVersion,
                 sourceType,
                 manualResults: manualEdits,
                 overrideReason,
@@ -1457,7 +1473,7 @@ function MeetingTally({ selectedMeetingId, setSelectedMeetingId, groups }) {
                 committeeMembers
             }
         });
-    }, [committeeMembers, manualEdits, meetingDetails, overrideReason, selectedMeetingId, sourceType]);
+    }, [committeeMembers, dataVersion, manualEdits, meetingDetails, overrideReason, selectedMeetingId, sourceType]);
 
     const audit = useMemo(() => buildTallyAudit({
         agendas,
@@ -1475,14 +1491,25 @@ function MeetingTally({ selectedMeetingId, setSelectedMeetingId, groups }) {
         return defaults;
     }, [audit.agendaResults, manualEdits]);
 
-    const finalResults = useMemo(
-        () => applyManualResults(audit.agendaResults, manualResults, sourceType),
-        [audit.agendaResults, manualResults, sourceType]
-    );
+    const positions = voteData.electionPositions?.[selectedMeetingId];
+    const reviews = voteData.electionReviews?.[selectedMeetingId];
+    const contests = useMemo(() => electionGroups(audit.electionAgendas, positions), [audit, positions]);
+    const rankings = useMemo(() => contests.filter(group => group.candidates.length).map(group =>
+        rankElection(group, audit.agendaResults, ballotErrors, reviews?.find(r => r.position === group.position))
+    ), [contests, audit, ballotErrors, reviews]);
+    const finalResults = useMemo(() => {
+        const decisions = new Map(rankings.flatMap(group => group.rows.filter(row => row.decision)
+            .map(row => [row.id, { result: row.decision, resultReason: row.rank + '위 · 선관위 확인' }])));
+        return applyManualResults(audit.agendaResults, manualResults, sourceType)
+            .map(row => decisions.has(row.id) ? { ...row, ...decisions.get(row.id) } : row);
+    }, [audit.agendaResults, manualResults, sourceType, rankings]);
 
 
 
     const validationError = dataConnectionError
+        || (selectedMeeting && 'secret_ballot' in selectedMeeting && !voteData.openingReports?.[selectedMeetingId] && '선관위 업무에서 성원 보고를 먼저 저장하세요.')
+        || (rankings.some(g=>!g.saved && g.rows.some(r=>r.agenda.vote_snapshot?.result==='PENDING')) && '확정된 선거의 판정을 먼저 기록하세요.')
+        || (selectedMeeting && 'secret_ballot' in selectedMeeting && finalResults.some(r=>!r.frozen) && '모든 안건을 확정한 뒤 최종 확인서를 저장하세요.')
         || finalResults.find(row => !row.frozen && !row.isWithdrawn && ballotErrors[row.id]) && '서면·우편투표 원본을 확인하세요.'
         || (finalResults.some(row => row.mismatch || [row.attendanceCount, ...Object.values(row.final)]
             .some(count => !Number.isSafeInteger(count) || count < 0)) && '출석 인원과 유효한 표수를 확인하세요.');
@@ -1520,12 +1547,15 @@ function MeetingTally({ selectedMeetingId, setSelectedMeetingId, groups }) {
         if (!preserve && validationError) return alert(validationError);
         setIsSaving(true);
         try {
+            const opening = voteData.openingReports?.[selectedMeetingId];
             const payload = {
+                opening,
                 meetingId: selectedMeetingId,
                 sourceType,
                 manualResults,
                 finalResults: finalResults.map((result) => ({
                     id: result.id,
+                    snapshot: result.agenda.vote_snapshot,
                     title: result.title,
                     type: result.type,
                     isElection: result.isElection,
@@ -1536,9 +1566,10 @@ function MeetingTally({ selectedMeetingId, setSelectedMeetingId, groups }) {
                     isWithdrawn: !!result.isWithdrawn,
                     thresholdLabel: result.thresholdLabel
                 })),
-                electionMailCount: audit.memberRows.filter(row => row.electionVotes.some(v => !!v.choice)).length,
-                meetingStats: audit.meetingStats,
-                activeMemberCount: audit.activeMembers.length,
+                electionReviews: reviews || [],
+                electionMailCount: audit.memberRows.filter(row => row.hasElection && row.attendanceType !== 'direct').length,
+                meetingStats: opening ? { ...audit.meetingStats,...opening.stats, written: opening.stats.fixedAttendanceCount } : audit.meetingStats,
+                activeMemberCount: opening?.stats.totalMembers ?? audit.activeMembers.length,
                 overrideReason,
                 ...(preserve ? confirmation : {}),
                 meetingDetails,
@@ -1560,6 +1591,11 @@ function MeetingTally({ selectedMeetingId, setSelectedMeetingId, groups }) {
 
     const handlePrint = async () => {
         if (!confirmation?.finalResults) return alert('확인서 정보를 먼저 저장하세요.');
+        if ((confirmation.opening && JSON.stringify(confirmation.electionReviews || [])!==JSON.stringify(reviews || []))
+            || confirmation.finalResults.some(r=>r.snapshot && !finalResults.some(f=>f.id===r.id && f.agenda.vote_snapshot?.timestamp===r.snapshot.timestamp))
+            || confirmation.finalResults.length!==finalResults.length || confirmation.opening?.confirmedAt !== voteData.openingReports?.[selectedMeetingId]?.confirmedAt) {
+            return alert('확정 기록이 바뀌었습니다. 최신 자료로 확인서를 다시 저장하세요.');
+        }
         if (confirmation.sealId) {
             const image = document.querySelector('#certificate-print-area img[alt="직인"]');
             try {
@@ -1573,18 +1609,22 @@ function MeetingTally({ selectedMeetingId, setSelectedMeetingId, groups }) {
 
     const headerContent = (
         <>
-            <h2 className="mr-6 flex items-center gap-2 text-lg font-bold text-slate-800">
+            <h2 className="hidden min-w-0 items-center gap-2 text-lg font-bold text-slate-800 md:flex">
                 <ShieldCheck size={20} className="text-blue-500" />
-                Tally Audit
+                <span className="truncate">{selectedMeeting?.title || '선거 관리'}</span>
             </h2>
-            <div className="flex flex-grow items-center gap-2">
+            <select className="min-w-0 flex-1 truncate text-sm font-semibold md:hidden" aria-label="총회 선택" value={selectedMeetingId || ''}
+                onChange={e => setSelectedMeetingId(e.target.value)}>
+                {groups.filter(g => g.folder).map(g => <option key={g.folder.id} value={g.folder.id}>{g.folder.title}</option>)}
+            </select>
+            <div className="flex shrink-0 items-center gap-2 md:grow">
                 <div className="flex-grow"></div>
                 <Link
                     href="/studio"
-                    className="flex h-9 items-center gap-2 rounded-md border border-lime-500 bg-[#eaff00] px-3 text-xs font-bold text-slate-900 shadow-[0_0_15px_rgba(234,255,0,0.3)] transition-all hover:bg-[#f2ff4d] hover:shadow-[0_0_20px_rgba(234,255,0,0.5)]"
+                    className="flex h-9 items-center gap-2 rounded-lg border border-slate-200 bg-white px-3 text-sm font-semibold text-slate-700 hover:bg-slate-50"
                 >
                     <ArrowLeft size={14} />
-                    메인 제어로 돌아가기
+                    총회 운영
                 </Link>
                 <FullscreenToggle />
                 <AuthStatus />
@@ -1594,8 +1634,9 @@ function MeetingTally({ selectedMeetingId, setSelectedMeetingId, groups }) {
 
     return (
         <DashboardLayout
-            title="검산 및 확인서"
-            subtitle="Tally Audit & Certificate"
+            mobileMeetingSelect
+            title="선거 관리"
+            subtitle="후보자 등록 · 개표 검산 · 확인서 발급"
             sidebarContent={(
                 <SidebarContent
                     groups={groups}
@@ -1610,15 +1651,22 @@ function MeetingTally({ selectedMeetingId, setSelectedMeetingId, groups }) {
         >
 
             <div className="space-y-4">
-                <div className="flex flex-wrap items-center gap-2">
+                <label className="block text-sm font-semibold md:hidden">선거 관리
+                    <select className="mt-1 w-full rounded-lg border border-slate-300 bg-white p-2.5" value={activeTab}
+                        onChange={event => setActiveTab(event.target.value)}>
+                        {TAB_ITEMS.map(tab => <option key={tab.id} value={tab.id}>{tab.label}</option>)}
+                    </select>
+                </label>
+                <div className="hidden flex-wrap items-center gap-2 md:flex">
                     {TAB_ITEMS.map((tab) => {
                         const Icon = tab.icon;
                         return (
                             <button
                                 key={tab.id}
                                 type="button"
+                                aria-pressed={activeTab === tab.id}
                                 onClick={() => setActiveTab(tab.id)}
-                                className={`inline-flex items-center gap-2 rounded-xl border px-4 py-2.5 text-sm font-bold transition-colors ${activeTab === tab.id ? 'border-blue-200 bg-blue-600 text-white shadow-sm' : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50'}`}
+                                className={`inline-flex items-center gap-1.5 rounded-lg border px-3 py-2.5 text-sm font-bold transition-colors ${activeTab === tab.id ? 'border-blue-200 bg-blue-600 text-white shadow-sm' : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50'}`}
                             >
                                 <Icon size={16} />
                                 {tab.label}
@@ -1627,7 +1675,13 @@ function MeetingTally({ selectedMeetingId, setSelectedMeetingId, groups }) {
                     })}
                 </div>
 
-                {validationError && (
+                {dataConnectionError && <p role="alert" className="rounded-xl bg-rose-50 p-4 text-sm text-rose-800">{dataConnectionError}</p>}
+                {!selectedMeeting && <div className="rounded-xl bg-white p-6 text-sm">총회 운영의 총회 · 안건 관리에서 먼저 총회를 등록하세요.</div>}
+                {selectedMeeting && activeTab === 'setup' && <ElectionSetup audit={audit} groups={contests} confirmation={confirmation} onTab={setActiveTab}/>}
+                {selectedMeeting && activeTab === 'mail' && <MailVoting audit={audit} groups={contests} onTab={setActiveTab}/>}
+                {selectedMeeting && activeTab === 'results' && <ElectionResults meetingId={selectedMeetingId} rankings={rankings} confirmation={confirmation} onTab={setActiveTab}/>}
+
+                {!dataConnectionError && validationError && ['summary','manual','matrix','certificate'].includes(activeTab) && (
                     <div className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm font-semibold text-amber-700">
                         {validationError}
                     </div>

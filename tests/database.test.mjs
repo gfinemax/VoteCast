@@ -727,6 +727,264 @@ test('Supabase migration, role boundaries, atomic check-in, aggregate and frozen
         assert.equal((await row('select count(*)::int as n from agendas where id in (8,9)')).n,0);
     });
 
+    await db.exec('reset role');
+    await db.exec(await readFile(new URL('../supabase/migrations/20261217142508_meeting_reset_restore.sql', import.meta.url), 'utf8'));
+    await db.exec(await readFile(new URL('../supabase/migrations/20261218103000_committee_workflow.sql', import.meta.url), 'utf8'));
+    await t.test('meeting maintenance protects previews, backs up before each operation and isolates other meetings', async () => {
+        const call = async (mode='preview', token=null, backup=null, pin='4321', id=901,
+            phrase=(mode==='restore'?'복원 ':'초기화 ')+id) =>
+            (await db.query('select public.votecast_meeting_maintenance($1,$2,$3,$4,$5,$6) as data',
+                [mode,id,token,pin,phrase,backup])).rows[0].data;
+        const settings = () => row('select * from system_settings where id=1');
+        const meeting = () => row('select * from agendas where id=902');
+        await db.exec(`
+            insert into agendas(id,order_index,type,title,presentation_source) values
+              (901,9001,'folder','테스트 총회','slides.pdf'),(902,9002,'majority','표결',null),
+              (903,9003,'election','후보',null),(904,9004,'folder','다른 총회',null);
+            update system_settings set active_meeting_id=901,current_agenda_id=902,
+              projector_data='{"program":{"kind":"notice","agendaId":902}}',
+              vote_data='{"meetingAdmissionStatus":{"901":"open","904":"closed"},"meetingStartedAt":{"901":100},
+                "writtenCountingStatus":{"901":"open"},"electionReviews":{"901":[1],"904":[2]},
+                "tallyConfirmations":{"901":{"meetingId":901},"904":{"meetingId":904}},
+                "tallyConfirmation":{"meetingId":901},"electionPositions":{"901":["keep"]},
+                "broadcastCues":{"901":["keep"]},"__syncVersion":12}';
+            insert into attendance(meeting_id,member_id,type) values (904,1,'proxy'),(901,1,'written'),(901,2,'direct');
+            update attendance set has_election=true where meeting_id=901 and member_id=1;
+            insert into written_votes(meeting_id,member_id,agenda_id,choice) values(901,1,902,'yes');
+            insert into mail_election_votes(meeting_id,member_id,agenda_id,choice) values(901,1,903,'no');
+            select votecast_private.refresh_vote_counts(901,null);
+            update agendas set onsite_yes=1,declaration='저장 문구' where id=902;
+            update agendas set vote_snapshot=jsonb_build_object(
+              'stats',s,'totalMembers',s->'totalMembers','fixed',s->'fixed','result','ADJOURNED',
+              'onsite','{"yes":1,"no":0,"abstain":0}'::jsonb,'votes','{"yes":2,"no":0,"abstain":0}'::jsonb)
+              from (select votecast_private.totals(902) as s) x where id=902;
+            -- A late check-in must not rewrite the earlier frozen result on restore.
+            insert into attendance(meeting_id,member_id,type) values (901,3,'proxy');
+            insert into desk_private.accounts(meeting,label,expires) values(901,'테스트',now()+interval '1 hour');
+        `);
+        await db.exec('set role anon');
+        await assert.rejects(call(), /permission denied/);
+        for (const role of ['commission','projector','checkin','unassigned']) {
+            await assume(role);
+            await assert.rejects(call(), /관리자/);
+            await assert.rejects(call('reset'), /관리자/);
+        }
+        await assume('admin');
+        await assert.rejects(db.query('select * from votecast_private.meeting_backups'), /permission denied/);
+        await assert.rejects(call('preview',null,null,null,902),/총회 폴더/);
+        const before = await meeting();
+        const first = await call();
+        assert.equal(first.pin,'ready');
+        assert.deepEqual(first.summary,{attendance:3,written:1,mail:1,confirmed:1,agendas:2,onsite:1,certificate:true});
+        assert.doesNotMatch(JSON.stringify(first),/저장 문구|member_id|private name/);
+        await assert.rejects(call('reset',first.token,null,'4321',901,'초기화 904'), /확인 문구/);
+        assert.equal((await call('reset',first.token,null,'0000')).status,'incorrect');
+        await db.exec("update agendas set declaration='다른 입력' where id=903");
+        assert.equal((await call('reset',first.token)).status,'stale');
+        const preview = await call();
+        assert.equal(preview.backups.length,0);
+        // Force a failure after the backup and ballot deletes. Both must roll back.
+        await db.exec(`reset role;
+            alter table system_settings add constraint vc_simulated_error
+            check (vote_data#>>'{meetingAdmissionStatus,901}' <> 'idle')`);
+        await assume('admin');
+        await assert.rejects(call('reset',preview.token), /vc_simulated_error/);
+        assert.deepEqual(await call(),preview);
+        assert.deepEqual(await meeting(),before);
+        await db.exec('reset role; alter table system_settings drop constraint vc_simulated_error');
+        await assume('admin');
+        const reset = await call('reset',preview.token);
+        assert.equal(reset.status,'saved');
+        const empty = await call();
+        assert.deepEqual(empty.summary,{attendance:0,written:0,mail:0,confirmed:0,agendas:2,onsite:0,certificate:false});
+        assert.equal(empty.backups[0].id,reset.backup);
+        assert.equal(empty.backups[0].compatible,true);
+        await db.exec('reset role');
+        assert.equal((await row('select expires from desk_private.accounts where meeting=901')).expires,null);
+        await assume('admin');
+        await assert.rejects(db.query('update agendas set onsite_yes=1,vote_revision=vote_revision+1 where id=902'), /현장 투표/);
+        assert.equal((await meeting()).votes_yes,0);
+        assert.equal((await meeting()).declaration,null);
+        const s = await settings();
+        assert.equal(s.active_meeting_id,null);
+        assert.equal(s.projector_mode,'IDLE');
+        assert.deepEqual(s.projector_data,{});
+        assert.deepEqual(s.vote_data.meetingAdmissionStatus,{901:'idle',904:'closed'});
+        assert.equal(s.vote_data.tallyConfirmation,undefined);
+        assert.deepEqual(s.vote_data.tallyConfirmations,{904:{meetingId:904}});
+        assert.deepEqual(s.vote_data.electionReviews,{904:[2]});
+        assert.deepEqual(s.vote_data.electionPositions[901],['keep']);
+        assert.deepEqual(s.vote_data.broadcastCues[901],['keep']);
+        assert.equal((await row('select presentation_source from agendas where id=901')).presentation_source,'slides.pdf');
+        assert.equal((await row('select type from attendance where meeting_id=904')).type,'proxy');
+        assert.ok(s.vote_data.__syncVersion>12);
+        const other = await call('preview',null,null,null,904);
+        await assert.rejects(call('restore',other.token,reset.backup,'4321',904),/구성/);
+        await db.exec("update agendas set title='변경' where id=903");
+        assert.equal((await call()).backups[0].compatible,false);
+        await assert.rejects(call('restore',(await call()).token,reset.backup),/구성/);
+        await db.exec(`update agendas set title='후보' where id=903;
+          update system_settings set active_meeting_id=904, projector_data='{"program":{"kind":"notice","agendaId":904}}',
+            vote_data=jsonb_set(vote_data,'{meetingAdmissionStatus,904}','"open"')`);
+        const restored = await call('restore',(await call()).token,reset.backup);
+        assert.equal(restored.status,'saved');
+        assert.deepEqual((await call()).summary,first.summary);
+        assert.deepEqual((await meeting()).vote_snapshot,before.vote_snapshot);
+        assert.ok((await meeting()).vote_revision > before.vote_revision);
+        await assert.rejects(db.query('update agendas set onsite_yes=0 where id=902'), /확정 취소/);
+        assert.equal((await meeting()).declaration,'저장 문구');
+        assert.equal((await meeting()).votes_yes,2);
+        const after = await settings();
+        assert.equal(after.active_meeting_id,904);
+        assert.equal(after.projector_data.program.agendaId,904);
+        assert.equal(after.vote_data.meetingAdmissionStatus[901],'closed');
+        assert.deepEqual(after.vote_data.electionReviews[901],[1]);
+        assert.equal((await call()).backups.length,2);
+        assert.equal((await call('reset',preview.token)).status,'stale');
+    });
+
+    await t.test('85 members and 24 agendas round-trip with one uncounted written column', async () => {
+        await db.exec(`
+            reset role;
+            insert into agendas(id,order_index,type,title) values(1000,10000,'folder','연습 총회');
+            insert into agendas(id,order_index,type,title)
+              select 1000+i,10000+i,'majority','안건 '||i from generate_series(1,24) i;
+            update system_settings set vote_data=vote_data ||
+              '{"inactiveMemberIdsByMeeting":{"1000":[86]},"meetingAdmissionStatus":{"904":"open","1000":"closed"}}';
+            insert into attendance(meeting_id,member_id,type)
+              select 1000,i,case when i<=37 then 'direct' when i<=42 then 'proxy' else 'written' end
+              from generate_series(1,79) i;
+            insert into written_votes(meeting_id,member_id,agenda_id,choice)
+              select 1000,i,j,'yes' from generate_series(43,79) i,generate_series(1001,1024) j where j<>1002;
+            select votecast_private.refresh_vote_counts(1000,null);
+            update agendas set onsite_no=42 where id between 1001 and 1024;
+        `);
+        const stats = async () => (await row('select votecast_private.totals(1002) as data')).data;
+        const original = await stats();
+        assert.deepEqual([original.totalMembers,original.total,original.direct,original.fixedAttendanceCount,original.complete],
+            [85,79,37,37,false]);
+        const run = async (action, token=null, backup=null) => (await db.query(
+            "select public.votecast_meeting_maintenance($1,1000,$2,'4321',$3,$4) as data",
+            [action,token,(backup?'복원 ':'초기화 ')+'1000',backup])).rows[0].data;
+        await assume('admin');
+        const preview = await run('preview');
+        assert.equal(preview.summary.written,37*23);
+        assert.equal(preview.summary.onsite,42*24);
+        const reset = await run('reset',preview.token);
+        const empty = await run('preview');
+        assert.deepEqual(empty.summary,{attendance:0,agendas:24,confirmed:0,onsite:0,written:0,mail:0,certificate:false});
+        await db.exec('reset role');
+        const cleared = await stats();
+        assert.deepEqual([cleared.totalMembers,cleared.total,cleared.complete],[85,0,true]);
+        await assume('admin');
+        assert.equal((await run('restore',empty.token,reset.backup)).status,'saved');
+        assert.deepEqual((await run('preview')).summary,preview.summary);
+        await db.exec('reset role');
+        assert.deepEqual(await stats(),original);
+        assert.equal((await row('select written_yes from agendas where id=1001')).written_yes,37);
+    });
+
+    await t.test('committee keeps private choices separate, locks counts, versions corrections and saves reports', async () => {
+        await db.exec(`
+            reset role;
+            insert into agendas(id,order_index,type,title) values
+              (2000,20000,'folder','회의'),(2001,20001,'majority','기명'),
+              (2002,20002,'majority','비밀'),(2003,20003,'election','비밀 선거');
+            update system_settings set active_meeting_id=2000,vote_data='{"meetingAdmissionStatus":{"2000":"open"}}';
+        `);
+        const document = async (action,payload={}) => (await db.query(
+            'select public.votecast_committee_document(2000,$1,$2) doc',[action,JSON.stringify(payload)])).rows[0].doc;
+        const stats = async id => (await row('select votecast_private.totals('+id+') stats')).stats;
+        const snapshot = async id => (await row('select vote_snapshot from agendas where id='+id)).vote_snapshot;
+        await assume('commission');
+        await assert.rejects(db.exec('update agendas set secret_ballot=true where id=2002'), /선관위/);
+        await assume('admin');
+        await db.exec('update agendas set secret_ballot=true where id in (2002,2003)');
+        await assume('checkin');
+        await assert.rejects(document('history'), /선관위/);
+        await assert.rejects(db.exec(`select public.votecast_admit('new',2000,1,'written',true,mail=>'[{"agenda_id":2003,"choice":"yes"}]')`), /우편투표/);
+        await db.exec("select public.votecast_admit('new',2000,1,'written',true)");
+        await db.exec("reset role; insert into attendance(meeting_id,member_id,type,has_election) select 2000,i,'direct',true from generate_series(2,71) i");
+        await assume('admin');
+        await assert.rejects(db.exec('update agendas set secret_ballot=false where id=2002'), /접수/);
+        await assume('commission');
+        const entry = {agenda_id:2001,agenda_title:'기명',member_id:1,attendance_id:(await row('select id::text from attendance where meeting_id=2000 and member_id=1')).id};
+        const count = e=>db.query("select public.votecast_admit('written_count',2000,null,written=>$1)",[JSON.stringify([e])]);
+        await assert.rejects(count({...entry,agenda_id:2002,agenda_title:'비밀',choice:'yes'}), /개표/);
+        await count({...entry,choice:'hold'});
+        assert.equal((await stats(2001)).complete,false);
+        await count({...entry,expected_vote:(await row('select id::text from written_votes where agenda_id=2001')).id,choice:'invalid'});
+        assert.equal((await stats(2001)).fixed.abstain,1);
+        const total=await stats(2000);
+        const open={counts:[total.totalMembers,70,0,1],rule:null};
+        const opening=await document('opening',open);
+        assert.equal(opening.stats.total,71);
+        await assert.rejects(document('opening',open),/다른 단말/);
+        const confirm = async id=>{
+            const s=await stats(id);
+            assert.equal(s.total,71);
+            assert.equal(s.complete,true);
+            const onsite={yes:s.onsite,no:0,abstain:0};
+            const snap={stats:s,totalMembers:s.totalMembers,fixed:s.fixed,onsite,
+                votes:{...onsite,abstain:s.fixed.abstain},declaration:'선포문',result:'PASSED',resultLabel:'가결'};
+            const update=n=>db.query('update agendas set onsite_yes=$1,ballot_sheet=$2,vote_snapshot=$3 where id=$4',
+                [s.onsite,JSON.stringify({issued:s.onsite,returned:n,invalid:0}),JSON.stringify(snap),id]);
+            await assert.rejects(update(s.onsite-1),/합계/);
+            await update(s.onsite);
+        };
+        for (const id of [2001,2002,2003]) await confirm(id);
+        assert.equal((await row('select count(*)::int n from mail_election_votes where meeting_id=2000')).n,0);
+        const doc={opening:opening.confirmedAt,committeeMembers:[{name:'위원장'}],results:{},reviews:[]};
+        for (const id of [2001,2002,2003]) doc.results[id]={snapshot:await snapshot(id)};
+        const cert=await document('certificate',doc);
+        assert.equal(cert.finalResults.length,3);
+        assert.equal(cert.finalResults[0].snapshot.number,1);
+        await assert.rejects(db.exec('update agendas set vote_snapshot=null where id=2002'),/사유/);
+        await db.exec("update agendas set vote_snapshot=null,correction_reason='원본 재검산' where id=2002");
+        await confirm(2002);
+        assert.equal((await snapshot(2002)).number,2);
+        await assert.rejects(document('certificate',{...doc,previous:cert.confirmedAt}),/변경/);
+        assert.equal((await document('history')).length,5);
+        await db.exec('reset role');
+    });
+
+    await t.test('committee preserves a 79-member opening separately from a 71-member two-thirds decision', async () => {
+        await db.exec(`
+            reset role;
+            insert into agendas(id,order_index,type,title) values
+              (3000,30000,'folder','임시총회'),(3001,30001,'twoThirds','조합규약 변경');
+            update system_settings set active_meeting_id=3000,vote_data=vote_data || '{"inactiveMemberIdsByMeeting":{"3000":[86]},"meetingAdmissionStatus":{"3000":"open"}}';
+            insert into attendance(meeting_id,member_id,type)
+              select 3000,i,case when i<=37 then 'direct' when i<=42 then 'proxy' else 'written' end
+              from generate_series(1,79) i;
+        `);
+        await assume('commission');
+        const save = async (action,data) => (await db.query(
+            'select public.votecast_committee_document(3000,$1,$2) doc',[action,JSON.stringify(data)])).rows[0].doc;
+        const opening = await save('opening',{counts:[85,37,5,37],rule:null});
+        assert.equal(opening.stats.total,79);
+        await db.exec(`
+            reset role;
+            delete from attendance where meeting_id=3000 and member_id between 1 and 8;
+            insert into written_votes(meeting_id,member_id,agenda_id,choice)
+              select 3000,i,3001,'yes' from generate_series(43,79) i;
+            select votecast_private.refresh_vote_counts(3000,null);
+        `);
+        await assume('commission');
+        const s=(await row('select votecast_private.totals(3001) stats')).stats;
+        const snap={stats:s,totalMembers:s.totalMembers,fixed:s.fixed,onsite:{yes:26,no:8,abstain:0},
+            votes:{yes:63,no:8,abstain:0},declaration:'찬성 63표, 반대 8표로 가결',result:'PASSED',resultLabel:'가결',committeeMode:true};
+        await db.query(`update agendas set onsite_yes=26, onsite_no=8,
+            ballot_sheet='{"issued":34,"returned":34,"invalid":0}',vote_snapshot=$1 where id=3001`,[JSON.stringify(snap)]);
+        const snapshot=(await row('select vote_snapshot from agendas where id=3001')).vote_snapshot;
+        const doc=await save('certificate',{opening:opening.confirmedAt,committeeMembers:[{name:'위원장'}],
+            results:{3001:{snapshot,thresholdLabel:'48표 이상'}},reviews:[]});
+        assert.equal(doc.opening.stats.total,79);
+        assert.equal(doc.finalResults[0].attendanceCount,71);
+        assert.deepEqual(doc.finalResults[0].final,snap.votes);
+        await db.exec('reset role');
+    });
+
     await t.test('admin-only operator management, stale edits, and revocation with an old JWT', async () => {
         const list = async (email = null) => (await db.query('select public.votecast_operators($1) as data', [email])).rows[0].data;
         const change = (who, before, after, email = who + '@example.com') => db.query(

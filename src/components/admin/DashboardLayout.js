@@ -23,7 +23,7 @@ const subscribeSidebarCollapsed = (callback) => {
     };
 };
 
-export default function DashboardLayout({ title, subtitle, titleBadge, sidebarContent, sidebarFooter, headerContent, fixedTopContent, children }) {
+export default function DashboardLayout({ mobileMeetingSelect = false, title, subtitle, titleBadge, sidebarContent, sidebarFooter, headerContent, fixedTopContent, children }) {
     const isCollapsed = useSyncExternalStore(
         subscribeSidebarCollapsed,
         getSidebarCollapsedSnapshot,
@@ -43,7 +43,7 @@ export default function DashboardLayout({ title, subtitle, titleBadge, sidebarCo
         >
             {/* Sidebar */}
             <aside 
-                className={`bg-white border-r border-slate-200 flex flex-col shadow-lg z-10 shrink-0 transition-all duration-300 ease-in-out ${
+                className={`${mobileMeetingSelect ? 'max-md:hidden' : ''} bg-white border-r border-slate-200 flex flex-col shadow-lg z-10 shrink-0 transition-all duration-300 ease-in-out ${
                     isCollapsed ? 'w-0 overflow-hidden' : 'w-80'
                 }`}
             >
@@ -88,7 +88,7 @@ export default function DashboardLayout({ title, subtitle, titleBadge, sidebarCo
             {/* Floating Toggle Button */}
             <button
                 onClick={toggleSidebar}
-                className="absolute z-30 flex flex-col items-center justify-center gap-1.5 w-7 h-28 py-2 bg-lime-400 hover:bg-lime-500 shadow-lg drop-shadow-md rounded-r-lg transition-all duration-300 ease-in-out text-slate-900 font-extrabold tracking-widest text-[9px] focus:outline-none border-y border-r border-lime-500 border-b-[3px] border-b-lime-600"
+                className={`${mobileMeetingSelect ? 'max-md:hidden' : ''} absolute z-30 flex flex-col items-center justify-center gap-1.5 w-7 h-28 py-2 bg-lime-400 hover:bg-lime-500 shadow-lg drop-shadow-md rounded-r-lg transition-all duration-300 ease-in-out text-slate-900 font-extrabold tracking-widest text-[9px] focus:outline-none border-y border-r border-lime-500 border-b-[3px] border-b-lime-600`}
                 style={{
                     top: '50vh',
                     transform: 'translateY(-50%)',

@@ -5,7 +5,7 @@ import { checkInMember, replaceCheckInMember, cancelCheckInMember, saveWrittenAd
 
 function validateBallots(agendas, rows) {
     const ids = new Set(agendas.map(a => a.id));
-    return ids.size > 0 && rows.every(row =>
+    return rows.every(row =>
         ['yes', 'no', 'abstain'].includes(row.choice) && ids.delete(row.agenda_id)
     ) && ids.size === 0;
 }
@@ -64,7 +64,7 @@ export function createAttendanceActions({ getState, getPending, getChannel, refr
             const ids = new Set(getAgendaIdsForMeeting(state.agendas, meetingId));
             const items = state.agendas.filter(a => ids.has(a.id));
             if (meetingType === 'written' && !items.some(a => a.type !== 'election')) return fail('서면결의 대상 안건이 없습니다.');
-            if (electionMode === 'mail' && !validateBallots(items.filter(a => a.type === 'election'), electionVotes)) {
+            if (electionMode === 'mail' && (!items.some(a => a.type === 'election') || !validateBallots(items.filter(a => a.type === 'election' && !a.secret_ballot), electionVotes))) {
                 return fail('미기재 또는 중복된 표가 있습니다. 안건별 선택을 확인하세요.');
             }
         }

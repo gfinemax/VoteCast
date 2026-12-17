@@ -39,6 +39,14 @@ export function updateSystemSettings(fields) {
     return result;
 }
 
+export async function committeeDocument(meetingId, action, payload = {}) {
+    const { data, error } = await supabase.rpc('votecast_committee_document', {
+        p_mid: meetingId, p_action: action, p_data: payload
+    });
+    if (error || !data) throw error || new Error('문서를 확인할 수 없습니다.');
+    return data;
+}
+
 export const fetchProjectorState = () => supabase.rpc('votecast_projector');
 
 export async function certificateSeal(action, { expectedId, image, savedId } = {}) {
@@ -105,6 +113,18 @@ export function updateAgendaFields(id, fields, previous) {
     const request = supabase.from('agendas').update(fields).eq('id', id);
     if (previous?.vote_revision != null) request.eq('vote_revision', previous.vote_revision);
     return request.select().single();
+}
+
+export async function maintainMeeting(meetingId, action, { token, pin, confirmation, backup } = {}) {
+    const { data, error } = await supabase.rpc('votecast_meeting_maintenance', {
+        p_action: action, p_meeting: meetingId, p_token: token, p_pin: pin,
+        p_confirmation: confirmation, p_backup: backup,
+    });
+    if (!error && data) return data;
+    if (error?.code === 'PGRST202') throw new Error('총회 초기화 기능을 사용하려면 meeting_reset_restore SQL을 먼저 적용해 주세요.');
+    if (error?.code === '42501') throw new Error('관리자 권한이 필요합니다.');
+    if (error?.code === 'P0001') throw new Error(error.message);
+    throw new Error('처리 결과를 확인할 수 없습니다. 다시 실행하기 전에 창을 닫고 최신 백업과 기록을 확인해 주세요.');
 }
 
 export async function requestAgendaDeletion(action, { pin, newPin, target } = {}) {

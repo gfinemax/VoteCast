@@ -1,0 +1,155 @@
+'use client';
+
+import { useEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
+import { Printer, X } from 'lucide-react';
+import { currentCertificate, decisionKey, openingSummary } from '@/lib/committee';
+import { getThresholdLabel } from '@/lib/tallyCalculations';
+import { meetingGroups } from '@/lib/broadcast';
+import { fetchAgendas, fetchSystemSettings } from '@/lib/votecastRepository';
+
+export const koreanTime = value => value ? new Date(value).toLocaleString('ko-KR',{timeZone:'Asia/Seoul'}) : '기록 없음';
+
+const styles = `
+*{box-sizing:border-box}
+body{margin:0;color:#111827;font:12pt/1.5 "Malgun Gothic",sans-serif;word-break:keep-all;overflow-wrap:anywhere}
+article{margin:auto;padding:0;break-after:page}
+article:last-child{break-after:auto}
+header,footer{display:flex;justify-content:space-between;gap:10mm;font-size:10pt;font-weight:600}
+header{border-bottom:2px solid;padding-bottom:3mm}
+footer{border-top:1px solid #64748b;margin-top:7mm;padding-top:3mm;break-inside:avoid}
+h1{font-size:22pt;line-height:1.3;margin:6mm 0;text-align:center}
+h2{font-size:15pt;margin:6mm 0 2mm}
+p{margin:3mm 0}
+section{display:flex;border:1px solid #64748b;text-align:center;break-inside:avoid}
+section div{flex:1;padding:2mm;border-right:1px solid #94a3b8}
+section div:last-child{border:0}
+section b{display:block;font-size:19pt}
+blockquote{text-wrap:balance;white-space:pre-line;font-size:23pt;font-weight:600;line-height:1.55;margin:6mm 0}
+table{border-collapse:collapse;width:100%;font-size:10pt}
+th,td{border:1px solid #64748b;padding:2mm;text-align:center}
+td:first-child{text-align:left;width:37%}
+tr,.sign{break-inside:avoid}
+.sign{padding:3mm 0;text-align:right}
+.sign p{margin:10mm 0}
+.results{font-size:9pt;line-height:1.25}
+.results small{font-size:8pt}
+.results th,.results td{padding:1mm}
+.results td:first-child{width:45%}
+.results tr{break-inside:avoid}
+.certificate blockquote{font-size:17pt}
+small{display:block;font-size:9pt}
+@media screen{body{background:#e9eef5;padding:12px}article{background:white;padding:12mm;margin:0 auto 12px}}
+@media print{article{width:100%!important;min-height:0!important}}
+`;
+
+function Figures({values}) {
+    return <section>{Object.entries(values).map(([key,n])=><div key={key}>{key}<b>{n}</b></div>)}</section>;
+}
+
+function Opening({doc}) {
+    const {stats:s}=doc;
+    const q=openingSummary(s);
+    return <>
+        <Figures values={{재적:s.totalMembers,직접:s.direct,대리:s.proxy,서면:q.written,'인정 출석':q.included}}/>
+        <p>개회 기준 {q.target}명 이상 · {q.ready?'충족':(q.target-q.included)+'명 부족'}</p>
+        <blockquote>{q.text}</blockquote>
+    </>;
+}
+
+function Certificate({doc,section}) {
+    const changes=doc.finalResults.filter(r=>r.snapshot.number>1);
+    if (section === 0) return <>
+        <h2>{doc.meetingDetails.title}</h2>
+        <p>개최 일시　{doc.meetingDetails.heldAt || '_________________'}</p>
+        <p>개최 장소　{doc.meetingDetails.location || '_________________'}</p>
+        <h2>개회 성원 · {koreanTime(doc.opening.confirmedAt)}</h2>
+        <Opening doc={doc.opening}/>
+        <h2>안건 처리 현황</h2>
+        <p>총 {doc.finalResults.length}건 확정 · 정정 후 재확정 {changes.length}건</p>
+        <p>안건별 참석 인원과 결과는 각 안건을 확정한 시점의 기록입니다.</p>
+    </>;
+    if (section === 1) return <>
+        <table className="results"><thead><tr>{['안건 / 의결 기준','참석','찬성·득표','반대·미선택','기권·무효','결과'].map(h=><th key={h}>{h}</th>)}</tr></thead>
+            <tbody>{doc.finalResults.map(r=><tr key={r.id}><td>{r.title}<small>{r.snapshot.result==='ADJOURNED'?'성원 미달':r.thresholdLabel}</small></td>
+                <td>{r.attendanceCount}</td><td>{r.final.yes}</td><td>{r.final.no}</td><td>{r.final.abstain}</td>
+                <td>{r.result} · {r.snapshot.number || 1}차<small>{koreanTime(r.snapshot.timestamp)}</small><small>{r.resultReason}</small></td></tr>)}</tbody></table>
+    </>;
+    return <>
+        {doc.electionReviews?.map(r=><p key={r.position}><b>{r.position} 판정 근거</b>　{r.note}</p>)}
+        {changes.length>0 && <h2>정정 내역</h2>}
+        {changes.map(r=><p key={r.id}>{r.title} · {r.snapshot.number}차　{r.snapshot.correctionReason}</p>)}
+        <div className="sign"><p>위 성원 및 개표 결과를 확인합니다.</p>
+            {doc.committeeMembers.map((m,i)=><p key={i}>{m.role}　{m.name || '____________'}　　　 (서명 또는 인)</p>)}
+            <p>선거관리위원회　　　 (직인)</p></div>
+    </>;
+}
+
+function Decision({item,meeting}) {
+    const s=item.vote_snapshot;
+    const rule=getThresholdLabel(item,s.stats.total,meeting.items.filter(a=>a.type==='election'));
+    return <>
+        <Figures values={{'총 참석':s.stats.total,[item.type==='election'?'득표·찬성':'찬성']:s.votes.yes,
+            [item.type==='election'?'미선택·반대':'반대']:s.votes.no,'기권 / 무효':s.votes.abstain}}/>
+        <p>{['ADJOURNED','WITHDRAWN'].includes(s.result)?'처리 결과':rule}　<b>{s.resultLabel}</b></p>
+        <h2>의장 선포문</h2><blockquote style={{fontSize:(s.declaration || '').length>240?'15pt':(s.declaration || '').length>140?'19pt':'23pt'}}>{s.declaration}</blockquote>
+    </>;
+}
+
+// Isolate print styles from the studio and the projector. No member list is copied.
+export default function CommitteePrint({meeting,request,close}) {
+    const {kind,doc,items=[]}=request;
+    const portrait=kind==='certificate';
+    const sections=['선관위 확인서','안건별 확정 기록','선거관리위원 확인'];
+    const pages=portrait ? sections.map(()=>null) : items.length ? items : [null];
+    const title={opening:'성원 보고서',decision:'의결 결과 보고서',certificate:'선관위 확인서'}[kind];
+    const dialog=useRef(null);
+    const [frame,setFrame]=useState(null);
+    const [busy,setBusy]=useState(false);
+    const [error,setError]=useState('');
+    useEffect(()=>{
+        const node=dialog.current;
+        node.showModal();
+        return ()=>node.close();
+    },[]);
+    async function print() {
+        setBusy(true);
+        try {
+            const [agendas,settings]=await Promise.all([fetchAgendas(),fetchSystemSettings()]);
+            if (agendas.error || settings.error) throw new Error('최신 확정 기록을 확인할 수 없습니다.');
+            const latest=meetingGroups(agendas.data).find(m=>m.id===meeting.id);
+            const data=settings.data.vote_data;
+            const opening=data.openingReports?.[meeting.id];
+            const certificate=data.tallyConfirmations?.[meeting.id];
+            if (!latest || (kind==='opening' && opening?.confirmedAt!==doc.confirmedAt)
+                || (portrait && (certificate?.confirmedAt!==doc.confirmedAt || !currentCertificate(doc,latest.items,opening,data.electionReviews?.[meeting.id] || [])))
+                || items.some(a=>!latest.items.some(x=>decisionKey(x)===decisionKey(a)))) {
+                throw new Error('확정 내용이 바뀌었습니다. 미리보기를 닫고 최신본을 선택하세요.');
+            }
+            frame.contentWindow.print();
+        } catch(e) { setError(e.message); }
+        finally {setBusy(false);}
+    }
+    return <dialog className="cm-preview" ref={dialog} onCancel={close} aria-modal="true" aria-label={title}>
+        <div className="cm-row"><h2>{title}</h2>
+            {error && <p role="alert">{error}</p>}
+            <button className="cm-primary" disabled={!frame || busy || !!error} onClick={print}><Printer size={17}/>인쇄 / PDF 저장</button>
+            <button aria-label="닫기" onClick={close}><X/></button></div>
+        <iframe title={title} srcDoc={'<!doctype html><html lang="ko"><head><title>'+title+'</title></head><body></body></html>'}
+            onLoad={e=>setFrame(e.currentTarget)}/>
+        {frame && createPortal(<>
+            <style>{styles+'@page{size:A4 '+(portrait?'portrait':'landscape')+';margin:12mm}'}</style>
+            {pages.map((item,index)=>{
+                const snap=item?.vote_snapshot;
+                const number=snap ? meeting.id+'-'+item.id+'-'+(snap.number||1) : doc.documentNumber || doc.confirmedAt;
+                return <article key={number+'-'+index} className={portrait?'certificate':''} style={{width:portrait?'210mm':'297mm',minHeight:portrait?'297mm':'210mm'}}>
+                    <header><span>{doc?.title || doc?.meetingDetails?.title || meeting.title}</span><span>{title} · {number}</span></header>
+                    <h1>{portrait?sections[index]:snap?.title || item?.title || title}</h1>
+                    {snap ? <Decision item={item} meeting={meeting}/> : portrait ? <Certificate doc={doc} section={index}/> : <Opening doc={doc}/>}
+                    <footer><span>선거관리위원회　{snap?.number>1?'정정본 · '+snap.number+'차 확정':''}</span>
+                        <span>확정 {koreanTime(snap?.timestamp || doc?.confirmedAt)}</span></footer>
+                </article>;
+            })}
+        </>,frame.contentDocument.body)}
+    </dialog>;
+}

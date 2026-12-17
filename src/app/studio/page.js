@@ -11,8 +11,8 @@ import { useProjector } from '@/components/admin/ProjectorContext';
 import VoteControl from '@/components/admin/VoteControl';
 import WrittenAdmission from '@/components/admin/WrittenAdmission';
 import { initialCountingSelection, studioSelection } from '@/lib/studioSelection';
-import CountingList from './CountingList';
-import BroadcastDesk, { ProgramMonitor } from '@/components/admin/BroadcastDesk';
+import CommitteeDesk from './CommitteeDesk';
+import BroadcastDesk from '@/components/admin/BroadcastDesk';
 import Rundown from '@/components/admin/Rundown';
 import AuthStatus from '@/components/ui/AuthStatus';
 import FullscreenToggle from '@/components/ui/FullscreenToggle';
@@ -58,8 +58,10 @@ export default function StudioPage() {
     const projector = useProjector();
     const voteControl = useRef(null);
     const [panel,setPanel] = useState(null);
+    const [committeeView,setCommitteeView] = useState(false);
     const [collapsed,setCollapsed] = useState(false);
     const admin = state.role === 'admin';
+    const committee = !admin || committeeView;
     const [next,setNext] = useState(null);
     const [preferred,setPreferred] = useState(null);
     const [error,setError] = useState('');
@@ -68,7 +70,8 @@ export default function StudioPage() {
     const groups = useMemo(() => meetingGroups(agendas), [agendas]);
     const [local, setLocal] = useState(() => admin ? null : initialCountingSelection(groups, state));
     const { meeting, currentGroup, work } = studioSelection(groups, state, preferred, local);
-    const pinned = !admin || !!local;
+    const dataVersion = voteData.meetingDataVersions?.[meeting?.id] || '';
+    const pinned = committee || !!local;
     const cuesByMeeting = voteData.broadcastCues || {};
     const stored = admin && cuesByMeeting[meeting?.id] || noCues;
     const additions = useMemo(() => normalizeMaterials(stored), [stored]);
@@ -81,7 +84,7 @@ export default function StudioPage() {
     const reportId = meeting?.id + ':quorum';
     const showReport = admin && meeting && (selected?.id === reportId || live.id === reportId);
     const status = meeting && activeMeetingId===meeting.id ? 'open' : getMeetingAdmissionStatus(voteData,meeting?.id);
-    const tallyUrl = meeting ? '/admin/tally?meeting='+meeting.id : '/admin/tally';
+    const tallyUrl = '/admin/tally?tab=summary' + (meeting ? '&meeting='+meeting.id : '');
     const connected = !!(state.projectorConnectedCount || projector.isProjectorOpen);
     function close() {
         if (panel?.kind==='manage' && currentGroup && panel.originalId !== currentAgendaId) switchMeeting(currentGroup.id);
@@ -106,9 +109,9 @@ export default function StudioPage() {
         }
     };
     const step = delta => {
-        if (admin && pinned) return;
+        if (!committee && pinned) return;
         const item = meeting?.items[meeting.items.indexOf(work)+delta];
-        if (!admin) return item && selectWork(item.id);
+        if (committee) return item && selectWork(item.id);
         const first = item && rows.find(row=>row.agenda===item);
         if (first) choose(first);
     };
@@ -118,8 +121,8 @@ export default function StudioPage() {
     };
     const switchMeeting = id => {
         setPreferred(id);
-        if (admin) actions.setMeetingId(id);
-        setLocal(admin ? null : { meetingId: id });
+        if (!committee) actions.setMeetingId(id);
+        setLocal(!committee ? null : { meetingId: id });
         setNext(null);
         setError('');
     };
@@ -175,10 +178,10 @@ export default function StudioPage() {
 
     return <div className={'vc-studio '+(collapsed?'vc-collapsed':'')}>
         <header className="vc-head">
-            <button className="vc-brand" aria-label={admin ? "진행 순서" : "개표 안건 목록"} aria-expanded={!collapsed} onClick={()=>setCollapsed(!collapsed)}>
+            <button className="vc-brand" aria-label={!committee ? "진행 순서" : "개표 안건 목록"} aria-expanded={!collapsed} onClick={()=>setCollapsed(!collapsed)}>
                 <span><Check size={20} strokeWidth={3}/></span>VoteCast<PanelLeft size={16} className="text-slate-400"/>
             </button>
-            <h1 className="vc-role"><span>총회 운영</span> {admin ? '관리자' : '선관위'}</h1>
+            <h1 className="vc-role"><span>총회 운영</span> {committee ? '선관위' : '관리자'}</h1>
             <select aria-label="총회 선택" className="vc-meeting" value={meeting?.id || ''} onChange={e=>changeMeeting(Number(e.target.value))}>
                 {groups.length ? groups.map(g=><option key={g.id} value={g.id}>{g.title}</option>):<option>총회 선택</option>}
             </select>
@@ -187,7 +190,14 @@ export default function StudioPage() {
                 {status==='open' && voteData.meetingStartedAt?.[meeting.id] && <Elapsed start={voteData.meetingStartedAt[meeting.id]}/>}
             </div>
             <nav className="vc-row">
-                {admin && <>
+                {admin && <button className="vc-small" onClick={()=>{
+                    if (voteControl.current?.canLeave()===false) return;
+                    setCommitteeView(!committeeView);
+                    setLocal(committeeView ? null : {meetingId:meeting?.id,agendaId:work?.id});
+                    setPreferred(committeeView ? null : meeting?.id);
+                    setCollapsed(false);
+                }}>{committeeView?'총회관리':'선관위 업무'}</button>}
+                {!committee && <>
                 <Link className="vc-small" href="/checkin" target="_blank" title="안내데스크"><UserCheck size={16}/><span>안내데스크</span></Link>
                 <Link className="vc-small" href="/admin/members" target="_blank" title="조합원 관리"><Users size={16}/><span>조합원 관리</span></Link>
                 <Link className="vc-small" href="/admin/operators" target="_blank" title="운영자 권한 관리"><Settings size={16}/><span>권한 관리</span></Link>
@@ -199,14 +209,13 @@ export default function StudioPage() {
         {(state.dataConnectionError || error) && <div className="vc-error" role="alert">{state.dataConnectionError || error}
             {state.dataConnectionError && state.lastDataSyncAt && <span className="ml-2">마지막 동기화 {new Date(state.lastDataSyncAt).toLocaleString('ko-KR')}</span>}
             {error && <button className="ml-3" onClick={()=>setError('')}>닫기</button>}</div>}
-        <div className="vc-columns">
-            {!collapsed && !admin && <CountingList {...{ meeting, work, live }} onSelect={selectWork}
-                connected={connected && !offline && !!feed}/>}
-            {!collapsed && admin && <Rundown key={'rundown-'+meeting?.id} {...{meeting,rows,selected,work,live,choose,tallyUrl,manageReports,addMaterial,reorder,moving}} connected={connected && !offline && !!feed}
+        {committee ? <CommitteeDesk key={meeting?.id+':'+dataVersion} {...{meeting,work,status,live,collapsed,voteControl,selectWork,step}}
+            online={connected && !offline && !!feed}/> : <div className="vc-columns">
+            {!collapsed && <Rundown key={'rundown-'+meeting?.id} {...{meeting,rows,selected,work,live,choose,tallyUrl,manageReports,addMaterial,reorder,moving}} connected={connected && !offline && !!feed}
                 edit={row=>setPanel({kind:'edit',row,meetingId:meeting.id,
                     folder:row?.kind==='slides' && (row.report || isDecisionMaterial(row)) ? rows.find(r=>r.id===row.after) : null})}
                 manage={()=>setPanel({kind:'manage',originalId:currentAgendaId})}/>}
-            {admin ? <BroadcastDesk key={'desk-'+meeting?.id} {...{meeting,rows,selected,live,feed,offline,connected,projector}} work={reporting ? null : work}
+            <BroadcastDesk key={'desk-'+meeting?.id} {...{meeting,rows,selected,live,feed,offline,connected,projector}} work={reporting ? null : work}
                 onPrepare={choose} onPublished={async program=>{
                     const pos=rows.findIndex(row=>row.id===program.id);
                     if (pos<0) return;
@@ -215,15 +224,13 @@ export default function StudioPage() {
                     if (!pinned && agenda && agenda.id!==currentAgendaId && !await actions.setAgenda(agenda.id)) {
                         setError('송출했습니다. 관리할 안건은 오른쪽에서 다시 선택하세요.');
                     }
-                }}/> : <main className="vc-desk">
-                    <ProgramMonitor {...{ meeting, live, feed, offline, connected }}/>
-                </main>}
+                }}/>
             <div className="vc-right">
                 {meeting && <div className="p-3">
                     {admin && <button className="vc-small mb-2 w-full justify-center" onClick={()=>setPanel({kind:'rules'})}>
-                        <Settings size={15}/>성원 기준 설정
+                        <Settings size={15}/>성원 기준 · 비밀투표 설정
                     </button>}
-                    <WrittenAdmission key={meeting.id} meetingId={admin || status !== 'idle' ? meeting.id : undefined} compact={!showReport}
+                    <WrittenAdmission key={meeting.id + ':' + dataVersion} meetingId={admin || status !== 'idle' ? meeting.id : undefined} compact={!showReport}
                         onAdmission={admin ? changeAdmission : undefined} saving={saving}/>
                 </div>}
                 {meeting && !reporting && <div className="vc-work">
@@ -245,7 +252,7 @@ export default function StudioPage() {
                     <h2 className="font-bold">보고안건</h2>
                     <p className="text-sm leading-6 text-slate-600">왼쪽 보고 폴더를 열어 제목이나 발표 자료를 선택하세요. 보고안건은 투표와 개표 대상에서 제외됩니다.</p>
                     <button className="vc-small" onClick={manageReports}>보고안건 관리</button>
-                </div> : work ? <VoteControl ref={voteControl} key={work.id} compact agendaId={work.id} live={live} onStep={step}
+                </div> : work ? <VoteControl ref={voteControl} key={work.id + ':' + dataVersion} compact agendaId={work.id} live={live} onStep={step}
                     onPrepareResult={admin ? ()=>setNext(meeting.id+':'+work.id+':result') : undefined}/> : <div className="p-5">
                     <h2 className="font-semibold">안건 관리</h2>
                     <p className="mt-3 text-sm leading-relaxed text-slate-600">안건을 선택하면 투표 결과와 선포 문구를 준비할 수 있습니다.</p>
@@ -253,9 +260,9 @@ export default function StudioPage() {
                 </div>}
                 {admin && status==='closed' && <Link target="_blank" href={tallyUrl} className="vc-tally m-4">선거 검산 및 확인서 열기 →</Link>}
             </div>
-        </div>
+        </div>}
         {admin && <>
-        {panel?.kind==='rules' && meeting && <Modal title="성원 기준 설정" onClose={close}>
+        {panel?.kind==='rules' && meeting && <Modal title="성원 기준 · 비밀투표 설정" onClose={close}>
             <QuorumSettings key={meeting.id} meeting={meeting} close={close}/>
         </Modal>}
         {panel?.kind==='manage' && <Modal title="총회 · 안건 관리" onClose={close}><AgendaList/></Modal>}

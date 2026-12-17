@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useImperativeHandle, useMemo, useState } from 'react';
+import React, { useEffect, useImperativeHandle, useMemo, useState } from 'react';
 import { useStore } from '@/lib/store';
 import AttendanceSummaryPanel from '@/components/admin/AttendanceSummaryPanel';
 import ConfirmedDecisionToast from '@/components/admin/ConfirmedDecisionToast';
@@ -19,6 +19,7 @@ import useVoteDecisionModal from '@/components/admin/useVoteDecisionModal';
 import useVoteDeclarationSync from '@/components/admin/useVoteDeclarationSync';
 import useVoteInputHandlers from '@/components/admin/useVoteInputHandlers';
 import useSplitVoteAutoFocus from '@/components/admin/useSplitVoteAutoFocus';
+import { checkSheet, decisionDeclaration } from '@/lib/committee';
 import { getEntryTotals } from './voteControlDerivedData';
 
 const getResultStatusFromAgenda = (agenda) => {
@@ -30,13 +31,13 @@ const getResultStatusFromAgenda = (agenda) => {
     return 'normal';
 };
 
-export default function VoteControl({ ref, compact = false, agendaId, live, onStep, onPrepareResult }) {
+export default function VoteControl({ ref, committeeMode = false, compact = false, agendaId, live, onStep, onPrepareResult }) {
     const { state, actions } = useStore();
     const { updateAgenda, setDeclarationEditMode, setAgendaTypeLock, moveAgendaSelection } = actions;
     const { members, attendance, agendas, voteData, mailElectionVotes } = state;
     const commission = state.role === 'commission';
     const currentAgendaId = agendaId ?? state.currentAgendaId;
-    const correcting = state.role === 'admin' && isCorrectionFor(live ?? state.projectorData?.program, currentAgendaId);
+    const correcting = !committeeMode && state.role === 'admin' && isCorrectionFor(live ?? state.projectorData?.program, currentAgendaId);
     const [confirmReadyAgendaId, setConfirmReadyAgendaId] = useState(null);
     const [localVoteDraft, setLocalVoteDraft] = useState({
         agendaId: null,
@@ -61,7 +62,7 @@ export default function VoteControl({ ref, compact = false, agendaId, live, onSt
         totalFixedVotes,
         localVotes,
         isLocalDirty,
-        isReadyToConfirm,
+        verificationKey, isReadyToConfirm,
         currentAgendaType,
         isSpecialVote,
         isElection,
@@ -113,7 +114,20 @@ export default function VoteControl({ ref, compact = false, agendaId, live, onSt
         return items;
     }, [agendas, currentAgendaId]);
 
-    const ballotError = state.dataConnectionError || state.ballotErrors[currentAgendaId];
+    const hasSheet = currentAgenda && Object.hasOwn(currentAgenda,'ballot_sheet');
+    const sheet = hasSheet ? (isLocalDirty && localVoteDraft.sheet || currentAgenda.ballot_sheet ||
+        { issued: '', returned: '', invalid: 0 }) : null;
+    const sheetError = !isConfirmed && hasSheet ? checkSheet(sheet,effectiveOnsiteEligibleCount,localVotes) : '';
+    const draftRevision = isLocalDirty ? localVoteDraft.revision : currentAgenda?.vote_revision;
+    const stale = isLocalDirty && draftRevision !== currentAgenda?.vote_revision;
+    const ballotError = state.dataConnectionError || (stale ? '다른 단말에서 집계가 변경되었습니다. 입력을 버리고 다시 확인하세요.' : state.ballotErrors[currentAgendaId]);
+    function changeSheet(key, value) {
+        const amount = value === '' ? '' : Number(value);
+        const values = key === 'invalid' ? {...localVotes, abstain: localVotes.abstain - Number(sheet.invalid) + Number(amount)} : localVotes;
+        setLocalVoteDraft({agendaId:currentAgendaId, values, sheet:{...sheet,[key]:amount},
+            dirty:true, revision:draftRevision});
+        setConfirmReadyAgendaId(null);
+    }
     const currentAgendaResultSnapshot = currentAgenda?.vote_snapshot;
     const currentAgendaResultDraftId = currentAgenda?.id || null;
     const currentAgendaInitialResultStatus = getResultStatusFromAgenda(currentAgenda);
@@ -129,14 +143,14 @@ export default function VoteControl({ ref, compact = false, agendaId, live, onSt
         isConfirmed
     });
 
-    const entryTotals = getEntryTotals(localVotes, hasSplitVoteColumns ? fixedVoteTotals : null);
+    const entryTotals = { ...getEntryTotals(localVotes, hasSplitVoteColumns ? fixedVoteTotals : null), invalid: sheet?.invalid };
     const previewBlocked = isQuorumSatisfied && (!!ballotError || voteCountSummary.isApplyDisabled);
     const {
         generateDefaultDeclaration,
         isEditingDeclaration,
         isAutoCalc,
         automaticDeclaration,
-        preview,
+        preview: standardPreview,
         setIsAutoCalc,
         handleDeclarationDraftChange,
         handleStartDeclarationEdit,
@@ -183,11 +197,12 @@ export default function VoteControl({ ref, compact = false, agendaId, live, onSt
     } = useVoteInputHandlers({
         entryTotals,
         automaticDeclaration,
-        isApplyDisabled: !!ballotError || voteCountSummary.isApplyDisabled,
+        sheet, draftRevision,
+        isApplyDisabled: !!ballotError || !!sheetError || voteCountSummary.isApplyDisabled,
         isConfirmed,
         currentAgenda,
         localVotes,
-        isAutoCalc,
+        isAutoCalc: !hasSheet && isAutoCalc,
         hasSplitVoteColumns,
         effectiveTotalAttendance,
         totalFixedVotes,
@@ -211,14 +226,17 @@ export default function VoteControl({ ref, compact = false, agendaId, live, onSt
         isApplyDisabled,
         voteCountStatusText
     } = voteCountSummary;
-    const isSpecialResultDraft = activeResultStatus === 'withdrawn' || activeResultStatus === 'conditional_approved' || activeResultStatus === 'adjourned';
+    const preview = isConfirmed ? declaration : decisionDeclaration(activeResultStatus,activeResultReason,
+        currentAgenda?.title,effectiveTotalAttendance,entryTotals,standardPreview);
     const resultReasonError = (activeResultStatus === 'withdrawn' || activeResultStatus === 'conditional_approved') && !String(activeResultReason || '').trim()
         ? (activeResultStatus === 'withdrawn' ? '상정 철회 사유를 입력해야 합니다.' : '조건 또는 사유를 입력해야 합니다.')
         : '';
     const nonVoting = ['withdrawn','adjourned'].includes(activeResultStatus);
-    const canConfirmDecision = !isEditingDeclaration && !ballotError && !resultReasonError && (
+    const confirmationError = nonVoting ? state.dataConnectionError || (activeResultStatus === 'adjourned' && isQuorumSatisfied
+        ? '성원을 충족하면 유회 처리할 수 없습니다.' : '') : ballotError;
+    const canConfirmDecision = !isEditingDeclaration && !confirmationError && !resultReasonError && (
         nonVoting ? isReadyToConfirm && !isLocalDirty
-            : isQuorumSatisfied && baseCanConfirmDecision && (activeResultStatus !== 'conditional_approved' || isPassed)
+            : !sheetError && isQuorumSatisfied && baseCanConfirmDecision && (activeResultStatus !== 'conditional_approved' || isPassed)
     );
     const {
         confirmModalState,
@@ -229,7 +247,7 @@ export default function VoteControl({ ref, compact = false, agendaId, live, onSt
     } = useVoteDecisionModal({
         canConfirmDecision, isQuorumSatisfied, fixedVoteTotals, totalMembers,
         electionAgendas: currentMeetingElectionAgendas,
-        declaration: automaticDeclaration ? generateDefaultDeclaration() : declaration,
+        committeeMode, declaration: preview,
         currentAgenda,
         displayStats,
         effectiveTotalAttendance,
@@ -244,6 +262,12 @@ export default function VoteControl({ ref, compact = false, agendaId, live, onSt
         updateAgenda,
         setConfirmReadyAgendaId
     });
+    useEffect(() => {
+        if (isConfirmed || (!isLocalDirty && !isEditingDeclaration && resultDraft.agendaId !== currentAgendaId)) return;
+        const warn = event => { event.preventDefault(); event.returnValue = ''; };
+        window.addEventListener('beforeunload', warn);
+        return () => window.removeEventListener('beforeunload', warn);
+    }, [currentAgendaId, isConfirmed, isEditingDeclaration, isLocalDirty, resultDraft.agendaId]);
     useImperativeHandle(ref, () => ({
         canLeave() {
             if (isConfirmed || (!isLocalDirty && !isEditingDeclaration && resultDraft.agendaId !== currentAgendaId)) return true;
@@ -276,8 +300,10 @@ export default function VoteControl({ ref, compact = false, agendaId, live, onSt
     if (compact) return <>
         {commission && confirmedDecisionToast.isVisible && <ConfirmedDecisionToast onDismiss={confirmedDecisionToast.dismiss}/>}
         <VoteInspector
+            sheet={sheet} sheetError={sheetError} changeSheet={changeSheet}
+            discard={isLocalDirty ? ()=>{setLocalVoteDraft({dirty:false});setConfirmReadyAgendaId(null);} : null}
             commission={commission} quorumLocked={quorumLocked} onPrepareResult={onPrepareResult}
-            agenda={currentAgenda} confirmed={isConfirmed} correcting={correcting} error={ballotError}
+            agenda={currentAgenda} confirmed={isConfirmed} correcting={correcting} error={confirmationError}
             attendance={effectiveTotalAttendance} quorumCount={quorumCount} totalMembers={totalMembers} quorumTarget={quorumTarget}
             directTarget={directTarget} quorum={isQuorumSatisfied} stats={displayStats}
             type={currentAgendaType} locked={isTypeLocked} onLock={canChangeType ? toggleTypeLock : undefined}
@@ -291,12 +317,12 @@ export default function VoteControl({ ref, compact = false, agendaId, live, onSt
             onEdit={handleStartDeclarationEdit} onDraft={handleDeclarationDraftChange} onFinish={handleFinishDeclarationEdit}
             status={activeResultStatus} reason={activeResultReason} reasonError={resultReasonError}
             onReason={handleResultReasonChange} onStatus={handleResultStatusChange} ready={isReadyToConfirm}
-            setReady={checked => setConfirmReadyAgendaId(checked ? currentAgendaId : null)}
+            setReady={checked => setConfirmReadyAgendaId(checked ? verificationKey : null)}
             canConfirm={canConfirmDecision} onConfirm={handleConfirmDecision} onUndo={handleResetDecision}
             passed={isPassed} votesYes={votesYes}
         />
         <VoteProgressFooter shortcutsOnly onPrevious={onStep && (() => onStep(-1))} onNext={onStep && (() => onStep(1))}
-            onApply={quorumLocked ? undefined : handleApplyLocalVotes} onToggleAutoCalc={quorumLocked ? undefined : setIsAutoCalc} />
+            onApply={quorumLocked ? undefined : handleApplyLocalVotes} onToggleAutoCalc={quorumLocked || hasSheet ? undefined : setIsAutoCalc} />
         {confirmModalState.isOpen && <DecisionConfirmModal type={confirmModalState.type} correcting={correcting}
             onCancel={handleCancelDecisionModal} onConfirm={executeModalAction} />}
     </>;
@@ -405,7 +431,7 @@ export default function VoteControl({ ref, compact = false, agendaId, live, onSt
                         isElection={isElection}
                         onResultStatusChange={handleResultStatusChange}
                         onResultReasonChange={handleResultReasonChange}
-                        onReadyChange={(checked) => setConfirmReadyAgendaId(checked ? currentAgendaId : null)}
+                        onReadyChange={(checked) => setConfirmReadyAgendaId(checked ? verificationKey : null)}
                         onResetDecision={handleResetDecision}
                         onConfirmDecision={handleConfirmDecision}
                     />

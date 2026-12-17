@@ -1,0 +1,72 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { decisionDeclaration, currentCertificate, checkSheet, openingSummary } from '../src/lib/committee.js';
+import { mixedBallotGroup, mailProblem } from '../src/lib/electionManagement.js';
+import { deriveBallots } from '../src/lib/storeWrittenVoteReconciliation.js';
+import { writtenReport, writtenCells } from '../src/lib/writtenCounting.js';
+import { getElectionAgendaValidationStats } from '../src/lib/voteCalculations.js';
+import { buildTallyAudit } from '../src/lib/tallyCalculations.js';
+
+test('opening recognition uses the meeting rule and preserves the earlier denominator',()=>{
+    const stats={totalMembers:85,direct:37,proxy:5,fixedAttendanceCount:37};
+    assert.equal(openingSummary(stats).included,79);
+    const result=openingSummary({...stats,quorumRule:{target:'majority',direct:20,proxy:false,written:false}});
+    assert.equal(result.included,37);
+    assert.doesNotMatch(result.text,/성원이 되었/);
+    const opening={confirmedAt:'now'};
+    const snapshot={number:1,stats:{total:71},declaration:'reports 71',timestamp:'then'};
+    const doc={opening,finalResults:[{id:2,snapshot}]};
+    assert.ok(currentCertificate(doc,[{id:2,vote_snapshot:snapshot}],opening));
+    assert.ok(!currentCertificate(doc,[{id:2,vote_snapshot:{...snapshot,number:2}}],opening));
+    assert.ok(!currentCertificate(doc,[{id:2,vote_snapshot:null}],opening));
+});
+
+test('special declarations include the reason without a stale normal outcome',()=>{
+    const text=status=>decisionDeclaration(status,'조건','안건',71,{yes:63,no:8,abstain:0},'원안');
+    assert.equal(text('normal'),'원안');
+    assert.match(text('withdrawn'),/철회.*\n사유: 조건/);
+    assert.match(text('adjourned'),/71명.*유회/);
+    assert.match(text('conditional_approved'),/찬성 63표, 반대 8표.*조건부 가결.*\n조건 및 사유: 조건/);
+});
+
+test('issued, returned and classified amounts are independently validated',()=>{
+    const sheet={issued:42,returned:42,invalid:1};
+    const votes={yes:33,no:7,abstain:2};
+    assert.equal(checkSheet(sheet,42,votes),'');
+    assert.match(checkSheet(sheet,42,{...votes,yes:32}),/1표 부족/);
+    assert.match(checkSheet({...sheet,returned:41},42,votes),/회수/);
+    assert.match(checkSheet({...sheet,invalid:3},42,votes),/무효/);
+    assert.ok(checkSheet({...sheet,issued:''},42,votes));
+});
+
+test('all candidates for a position must share one privacy setting before admission',()=>{
+    const candidates=[{agenda:{id:2,secret_ballot:true}},{agenda:{id:3,secret_ballot:false}}];
+    const groups=[{position:'조합장',candidates}];
+    assert.equal(mixedBallotGroup(groups).position,'조합장');
+    assert.match(mailProblem(groups,{3:'yes'}),/비밀투표/);
+    candidates[1].agenda.secret_ballot=true;
+    assert.equal(mixedBallotGroup(groups),undefined);
+    assert.equal(mailProblem(groups,{}),'');
+});
+
+test('secret and signed agendas can coexist without individual secret choices',()=>{
+    const ballot={type:'majority',onsite_yes:0,onsite_no:0,onsite_abstain:0};
+    const state={meetingId:1,agendas:[{id:1,type:'folder'}, {...ballot,id:2},{...ballot,id:3,secret_ballot:true},
+        {...ballot,id:4,type:'election',secret_ballot:true}],voteData:{},members:[{id:1}],
+        attendance:[{meeting_id:1,member_id:1,id:1,type:'written',has_election:true}],mailElectionVotes:[],
+        writtenVotes:[{meeting_id:1,agenda_id:2,id:1,member_id:1,choice:'hold'}]};
+    assert.equal(writtenReport(state,1).remaining,1);
+    assert.match(deriveBallots(state).ballotErrors[2],/보류/);
+    state.writtenVotes[0].choice='invalid';
+    const report=writtenReport(state,1);
+    assert.deepEqual(writtenCells(report,'member',1).map(c=>c.entry.agenda_id),[2]);
+    assert.equal(report.remaining,0);
+    const resolved=deriveBallots(state);
+    assert.deepEqual(resolved.ballotErrors,{});
+    assert.equal(resolved.agendas[1].votes_abstain,1);
+    assert.equal(resolved.agendas[1].written_invalid,1);
+    assert.equal(getElectionAgendaValidationStats({...state,agenda:state.agendas[3]}).expectedTotalVotes,1);
+    const audit=buildTallyAudit({...state,...resolved});
+    assert.deepEqual(audit.memberRows[0].issues,[]);
+    assert.equal(audit.agendaResults[1].result,'대기');
+});

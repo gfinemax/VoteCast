@@ -16,6 +16,7 @@ import {
     queryWithRetry,
     updateSystemSettingsWithRetry
 } from './storeSupabase';
+import { electionGroups, mixedBallotGroup } from './electionManagement';
 import { deriveBallots } from './storeWrittenVoteReconciliation';
 import {
     useAttendancePollingFallback,
@@ -60,7 +61,7 @@ import {
     updateAgendaFields,
     updateAgendaOrderIndex,
     updateMemberFields,
-    updateSystemSettings
+    updateSystemSettings, committeeDocument
 } from './votecastRepository';
 import {
     getAgendaAttendanceDisplayStats,
@@ -423,6 +424,16 @@ export function StoreProvider({ children, role }) {
             if (!meetingId) return;
 
             const currentVoteData = stateRef.current.voteData || {};
+            if (status === 'open') {
+                const agendas = stateRef.current.agendas;
+                const ids = new Set(getAgendaIdsForMeeting(agendas, meetingId));
+                const candidates = agendas.filter(a => ids.has(a.id) && a.type === 'election');
+                const mixed = mixedBallotGroup(electionGroups(candidates, currentVoteData.electionPositions?.[meetingId]));
+                if (mixed) {
+                    window.alert(mixed.position + ' 후보의 비밀투표 설정을 동일하게 맞춘 뒤 접수를 시작하세요.');
+                    return false;
+                }
+            }
             const meetingAdmissionStatus = currentVoteData.meetingAdmissionStatus || {};
             const newVoteData = createStampedVoteData({
                 ...currentVoteData,
@@ -506,12 +517,19 @@ export function StoreProvider({ children, role }) {
 
                 // 2. Client Side Shift in DB
                 // Fetch all items that need shifting, ORDER BY DESC to avoid unique constraint collisions (shift last items first)
-                const { data: allAgendas } = await fetchAgendaOrderRowsFrom(newOrderIndex);
+                const { data: allAgendas, error: orderError } = await fetchAgendaOrderRowsFrom(newOrderIndex);
+                if (orderError) {
+                    await refreshAgendasFromDb();
+                    return { ok: false, error: orderError };
+                }
 
                 if (allAgendas && allAgendas.length > 0) {
                     for (const item of allAgendas) {
                         const { error: moveError } = await updateAgendaOrderIndex(item.id, item.order_index + 1);
-                        if (moveError) console.error("Failed to shift agenda:", item.id, moveError);
+                        if (moveError) {
+                            await refreshAgendasFromDb();
+                            return { ok: false, error: moveError };
+                        }
                     }
                 }
             } else {
@@ -527,7 +545,11 @@ export function StoreProvider({ children, role }) {
             }
 
             // Generate Manual ID (DB missing sequence)
-            const { data: maxIdResult } = await fetchMaxAgendaId();
+            const { data: maxIdResult, error: idError } = await fetchMaxAgendaId();
+            if (idError) {
+                await refreshAgendasFromDb();
+                return { ok: false, error: idError };
+            }
             const nextId = (maxIdResult?.[0]?.id || 0) + 1;
 
             // Insert into DB (Let DB handle ID)
@@ -542,16 +564,13 @@ export function StoreProvider({ children, role }) {
                 // Replace temp ID with real ID in local state to prevent "flash" or ref issues
                 setState(prev => ({
                     ...prev,
-                    agendas: prev.agendas.map(a => a.id === tempId ? insertedData : a)
+                    agendas: [...prev.agendas.filter(a => a.id !== tempId && a.id !== insertedData.id), insertedData]
+                        .sort((a, b) => a.order_index - b.order_index)
                 }));
-            } else if (error) {
-                console.error("Failed to add agenda:", JSON.stringify(error, null, 2));
-                // Rollback optimistic update
-                setState(prev => ({
-                    ...prev,
-                    agendas: prev.agendas.filter(a => a.id !== tempId)
-                }));
+                return { ok: true, data: insertedData };
             }
+            await refreshAgendasFromDb();
+            return { ok: false, error };
         },
 
         updateAgenda: async (updatedAgenda, expectedRevision) => {
@@ -875,6 +894,12 @@ export function StoreProvider({ children, role }) {
             }));
         },
 
+        committeeDocument: async (meetingId, action, data) => {
+            const result = await committeeDocument(meetingId, action, data);
+            if (action !== 'history') await refreshSystemSettingsFromDb({ preserveCurrentMeetingId: true });
+            return result;
+        },
+
         updateVoteData: async (field, value) => {
             const currentVoteData = stateRef.current.voteData;
             const newVoteData = createStampedVoteData({ ...currentVoteData, [field]: value });
@@ -1071,19 +1096,19 @@ export function StoreProvider({ children, role }) {
 
         getDeclarationEditState: (agendaId) => {
             const editState = stateRef.current.declarationEditState[agendaId];
-            return editState || { isEditing: false, isAutoCalc: true };
+            return editState || { isEditing: false, isAutoCalc: false };
         },
 
         resetHelper: async () => { }
-    }), [runAttendance, broadcastSystemSettingsSync, createStampedVoteData, refreshAgendasFromDb, setAgendaById]); // Actions are stable because they use stateRef to access current state values
+    }), [runAttendance, refreshSystemSettingsFromDb, broadcastSystemSettingsSync, createStampedVoteData, refreshAgendasFromDb, setAgendaById]); // Actions are stable because they use stateRef to access current state values
 
     const { agendas, members, attendance, writtenVotes, mailElectionVotes, voteData } = state;
-    const { inactiveMemberIds, inactiveMemberIdsByMeeting, memberJoinedMeetingId } = voteData;
+    const { inactiveMemberIds, inactiveMemberIdsByMeeting, memberJoinedMeetingId, electionPositions } = voteData;
     const resolved = React.useMemo(() => deriveBallots({
         agendas, members, attendance, writtenVotes, mailElectionVotes,
-        voteData: { inactiveMemberIds, inactiveMemberIdsByMeeting, memberJoinedMeetingId }
+        voteData: { inactiveMemberIds, inactiveMemberIdsByMeeting, memberJoinedMeetingId, electionPositions }
     }), [agendas, members, attendance, writtenVotes, mailElectionVotes,
-        inactiveMemberIds, inactiveMemberIdsByMeeting, memberJoinedMeetingId]);
+        inactiveMemberIds, inactiveMemberIdsByMeeting, memberJoinedMeetingId, electionPositions]);
 
     if (!isInitialized) return <div className="p-8 text-center">{state.dataConnectionError || '총회 자료를 확인하고 있습니다…'}</div>;
     return (

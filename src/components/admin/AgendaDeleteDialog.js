@@ -16,7 +16,7 @@ const errors = {
     failed: '처리 결과를 확인할 수 없습니다. 연결을 확인하고 목록을 새로고침해 주세요.',
 };
 
-function PinInput({ label, value, onChange, disabled }) {
+export function PinInput({ label, value, onChange, disabled }) {
     return (
         <label className="block text-sm font-semibold text-slate-700">
             {label}
@@ -135,7 +135,7 @@ export default function AgendaDeleteDialog({ target, onDelete, onClose }) {
                     </>
                 )}
                 {configuring && (
-                    <p className="text-sm leading-6 text-slate-600">모든 관리자가 총회와 안건을 삭제할 때 사용할 공용 PIN입니다. PIN을 저장해도 삭제되지 않습니다.</p>
+                    <p className="text-sm leading-6 text-slate-600">총회·안건 삭제와 운영 데이터 초기화·복원에 사용하는 관리자 공용 PIN입니다. PIN을 저장해도 삭제되지 않습니다.</p>
                 )}
                 {(deleting || mode === 'change') && (
                     <PinInput label={deleting ? '삭제 PIN 4자리' : '현재 PIN'} value={pin} onChange={setPin} disabled={busy} />

@@ -17,6 +17,16 @@ export default function QuorumSettings({ meeting, close }) {
     const [key,setKey] = useState('opening');
     const [saving,setSaving] = useState(false);
     const [error,setError] = useState('');
+    const hasAttendance = state.attendance.some(a=>a.meeting_id===meeting.id);
+    async function changeSecret(agenda) {
+        if (!confirm(agenda.title+' · '+(agenda.secret_ballot?'기명으로 변경할까요?':'비밀투표로 지정할까요? 신원과 분리한 투표지가 필요합니다.'))) return;
+        setSaving(true);setError('');
+        try {
+            const result=await actions.updateAgenda({id:agenda.id,secret_ballot:!agenda.secret_ballot},agenda.vote_revision);
+            if (!result.ok) setError(result.error?.message || '투표 방식 변경 실패');
+        } catch(e) { setError(e.message); }
+        finally { setSaving(false); }
+    }
     const size = writtenReport(state,meeting.id).roster.length;
     const elections = meeting.items.filter(a=>a.type==='election');
     const review = meeting.items.filter(a=>a.type!=='election' && /(임원|조합장|이사|대의원|감사).*(선출|선임)/.test(a.title));
@@ -65,6 +75,13 @@ export default function QuorumSettings({ meeting, close }) {
             선거 유형 확인 필요 · {review.map(a=>a.title).join(', ')}<br/>
             현재 일반 또는 특별결의로 집계됩니다. 선거로 진행할 경우 접수 전에 안건 유형과 우편투표 명단을 확인하세요.
         </p>}
+        {'secret_ballot' in meeting && <details className="rounded-xl border border-slate-200 p-3">
+            <summary className="cursor-pointer font-bold">비밀투표 안건 설정 · {meeting.items.filter(a=>a.secret_ballot).length}건</summary>
+            <p className="my-2 text-xs leading-5">접수 전에 설정하세요. 변경 즉시 저장됩니다. 비밀 안건은 서면·우편과 현장 투표지를 신원과 분리해 함께 개표합니다. 같은 경선의 모든 후보에 동일하게 적용하세요.</p>
+            {meeting.items.map(a=><label key={a.id} className="flex items-center gap-3 border-t border-slate-100 py-2">
+                <input type="checkbox" checked={a.secret_ballot} disabled={saving || hasAttendance || !!a.vote_snapshot || !!a.decision_number}
+                    onChange={()=>changeSecret(a)}/>{a.title}</label>)}
+        </details>}
         <label className="block font-semibold">적용 기준
             <select className={input} value={rules.bylaws?'standard':'custom'} onChange={e=>{
                 setRules(e.target.value==='standard'?initialRules():{...rules,bylaws:false});

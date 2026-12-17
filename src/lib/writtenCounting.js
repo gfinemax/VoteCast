@@ -12,14 +12,15 @@ export function writtenReport(state, meetingId) {
     const registered = roster.filter(m => byMember.get(m.id)?.type === 'written');
     const stats = getMeetingAttendanceStats(records, meetingId);
     const ids = new Set(getAgendaIdsForMeeting(agendas, meetingId));
-    const items = agendas.filter(a => ids.has(a.id) && a.type !== 'election');
+    const hasSecret = agendas.some(a => ids.has(a.id) && a.secret_ballot && a.type !== 'election');
+    const items = agendas.filter(a => ids.has(a.id) && a.type !== 'election' && !a.secret_ballot);
     const ballots = new Map();
     const open = new Set(items.filter(a => !a.vote_snapshot).map(a => a.id));
     const pending = new Map(registered.map(m => [m.id, open.size]));
     for (const vote of writtenVotes) {
-        if (vote.meeting_id === meetingId && ['yes','no','abstain'].includes(vote.choice)) {
+        if (vote.meeting_id === meetingId && ['yes','no','abstain','invalid','hold'].includes(vote.choice)) {
             const key = writtenKey(vote.agenda_id, vote.member_id);
-            if (open.has(vote.agenda_id) && pending.has(vote.member_id) && !ballots.has(key)) {
+            if (vote.choice !== 'hold' && open.has(vote.agenda_id) && pending.has(vote.member_id) && !ballots.has(key)) {
                 pending.set(vote.member_id, pending.get(vote.member_id) - 1);
             }
             ballots.set(key, vote);
@@ -27,7 +28,7 @@ export function writtenReport(state, meetingId) {
     }
     const remaining = [...pending.values()].reduce((sum, n) => sum + n, 0);
     const complete = items.length ? registered.filter(m => !pending.get(m.id)).length : 0;
-    return { roster, registered, stats, byMember, items, ballots, pending, remaining, complete };
+    return { hasSecret, roster, registered, stats, byMember, items, ballots, pending, remaining, complete };
 }
 
 export function writtenCells(report, axis, id) {

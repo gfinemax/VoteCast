@@ -144,7 +144,7 @@ export default function Rundown({ meeting, rows, selected, work, live, connected
         </div>
         <div className="space-y-2 p-3">
             <button className="vc-small w-full justify-center" onClick={manage}><Settings2 size={15}/>총회 · 안건 관리</button>
-            <Link target="_blank" href={tallyUrl} className="vc-tally"><Calculator size={18}/>선거 검산 및 확인서<ChevronRight size={16} className="ml-auto"/></Link>
+            <Link target="_blank" href={tallyUrl} className="vc-tally"><Calculator size={18}/>선거 관리 · 검산 및 확인서<ChevronRight size={16} className="ml-auto"/></Link>
         </div>
     </aside>;
 }

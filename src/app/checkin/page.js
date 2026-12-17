@@ -14,6 +14,7 @@ import {
     normalizeAgendaType,
     sanitizeElectionModeForMeetingType
 } from '@/lib/store';
+import { electionGroups, mailProblem } from '@/lib/electionManagement';
 import {
     getElectionChoiceLabel,
     getElectionRule,
@@ -379,7 +380,7 @@ function CheckInSession() {
         setCheckInForm({
             memberId: member.id,
             meetingType: record.type || 'none',
-            electionMode: hasElectionAgenda && record.has_election ? 'onsite' : 'none',
+            electionMode: hasElectionAgenda && record.has_election ? (record.type === 'direct' ? 'onsite' : 'mail') : 'none',
             ballotIssued: !!record.ballot_issued,
             proxyName: record.proxy_name || member.proxy || '',
             electionVotes: {}
@@ -440,21 +441,13 @@ function CheckInSession() {
     const selectedCheckInMember = members.find((member) => member.id === checkInForm.memberId) || null;
     const dialogOpen = isCheckInModalOpen && !!selectedCheckInMember;
     const chairContestAgendas = useMemo(
-        () => electionAgendas.filter((agenda) => isChairContestAgenda(agenda, electionAgendas)),
+        () => electionAgendas.filter((agenda) => !agenda.secret_ballot && isChairContestAgenda(agenda, electionAgendas)),
         [electionAgendas]
     );
-    const isChairContestSelectionValid = (
-        checkInForm.electionMode !== 'mail'
-        || chairContestAgendas.length < 2
-        || chairContestAgendas.filter((agenda) => checkInForm.electionVotes?.[agenda.id] === 'yes').length === 1
-    );
+    const mailWarning = checkInForm.electionMode === 'mail'
+        ? mailProblem(electionGroups(electionAgendas, voteData.electionPositions?.[displayMeetingId]), checkInForm.electionVotes || {})
+        : '';
     const hasWrittenAgenda = checkInForm.meetingType !== 'written' || writtenAgendas.length > 0;
-    const isMailElectionComplete = (
-        checkInForm.electionMode !== 'mail'
-        || electionAgendas.every((agenda) => ['yes', 'no', 'abstain'].includes(checkInForm.electionVotes?.[agenda.id]))
-        && isChairContestSelectionValid
-    );
-
     const latestRecord = attendanceRecordByMemberId.get(checkInForm.memberId);
     const staleForm = !isCheckInModalLoading && !!checkInForm.memberId && (
         !activeMemberIdSet.has(checkInForm.memberId)
@@ -471,7 +464,7 @@ function CheckInSession() {
         || (checkInForm.electionMode === 'none' && checkInForm.meetingType === 'none')
         || !isElectionModeAllowedForMeetingType(checkInForm.meetingType, checkInForm.electionMode)
         || !hasWrittenAgenda
-        || !isMailElectionComplete
+        || !!mailWarning
         || isCheckInModalLoading
         || isCheckInSubmitting
     );
@@ -576,7 +569,7 @@ function CheckInSession() {
             return;
         }
 
-        const electionAgendaIdSet = new Set(electionAgendas.map((agenda) => agenda.id));
+        const electionAgendaIdSet = new Set(electionAgendas.filter(a => !a.secret_ballot).map((agenda) => agenda.id));
         const electionVotesArray = Object.entries(checkInForm.electionVotes || {})
             .filter(([agendaId]) => electionAgendaIdSet.has(parseInt(agendaId, 10)))
             .filter(([, choice]) => ['yes', 'no', 'abstain'].includes(choice))
@@ -950,6 +943,7 @@ function CheckInSession() {
                                                 <p className="text-center text-slate-400 py-6">우편투표 대상 선거 안건이 없습니다.</p>
                                             ) : (
                                                 electionAgendas.map((agenda) => {
+                                                    if (agenda.secret_ballot) return <p key={agenda.id}>{agenda.title} · 비밀투표는 참여만 접수합니다.</p>;
                                                     const rule = getElectionRule(agenda, electionAgendas);
                                                     return (
                                                         <div key={agenda.id} className="flex flex-col gap-2">
@@ -991,11 +985,8 @@ function CheckInSession() {
 
                                 {checkInDetail && <ChangeSummary detail={checkInDetail} form={checkInForm} changes={changes} />}
                                 <div role="status" className="flex flex-col gap-1 empty:hidden">
-                                    {hasElectionAgenda && !isMailElectionComplete && (
-                                        <span className="text-xs font-semibold text-red-700">우편투표를 선택한 경우 모든 선거 안건에 응답해야 합니다.</span>
-                                    )}
-                                    {hasElectionAgenda && checkInForm.electionMode === 'mail' && !isChairContestSelectionValid && (
-                                        <span className="text-xs font-semibold text-red-700">조합장 경선 우편투표는 후보 1명만 선택해야 합니다.</span>
+                                    {hasElectionAgenda && mailWarning && (
+                                        <span className="text-xs font-semibold text-red-700">{mailWarning}</span>
                                     )}
                                     {!hasWrittenAgenda && (
                                         <span className="text-xs font-semibold text-red-700">서면결의 대상 안건이 없습니다.</span>
