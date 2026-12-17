@@ -407,7 +407,7 @@ export default function AdminMembersPage() {
                     </div>
                     <div className="ml-auto flex items-center gap-2">
                         <Link
-                            href="/admin"
+                            href="/studio"
                             className="flex h-9 items-center gap-2 rounded-md border border-lime-500 bg-[#eaff00] px-3 text-xs font-bold text-slate-900 shadow-[0_0_15px_rgba(234,255,0,0.3)] transition-all hover:bg-[#f2ff4d] hover:shadow-[0_0_20px_rgba(234,255,0,0.5)]"
                         >
                             <ArrowLeft size={14} />

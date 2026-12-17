@@ -1,5 +1,5 @@
 const homes = new Map([
-    ['admin', '/admin'], ['commission', '/commission'], ['checkin', '/checkin'], ['projector', '/projector']
+    ['admin', '/studio'], ['commission', '/studio'], ['checkin', '/checkin'], ['projector', '/projector']
 ]);
 
 export function getRole(user) {
@@ -11,5 +11,6 @@ export const homeFor = user => homes.get(getRole(user)) || '/';
 
 export function canAccess(user, area) {
     const role = getRole(user);
+    if (area === 'studio') return role === 'admin' || role === 'commission';
     return role === 'admin' || (!!role && role === area);
 }

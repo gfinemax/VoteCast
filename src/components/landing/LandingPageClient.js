@@ -8,8 +8,6 @@ import {
   Monitor,
   Settings,
   MapPin,
-  ClipboardList,
-  ExternalLink,
   LogOut,
   User,
   ShieldCheck,
@@ -79,109 +77,31 @@ export default function LandingPageClient({ initialUser }) {
           <p className="text-slate-400 text-lg">지역주택조합 총회 운영 시스템</p>
         </div>
 
-        {user?.email === 'desk@demo.com' ? (
-          <div className="max-w-md mx-auto">
-            <div className="group bg-white/5 backdrop-blur-md border border-white/10 rounded-2xl p-8 hover:bg-white/10 transition-all duration-300 flex flex-col relative overflow-hidden text-center">
-              <div className="absolute top-0 left-0 right-0 h-1 bg-gradient-to-r from-emerald-500 to-blue-500"></div>
-
-              <div className="h-16 w-16 mx-auto bg-emerald-500/20 text-emerald-400 rounded-2xl flex items-center justify-center mb-6">
-                <Users size={32} />
+        <nav aria-label="운영 메뉴" className="grid md:grid-cols-3 gap-6 mb-8">
+          {[
+            { href: '/checkin', title: '출석 접수', icon: Users, color: 'bg-emerald-500/20 text-emerald-400',
+              description: '조합원을 검색하고 본인·대리 참석과 서면 명단을 접수합니다.', action: '출석 접수 열기' },
+            { href: '/studio', title: '총회 운영', icon: Settings, color: 'bg-blue-500/20 text-blue-400',
+              description: '안건 진행과 화면 송출을 관리하고, 서면·현장 투표를 집계해 결과를 확정합니다.', action: '운영 스튜디오 열기' },
+            { href: '/projector', title: '프로젝터', icon: Monitor, color: 'bg-orange-500/20 text-orange-400',
+              description: '총회장에서 참석자에게 보여 줄 발표 자료와 투표 결과를 표시합니다.', action: '송출 화면 열기' },
+          ].map(({ href, title, icon: Icon, color, description, action }) => (
+            <Link key={href} href={href} target={href === '/projector' ? '_blank' : undefined}
+              className="group bg-white/5 backdrop-blur-md border border-white/10 rounded-2xl p-8 hover:bg-white/10 transition-colors flex flex-col">
+              <div className={`h-14 w-14 rounded-xl flex items-center justify-center mb-6 ${color}`}>
+                <Icon size={28} />
               </div>
+              <h2 className="text-xl font-bold text-white mb-3">{title}</h2>
+              <p className="text-slate-400 mb-8 text-sm flex-1 leading-relaxed">{description}</p>
+              <span className="py-3 text-center bg-white/10 group-hover:bg-blue-600 text-white font-semibold rounded-xl">{action}</span>
+            </Link>
+          ))}
+        </nav>
 
-              <h2 className="text-2xl font-bold text-white mb-2">안내데스크</h2>
-              <p className="text-slate-400 mb-8 text-sm leading-relaxed">
-                조합원 입장을 검색하고
-                <br />
-                실시간으로 체크인합니다.
-              </p>
-
-              <Link href="/checkin" className="w-full">
-                <button className="w-full py-4 bg-gradient-to-r from-emerald-500 to-blue-600 hover:from-emerald-600 hover:to-blue-700 text-white font-bold rounded-xl shadow-lg transition-all transform hover:scale-[1.02]">
-                  입장 관리 시작
-                </button>
-              </Link>
-
-              <button
-                onClick={() => window.open('/projector', '_blank')}
-                className="w-full mt-3 py-3 bg-white/5 hover:bg-white/10 text-slate-300 font-semibold rounded-xl transition-all"
-              >
-                실시간 총회 화면 보기 (Projector)
-              </button>
-            </div>
-          </div>
-        ) : (
-          <div className="grid md:grid-cols-3 gap-6 mb-12">
-            <div className="group bg-white/5 backdrop-blur-md border border-white/10 rounded-2xl p-8 hover:bg-white/10 transition-all duration-300 flex flex-col relative overflow-hidden">
-              <div className="absolute top-0 left-0 right-0 h-1 bg-gradient-to-r from-emerald-500 to-emerald-400"></div>
-
-              <div className="h-14 w-14 bg-emerald-500/20 text-emerald-400 rounded-xl flex items-center justify-center mb-6 group-hover:scale-110 transition-transform">
-                <Users size={28} />
-              </div>
-              <h2 className="text-xl font-bold text-white mb-3">입구 안내 요원</h2>
-              <p className="text-slate-400 mb-8 text-sm flex-1 leading-relaxed">
-                조합원 입장을 검색하고 실시간으로 체크인합니다.
-                <br />
-                태블릿 사용을 권장합니다.
-              </p>
-              <Link href="/checkin" className="w-full mt-auto">
-                <button className="w-full py-3 bg-white/10 hover:bg-emerald-500 text-white font-semibold rounded-xl border border-white/10 hover:border-emerald-500 transition-all duration-300 shadow-lg hover:shadow-emerald-500/20">
-                  입장 관리 시작
-                </button>
-              </Link>
-            </div>
-
-            <div className="group bg-white/5 backdrop-blur-md border border-white/10 rounded-2xl p-8 hover:bg-white/10 transition-all duration-300 flex flex-col relative overflow-hidden">
-              <div className="absolute top-0 left-0 right-0 h-1 bg-gradient-to-r from-orange-500 to-orange-400"></div>
-
-              <div className="h-14 w-14 bg-orange-500/20 text-orange-400 rounded-xl flex items-center justify-center mb-6 group-hover:scale-110 transition-transform">
-                <ClipboardList size={28} />
-              </div>
-              <h2 className="text-xl font-bold text-white mb-3">선거관리위원회</h2>
-              <p className="text-slate-400 mb-8 text-sm flex-1 leading-relaxed">
-                조합원별 서면결의서를 접수합니다.
-                <br />
-                현장 표수를 입력하고 의결을 확정합니다.
-              </p>
-              <Link href="/commission" className="w-full mt-auto">
-                <button className="w-full py-3 bg-white/10 hover:bg-orange-500 text-white font-semibold rounded-xl border border-white/10 hover:border-orange-500 transition-all duration-300 shadow-lg hover:shadow-orange-500/20">
-                  선관위 패널 접속
-                </button>
-              </Link>
-            </div>
-
-            <div className="group bg-white/5 backdrop-blur-md border border-white/10 rounded-2xl p-8 hover:bg-white/10 transition-all duration-300 flex flex-col relative overflow-hidden">
-              <div className="absolute top-0 left-0 right-0 h-1 bg-gradient-to-r from-blue-500 to-blue-400"></div>
-
-              <div className="h-14 w-14 bg-blue-500/20 text-blue-400 rounded-xl flex items-center justify-center mb-6 group-hover:scale-110 transition-transform">
-                <Settings size={28} />
-              </div>
-              <h2 className="text-xl font-bold text-white mb-3">총회 관리자</h2>
-              <p className="text-slate-400 mb-8 text-sm flex-1 leading-relaxed">
-                안건 설명(PPT) 및 전체 시스템을 총괄합니다.
-                <br />
-                모든 권한을 가집니다.
-              </p>
-              <Link href="/admin" className="w-full mt-auto">
-                <button className="w-full py-3 bg-white/10 hover:bg-blue-500 text-white font-semibold rounded-xl border border-white/10 hover:border-blue-500 transition-all duration-300 shadow-lg hover:shadow-blue-500/20">
-                  관리자 패널 접속
-                </button>
-              </Link>
-            </div>
-          </div>
-        )}
-
-        <div className="text-center space-y-4">
+        <div className="text-center">
           <Link href="/admin/operators" className="inline-flex items-center gap-2 text-slate-300 hover:text-white hover:bg-white/5 text-sm font-medium px-4 py-2 rounded-full">
             <ShieldCheck size={16} />
             운영자 권한 관리
-          </Link>
-          <Link
-            href="/projector"
-            className="inline-flex items-center gap-2 text-slate-500 hover:text-white text-sm font-medium transition-colors px-4 py-2 rounded-full hover:bg-white/5 border border-transparent hover:border-white/10"
-          >
-            <Monitor size={14} />
-            <span>스크린 송출 뷰 열기 (Projector)</span>
-            <ExternalLink size={12} />
           </Link>
         </div>
 

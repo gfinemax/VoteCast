@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useMemo, useState } from 'react';
+import React, { useImperativeHandle, useMemo, useState } from 'react';
 import { useStore } from '@/lib/store';
 import AttendanceSummaryPanel from '@/components/admin/AttendanceSummaryPanel';
 import ConfirmedDecisionToast from '@/components/admin/ConfirmedDecisionToast';
@@ -30,10 +30,12 @@ const getResultStatusFromAgenda = (agenda) => {
     return 'normal';
 };
 
-export default function VoteControl({ compact = false, commission = false, live, onStep, onPrepareResult }) {
+export default function VoteControl({ ref, compact = false, agendaId, live, onStep, onPrepareResult }) {
     const { state, actions } = useStore();
     const { updateAgenda, setDeclarationEditMode, setAgendaTypeLock, moveAgendaSelection } = actions;
-    const { members, attendance, agendas, currentAgendaId, voteData, mailElectionVotes } = state;
+    const { members, attendance, agendas, voteData, mailElectionVotes } = state;
+    const commission = state.role === 'commission';
+    const currentAgendaId = agendaId ?? state.currentAgendaId;
     const correcting = state.role === 'admin' && isCorrectionFor(live ?? state.projectorData?.program, currentAgendaId);
     const [confirmReadyAgendaId, setConfirmReadyAgendaId] = useState(null);
     const [localVoteDraft, setLocalVoteDraft] = useState({
@@ -242,6 +244,15 @@ export default function VoteControl({ compact = false, commission = false, live,
         updateAgenda,
         setConfirmReadyAgendaId
     });
+    useImperativeHandle(ref, () => ({
+        canLeave() {
+            if (isConfirmed || (!isLocalDirty && !isEditingDeclaration && resultDraft.agendaId !== currentAgendaId)) return true;
+            if (!window.confirm('이 안건에 저장하지 않은 내용이 있습니다. 입력 내용을 버리고 이동할까요?')) return false;
+            if (isEditingDeclaration) setDeclarationEditMode(currentAgendaId, false, isAutoCalc);
+            return true;
+        }
+    }));
+
     if (!currentAgenda || currentAgenda.type === 'folder') return <div className="p-10 text-center">안건을 선택해주세요.</div>;
     const handleResultStatusChange = (status) => {
         setResultDraft((prev) => ({

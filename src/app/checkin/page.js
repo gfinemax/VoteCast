@@ -651,11 +651,11 @@ function CheckInSession() {
                                     {displayMeetingStatusLabel}
                                 </span>
                                 {state.role === 'admin' && <Link
-                                    href="/admin"
+                                    href="/studio"
                                     className="hidden md:inline-flex shrink-0 items-center gap-1.5 rounded-full border border-blue-200 bg-blue-50 px-3 py-1.5 text-xs font-bold text-blue-700 transition-colors hover:border-blue-300 hover:bg-blue-100 hover:text-blue-800"
                                 >
                                     <Settings size={14} />
-                                    총회관리자
+                                    총회 운영
                                 </Link>}
                             </div>
                         ) : (

@@ -23,7 +23,7 @@
 }
 .vc-head {
   flex: none;
-  gap: clamp(10px, 1.5vw, 35px);
+  gap: clamp(8px, 1vw, 20px);
   border-bottom: 1px solid var(--line);
   padding: 0 var(--space);
   min-height: clamp(58px, 6.8vh, 76px);
@@ -32,7 +32,9 @@
 }
 .vc-brand { font-family: Arial,sans-serif; font-size: 24px; font-weight: 700; letter-spacing: -.035em; }
 .vc-brand span { display: grid; place-items: center; border-radius: 8px; background: #105aff; color: white; width: 30px; height: 30px; }
-.vc-meeting { font-size: clamp(16px,1.32vw,24px); font-weight: 600; width: 21vw; max-width: 25vw; min-width: 100px; text-overflow: ellipsis; border-left: 1px solid var(--line); padding-left: var(--space); }
+.vc-role { display:flex; align-items:center; gap:8px; font-size:12px; font-weight:600; color:#1754b8; }
+.vc-role span { font-size:15px; color:#334155; }
+.vc-meeting { font-size: clamp(16px,1.32vw,24px); font-weight: 600; width: 20vw; max-width: 25vw; flex-shrink: 1; min-width: 100px; text-overflow: ellipsis; border-left: 1px solid var(--line); padding-left: var(--space); }
 .vc-session { gap: 14px; margin: auto; }
 .vc-dot { display: inline-flex; gap: 6px; align-items: center; font-size: 12px; font-weight: 600; background: #edf2f9; padding: 4px 10px; border-radius: 99px; color:#475569; }
 .vc-dot:before { content:""; width:7px; height:7px; border-radius:50%; background:currentColor; }
@@ -117,6 +119,9 @@
   .vc-inspector section:last-child { padding-top:6px; }
   .vc-next { padding:9px; }
   .vc-next > div:first-child { margin-bottom:6px; }
+}
+@media(max-width:1390px) {
+  .vc-role span { display:none; }
 }
 @media(max-width:1250px) {
   .vc-head nav a span { display:none; }

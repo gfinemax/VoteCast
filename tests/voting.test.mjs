@@ -157,12 +157,17 @@ test('meeting-specific exclusions and ballot issuance are respected', () => {
 test('operator access uses only assigned application metadata', () => {
     for (const role of ['admin', 'checkin', 'commission', 'projector']) {
         const user = { app_metadata: { votecast_role: role } };
-        assert.equal(homeFor(user), '/' + role);
+        const studio = role === 'admin' || role === 'commission';
+        assert.equal(homeFor(user), studio ? '/studio' : '/' + role);
+        assert.equal(canAccess(user, 'studio'), studio);
         assert.equal(canAccess(user, 'admin'), role === 'admin');
         assert.equal(canAccess(user, role), true);
     }
     assert.equal(canAccess({ user_metadata: { votecast_role: 'admin' } }, 'admin'), false);
     assert.equal(canAccess(null, 'commission'), false);
+    assert.equal(canAccess(null, 'studio'), false);
+    assert.equal(canAccess({ app_metadata: { votecast_role: 'studio' } }, 'studio'), false);
+    assert.equal(canAccess({ user_metadata: { votecast_role: 'admin' } }, 'studio'), false);
 });
 
 test('vote validation rejects overflow and invalid values, majority threshold holds at boundaries', () => {

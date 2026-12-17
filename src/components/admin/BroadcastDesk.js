@@ -31,6 +31,31 @@ function PageControls({ page, max, change, disabled }) {
     </div>;
 }
 
+export function ProgramMonitor({ meeting, live, feed, offline, connected, onPageCount, windowControls, children }) {
+    const [expanded, setExpanded] = useState(false);
+    const published = connected && !offline && !!feed;
+    const status = offline ? '연결 끊김' : published ? 'LIVE' : feed ? '대기' : '연결 중';
+    return <>
+        <div className="vc-monitor-head vc-row">
+            <Monitor size={20}/><h2 className="font-semibold">현재 송출 화면</h2>
+            <span className={published?'vc-dot on':'vc-dot'} role="status">{status}</span>
+            {windowControls}
+        </div>
+        <div className="vc-stage"><div className={'vc-screen '+(published?'vc-active':'')}>
+            {feed ? <ProgramScreen program={live} stats={feed.displayStats} onPageCount={onPageCount}/> :
+                <p className="grid h-full place-items-center bg-slate-950 text-sm">
+                    {offline ? '송출 화면을 불러오지 못했습니다.' : '송출 화면을 불러오는 중입니다.'}
+                </p>}
+        </div></div>
+        <div className="vc-row vc-screen-foot">
+            <span className="min-w-0 flex-1 truncate">{live.meeting && live.meeting!==meeting?.title ? live.meeting+' · ' : ''}{live.label || live.title}</span>
+            {children}
+            {feed && <button aria-label="송출 화면 확대" onClick={()=>setExpanded(true)}><Maximize2 size={16}/></button>}
+        </div>
+        {expanded && feed && <ScreenDialog program={live} stats={feed.displayStats} close={()=>setExpanded(false)}/>}
+    </>;
+}
+
 export default function BroadcastDesk({ meeting, rows, selected, work, live, feed, offline, connected, projector, onPrepare, onPublished }) {
     const {actions,state} = useStore();
     const [pageOverride,setPage] = useState(null);
@@ -38,7 +63,7 @@ export default function BroadcastDesk({ meeting, rows, selected, work, live, fee
     const [previewCount,setPreviewCount] = useState(null);
     const [media,setMedia] = useState(null);
     const [error,setError] = useState('');
-    const [zoom,setZoom] = useState(null);
+    const [zoom,setZoom] = useState(false);
     const [busy,setBusy] = useState(false);
     const sending = useRef(false);
     const page = pageOverride && pageOverride.id===selected?.id && pageOverride.src===selected.src &&
@@ -48,7 +73,6 @@ export default function BroadcastDesk({ meeting, rows, selected, work, live, fee
     const nextMax = previewCount?.src === preview?.src ? previewCount?.count : 0;
     const onLiveCount = usePageCount(live.src,setLiveCount);
     const onPreviewCount = usePageCount(preview?.src,setPreviewCount);
-    const liveStats = feed?.displayStats;
     const previewStats = preview?.kind==='quorum' || showsQuorumFooter(preview)
         ? quorumPreview(state,meeting,selected.agenda) : null;
     const external = preview?.kind==='video' || preview?.kind==='image';
@@ -56,7 +80,6 @@ export default function BroadcastDesk({ meeting, rows, selected, work, live, fee
     const mediaMessage = media?.src===preview?.src ? '자료를 불러올 수 없습니다' : '자료를 확인하는 중입니다';
     const resultLocked = selected?.kind==='result' && !preview;
     const supported = feed?.broadcastVersion===1;
-    const published = connected && !offline && feed;
     const locked = !supported || busy || offline || !!state.dataConnectionError;
     const label = selected?.agenda ? selected.agenda.title+' · '+selected.label : selected?.label;
     const slides = selected?.section==='reports'
@@ -130,9 +153,7 @@ export default function BroadcastDesk({ meeting, rows, selected, work, live, fee
     },[]);
 
     return <main className="vc-desk">
-        <div className="vc-monitor-head vc-row">
-            <Monitor size={20}/><h2 className="font-semibold">현재 송출 화면</h2>
-            <span className={published?'vc-dot on':'vc-dot'}>{published?'LIVE':offline?'연결 끊김':'대기'}</span>
+        <ProgramMonitor {...{ meeting, live, feed, offline, connected }} onPageCount={onLiveCount} windowControls={<>
             <button className="vc-dark ml-auto" onClick={()=>{
                 if (!projector.openProjectorWindow()) setError('팝업을 허용한 뒤 다시 시도하세요.');
                 else setError('');
@@ -140,17 +161,11 @@ export default function BroadcastDesk({ meeting, rows, selected, work, live, fee
             {connected && <button className="vc-dark" aria-label="송출창 모두 닫기" title="송출창 모두 닫기" onClick={()=>{
                 if(confirm('연결된 송출창을 모두 닫을까요?')) projector.closeProjectorWindows();
             }}><X size={16}/></button>}
-        </div>
-        <div className="vc-stage"><div className={'vc-screen '+(published?'vc-active':'')}>
-            <ProgramScreen program={live} stats={liveStats} onPageCount={onLiveCount}/>
-        </div></div>
-        <div className="vc-row vc-screen-foot">
-            <span className="min-w-0 flex-1 truncate">{live.meeting && live.meeting!==meeting?.title ? live.meeting+' · ' : ''}{live.label || live.title}</span>
+        </>}>
             {correctedResult && <button className="vc-send" disabled={locked} title={correctedResult.title}
                 onClick={()=>send(correctedResult)}><Play size={15}/>정정 결과 송출</button>}
             {live.kind==='slides' && <PageControls page={live.page} max={liveMax} disabled={locked} change={moveLive}/>}
-            <button aria-label="송출 화면 확대" onClick={()=>setZoom('live')}><Maximize2 size={16}/></button>
-        </div>
+        </ProgramMonitor>
         {(error || offline || !supported || outdated) && <div className="vc-alert" role="alert">
             {offline ? '송출 연결 확인 필요 · 네트워크와 배포 가이드의 DB 설정을 확인하세요.' : !supported ? feed ? '송출 DB 업데이트 필요 · 배포 가이드의 방송 화면 SQL을 적용하세요.' : '송출 정보를 확인하는 중입니다.'
                 : error || '송출 중인 결과와 현재 확정본이 다릅니다. 송출 화면을 확인하세요.'}
@@ -162,7 +177,7 @@ export default function BroadcastDesk({ meeting, rows, selected, work, live, fee
                 <button aria-label="다음 순서" disabled={!selected || rows.indexOf(selected)>=rows.length-1} onClick={()=>select(rows[rows.indexOf(selected)+1])}><ChevronRight size={17}/></button>
             </div>
             <div className="vc-preview">
-                <button className="vc-thumb" aria-label="다음 화면 확대" disabled={!preview} onClick={()=>setZoom('next')}>
+                <button className="vc-thumb" aria-label="다음 화면 확대" disabled={!preview} onClick={()=>setZoom(true)}>
                     {preview ? <ProgramScreen program={preview} stats={previewStats} preview onPageCount={onPreviewCount}
                         onMedia={ok=>setMedia({src:preview.src,ok})}/> : <Lock size={19}/>}
                 </button>
@@ -182,7 +197,7 @@ export default function BroadcastDesk({ meeting, rows, selected, work, live, fee
             <button disabled={locked} onClick={()=>send({kind:'blank',label:'화면 가림'},false)}><MonitorOff/>화면 가림</button>
         </div>
         <div className="relative"><AudioPlayer/></div>
-        {zoom && <ScreenDialog program={zoom==='live'?live:preview} stats={zoom==='live'?liveStats:previewStats} preview={zoom==='next'} close={()=>setZoom(null)}/>}
+        {zoom && preview && <ScreenDialog program={preview} stats={previewStats} preview close={()=>setZoom(false)}/>}
     </main>;
 }
 
