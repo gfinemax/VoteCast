@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { certificateDraft, decisionDeclaration, currentCertificate, checkSheet, openingSummary } from '../src/lib/committee.js';
-import { mixedBallotGroup, mailProblem } from '../src/lib/electionManagement.js';
+import { electionGroups, isSecretElection, mixedBallotGroup, mailPayload, mailProblem, mailStatus } from '../src/lib/electionManagement.js';
 import { deriveBallots } from '../src/lib/storeWrittenVoteReconciliation.js';
 import { writtenReport, writtenCells } from '../src/lib/writtenCounting.js';
 import { getElectionAgendaValidationStats } from '../src/lib/voteCalculations.js';
@@ -86,4 +86,29 @@ test('secret and signed agendas can coexist without individual secret choices',(
     const audit=buildTallyAudit({...state,...resolved});
     assert.deepEqual(audit.memberRows[0].issues,[]);
     assert.equal(audit.agendaResults[1].result,'대기');
+});
+
+test('secret mail registration counts participants only, without inflating opening quorum or exposing stale answers',()=>{
+    const elections=[2,3,4].map(id=>({id,order_index:id,type:'election',title:'감사 후보 · '+id,secret_ballot:true}));
+    const state={meetingId:1,agendas:[{id:1,type:'folder',order_index:1},...elections],
+        members:[1,2,3,4].map(id=>({id})), writtenVotes:[], voteData:{},
+        attendance:[null,'written','direct','proxy'].map((type,i)=>({id:i+1,member_id:i+1,meeting_id:1,type,has_election:i!==3})),
+        mailElectionVotes:[]};
+    assert.equal(isSecretElection(elections),true);
+    assert.equal(isSecretElection([]),false);
+    assert.equal(isSecretElection([...elections,{secret_ballot:false}]),false);
+    const groups=electionGroups(elections);
+    const audit=buildTallyAudit(state);
+    assert.equal(audit.meetingStats.total,3);
+    assert.equal(audit.meetingStats.election,3);
+    assert.equal(mailStatus(audit.memberRows[0],groups),'접수 완료');
+    assert.equal(mailStatus(audit.memberRows[2],groups),'본인 참석');
+    assert.deepEqual(mailPayload(audit.memberRows[0],1,{2:'yes',3:'no'}).electionVotes,[]);
+    assert.deepEqual(deriveBallots(state).ballotErrors,{});
+    state.mailElectionVotes=[{meeting_id:1,member_id:4,agenda_id:2,choice:'yes'}];
+    const stale=buildTallyAudit(state);
+    assert.equal(stale.memberRows[3].electionVotes[0].choice,null);
+    assert.equal(stale.agendaResults[0].attendanceCount,3);
+    assert.equal(stale.agendaResults[0].final.yes,0);
+    assert.ok(deriveBallots(state).ballotErrors[2]);
 });

@@ -19,12 +19,18 @@ export function inspectCount(row, server, draft, elections, sourceError) {
     const complete = Object.keys(columns).every(key => /^\d{1,8}$/.test(String(values[key])));
     const counts = complete ? Object.fromEntries(Object.keys(columns).map(key => [key,Number(values[key])])) : null;
     const total = frozen ? row.attendanceCount : stats.total;
-    const votes = frozen ? row.final : counts && Object.fromEntries(choices.map(k => [k,counts[k]+fixed[k]]));
+    const combinedElection = isElection && agenda.secret_ballot;
+    // Never add a named mail subtotal to a count of the whole ballot box.
+    const inconsistent = combinedElection && (stats.onsite!==total || stats.direct+stats.fixedAttendanceCount!==total ||
+        choices.some(k=>fixed[k]!==0) || !stats.complete || sourceError);
+    const votes = frozen ? row.final : counts && !inconsistent && Object.fromEntries(choices.map(k => [k,counts[k]+fixed[k]]));
     const diff = votes && choices.reduce((sum,k)=>sum+votes[k],0)-total;
     const formatError = !counts ? '입력 필요' : counts.invalid>counts.abstain ? '무효 수 초과'
         : counts.issued!==counts.returned ? '교부·회수 불일치'
-        : counts.returned!==stats.onsite || counts.yes+counts.no+counts.abstain!==counts.returned ? '현장 합계 불일치' : '';
-    const sourceIssue = !stats.complete || sourceError ? (isElection?'우편':'서면')+' 원본 확인' : '';
+        : counts.returned!==stats.onsite || counts.yes+counts.no+counts.abstain!==counts.returned ?
+            (agenda.secret_ballot?'통합 개표 합계 불일치':'현장 합계 불일치') : '';
+    const sourceIssue = inconsistent ? '비밀투표 참여 인원과 기명 응답 유무를 확인하세요.' :
+        !stats.complete || sourceError ? (isElection?'우편':'서면')+' 원본 확인' : '';
     const outdated = server.revision!==agenda.vote_revision;
     const issue = frozen ? '' : outdated ? '동기화 대기' : stale ? '변경된 자료 확인' : sourceIssue ||
         (!server.quorum ? '정족수 미달' : (counts || draft) && formatError) || (diff ? '합계 불일치' : '');
@@ -37,7 +43,7 @@ export function inspectCount(row, server, draft, elections, sourceError) {
     const passed = votes && calculateAgendaPass(votes.yes,total,special);
     const resultLabel = frozen ? row.result : !votes || issue ? '' : isElection
         ? getElectionResultLabel(agenda,votes.yes,total,elections) : passed ? '가결' : '부결';
-    const submission = draft && !stale && !outdated && !formatError && !frozen &&
+    const submission = draft && !stale && !outdated && !inconsistent && !formatError && !frozen &&
         {basis:server.basis,seq:server.seq,counts};
     let decision = null;
     if (!frozen && !draft && !issue && (server.matched || server.chairSubmitted) && counts) {

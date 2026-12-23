@@ -6,7 +6,7 @@ import { useStore } from '@/lib/store';
 import { supabase } from '@/lib/supabase';
 import { electionMode, generalLabels, electionLabels, initialAdmissionVotes, isNamedApprovalGroup, projectedStats, proxyOf, proxyKey, rosterFilters } from '@/lib/admissionRoster';
 import { isElectionModeAllowedForMeetingType } from '@/lib/voteCalculations';
-import { electionGroups, mailProblem } from '@/lib/electionManagement';
+import { electionGroups, isSecretElection, mailProblem, secretMailNotice } from '@/lib/electionManagement';
 import { meetingReportStats, quorumReport } from '@/lib/quorum';
 
 const mailLabels = {yes:'찬성',no:'반대',abstain:'기권'};
@@ -39,6 +39,7 @@ function AdmissionEditor({row,meeting,report,enabled,done,close}) {
     const duplicate=name.trim() && [...report.byMember.values()].some(r=>r.member_id!==id && proxyKey(proxyOf(r))===proxyKey(name));
     const counted=record?.type==='written' && state.writtenVotes.some(v=>v.meeting_id===meeting.id && v.member_id===id);
     const named=elections.filter(a=>!a.secret_ballot);
+    const secret=isSecretElection(elections);
     const problem=!type || !mode ? '일반 안건 참석과 선거 참여 방식을 각각 선택하세요.' :
         type==='none' && mode==='none' ? '참석 또는 선거 참여를 선택하세요.' :
         type==='proxy' && !name.trim() ? '대리인 성명을 입력하세요.' :
@@ -56,7 +57,8 @@ function AdmissionEditor({row,meeting,report,enabled,done,close}) {
         const warning=[row.label,record && '기존  '+description(record),
             cancel?'일반 참석과 선거 참여를 모두 취소합니다.':'저장  '+description({type:payload.meetingType,
                 proxy_name:payload.proxyName,has_election:mode!=='none',ballot_issued:payload.ballotIssued}),
-            removingMail && '기존 우편투표 참여와 저장된 응답도 삭제됩니다.',
+            removingMail && (secret ? '우편투표 참여를 취소합니다. 원본 회수와 중복 교부 여부를 확인하세요.' : '기존 우편투표 참여와 저장된 응답도 삭제됩니다.'),
+            !cancel && mode==='mail' && secret && '비밀투표 · 우편투표 참여만 기록합니다. 현장 투표용지를 중복 교부하지 마세요.',
             !cancel && mode==='mail' && named.length>0 && [
                 '우편투표 원본과 후보별 응답을 대조하세요.',
                 ...named.map(a=>a.title+' · '+mailLabels[votes[a.id]])
@@ -87,7 +89,8 @@ function AdmissionEditor({row,meeting,report,enabled,done,close}) {
             {type==='proxy' && !!elections.length && <p>대리인에게 선거 투표용지를 교부하지 마세요. 우편투표는 조합원 본인의 제출분입니다.</p>}
             {mode==='onsite' && <label><input type="checkbox" checked={issued} onChange={e=>setIssued(e.target.checked)}/> 선거 투표용지 교부 완료</label>}
             {mode==='mail' && <>
-                {elections.length>named.length && <p>비밀투표는 참여만 기록하며 개인별 선택을 저장하지 않습니다.</p>}
+                {secret ? <p className="cm-help">{secretMailNotice}</p> :
+                    elections.length>named.length && <p>비밀투표는 참여만 기록하며 개인별 선택을 저장하지 않습니다.</p>}
                 {!record && groups.some(isNamedApprovalGroup) && <p className="cm-help">기명 찬반투표는 ‘찬성’이 기본값입니다. 우편투표 원본과 다른 응답은 수정하세요.</p>}
                 {named.map(a=><Choices key={a.id} label={a.title} options={mailLabels} value={votes[a.id]}
                     select={choice=>setVotes({...votes,[a.id]:choice})}/>)}
@@ -180,6 +183,8 @@ export default function AdmissionTable({rows,admissions,filter,setFilter,meeting
     const latest=new Map(events.filter(e=>e.record).map(e=>[e.record,e]));
     const members=new Set(events.map(e=>e.member));
     const enabled=canManage && admission && !blocked;
+    const secret=isSecretElection(meeting.items.filter(a=>a.type==='election'));
+    const mailCount=admissions.filter(r=>r.election==='mail').length;
     function printDetails() {
         const roster=rows.map(r=>{
             const event=latest.get(String(r.record?.id));
@@ -193,6 +198,7 @@ export default function AdmissionTable({rows,admissions,filter,setFilter,meeting
             <div className="cm-group">{['전체 접수 관리','서면 일괄 접수'].map((label,i)=>
                 <button key={label} aria-pressed={quick===!!i} onClick={()=>setQuick(!!i)}>{label}</button>)}</div>
             <span>{rows.length}명 표시 · 선거 참여 {report.stats.election}명</span>
+            {secret && <span>비밀투표 · 우편 {mailCount}명 · 현장 {report.stats.election-mailCount}명</span>}
             <button className="cm-btn ml-auto" disabled={blocked || !rows.length} onClick={printDetails}>성원 상세 명부 인쇄</button>
         </div>
         <RosterFilters {...{admissions,filter,setFilter}}/>
@@ -212,7 +218,8 @@ export default function AdmissionTable({rows,admissions,filter,setFilter,meeting
                     <td>{r.type==='none' ? (r.record?'미참석':'미접수') : <span className="cm-type-badge">{generalLabels[r.type]}</span>}
                         {r.type==='written' && <WrittenProgress report={report} id={r.id}/>}</td>
                     <td>{r.proxy || (!r.issue && '—')}{r.issue && <strong className="text-red-700">{r.issue}</strong>}</td>
-                    <td>{r.category==='electionOnly'?<span className="cm-type-badge">{electionLabels[r.election]}</span>:electionLabels[r.election]}</td>
+                    <td>{r.category==='electionOnly'?<span className="cm-type-badge">{electionLabels[r.election]}</span>:electionLabels[r.election]}
+                        {secret && r.election==='mail' && <small>비밀 · 접수 완료</small>}</td>
                     <td>{operator(e)}<small>{time(e?.at || r.record?.created_at)}</small>
                         {members.has(r.id) && <button className="text-blue-700 underline" onClick={()=>setSelected({...r,history:true})}>이력 보기</button>}</td>
                     <td>{quick ? <button className="cm-btn" disabled={blocked || !admission || r.disabled} onClick={r.select}>{r.detail}</button> :

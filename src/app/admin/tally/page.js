@@ -819,8 +819,8 @@ function MatrixTab({ audit, finalResults = audit.agendaResults }) {
                                                         </div>
                                                         <div className="space-y-0.5 text-left">
                                                             {renderVoteSourceRow('최종', result?.final, 'text-slate-900')}
-                                                            {renderVoteSourceRow(fixedLabel, result?.fixed, 'text-indigo-600')}
-                                                            {renderVoteSourceRow('현장', result?.onsite, 'text-cyan-700')}
+                                                            {!agenda.secret_ballot && renderVoteSourceRow(fixedLabel, result?.fixed, 'text-indigo-600')}
+                                                            {renderVoteSourceRow(agenda.secret_ballot?'통합':'현장', result?.onsite, 'text-cyan-700')}
                                                             <div className={`mt-0.5 flex items-center justify-between gap-1 rounded px-0.5 ${auditGap > 0 ? 'bg-amber-50 font-black text-amber-700' : 'font-semibold text-slate-400'}`}>
                                                                 <span>차이</span>
                                                                 <span>{formatNumber(auditGap)}</span>
@@ -850,8 +850,8 @@ function MatrixTab({ audit, finalResults = audit.agendaResults }) {
                                                         </div>
                                                         <div className="space-y-0.5 text-left">
                                                             {renderVoteSourceRow('최종', result?.final, 'text-indigo-800')}
-                                                            {renderVoteSourceRow(fixedLabel, result?.fixed, 'text-indigo-600')}
-                                                            {renderVoteSourceRow('현장', result?.onsite, 'text-cyan-700')}
+                                                            {!agenda.secret_ballot && renderVoteSourceRow(fixedLabel, result?.fixed, 'text-indigo-600')}
+                                                            {renderVoteSourceRow(agenda.secret_ballot?'통합':'현장', result?.onsite, 'text-cyan-700')}
                                                             <div className={`mt-0.5 flex items-center justify-between gap-1 rounded px-0.5 ${auditGap > 0 ? 'bg-amber-50 font-black text-amber-700' : 'font-semibold text-slate-400'}`}>
                                                                 <span>차이</span>
                                                                 <span>{formatNumber(auditGap)}</span>

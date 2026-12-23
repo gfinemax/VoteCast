@@ -38,6 +38,10 @@ export function positionError({ position, seats, method }) {
     return '';
 }
 
+// Use only election agendas here. A meeting can have signed resolutions and a secret election.
+export const isSecretElection = elections => elections.length>0 && elections.every(a=>a.secret_ballot===true);
+export const secretMailNotice = '비밀투표 · 우편투표 참여만 기록합니다. 신원과 분리한 투표지는 현장표와 섞어 개표하세요.';
+
 export function mixedBallotGroup(groups) {
     return groups.find(({candidates})=>candidates.some(c=>c.agenda.secret_ballot)
         && candidates.some(c=>!c.agenda.secret_ballot));

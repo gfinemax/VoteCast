@@ -15,7 +15,7 @@ import {
     normalizeAgendaType,
     sanitizeElectionModeForMeetingType
 } from '@/lib/store';
-import { electionGroups, mailProblem } from '@/lib/electionManagement';
+import { electionGroups, isSecretElection, mailProblem, secretMailNotice } from '@/lib/electionManagement';
 import {
     getElectionChoiceLabel,
     getElectionRule,
@@ -898,7 +898,8 @@ function CheckInSession() {
                                     </p>
                                 )}
 
-                                {hasElectionAgenda && checkInForm.electionMode === 'mail' && (
+                                {hasElectionAgenda && checkInForm.electionMode === 'mail' && (isSecretElection(electionAgendas) ?
+                                    <p className="rounded-lg bg-indigo-50 p-3 text-sm text-indigo-900">{secretMailNotice}</p> :
                                     <section className="space-y-3">
                                         <div className="flex items-center justify-between gap-3">
                                             <div>

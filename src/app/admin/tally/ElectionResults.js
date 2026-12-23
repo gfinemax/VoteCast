@@ -63,7 +63,8 @@ export default function ElectionResults({ meetingId, rankings, onTab, confirmati
                     <tbody>{item.rows.map(r => <tr key={r.id} className="border-t border-slate-100">
                         <td className="p-3 font-bold">{r.rank ? r.rank + '위' : '–'}</td>
                         <td className="p-3 text-left font-semibold">{r.title}<span className="ml-2 text-xs font-normal text-slate-500">{r.frozen ? '확정' : '집계 중'}</span></td>
-                        <td className="p-3">{r.fixed.yes}</td><td className="p-3">{r.onsite.yes}</td>
+                        {r.agenda.secret_ballot ? <td className="p-3 text-indigo-800" colSpan={2}>무기명 통합</td> :
+                            <><td className="p-3">{r.fixed.yes}</td><td className="p-3">{r.onsite.yes}</td></>}
                         <td className="p-3 text-base font-bold text-blue-700">{r.final.yes}표</td>
                         <td className="p-3">{r.attendanceCount}명</td>
                         <td className="p-3">{r.prediction}</td>

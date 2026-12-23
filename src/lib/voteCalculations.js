@@ -418,7 +418,7 @@ export const getElectionAgendaValidationStats = ({
 
     const actualMailVoteIds = new Set(agenda.secret_ballot ? expectedMailVoteIds : []);
     mailElectionVotes.forEach((vote) => {
-        if (vote?.agenda_id !== agenda.id) return;
+        if (agenda.secret_ballot || vote?.agenda_id !== agenda.id) return;
         if (activeMemberIdSet && !activeMemberIdSet.has(vote.member_id)) return;
         // QR desks receive only the presence of a valid mail vote, not its choice.
         if (vote?.recorded !== true && !['yes', 'no', 'abstain'].includes(vote?.choice)) return;

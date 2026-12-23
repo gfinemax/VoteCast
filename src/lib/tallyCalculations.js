@@ -273,7 +273,7 @@ export const buildTallyAudit = ({
         const electionVotes = electionAgendas.map((agenda) => ({
             agendaId: agenda.id,
             agenda,
-            choice: mailElectionVoteLookup.get(`${member.id}:${agenda.id}`) || null
+            choice: agenda.secret_ballot ? null : mailElectionVoteLookup.get(`${member.id}:${agenda.id}`) || null
         }));
         const issues = [];
 

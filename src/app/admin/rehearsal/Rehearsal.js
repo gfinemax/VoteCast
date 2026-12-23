@@ -390,7 +390,7 @@ function CountPanel({row,practice,save,audit,error,preview,decide}) {
         !row.quorumSatisfied?'의결 정족수 미달입니다.':'');
     return <>
         <h3 className="font-semibold">{row.title}</h3>
-        {agenda.secret_ballot ? <p>비밀투표입니다. 모든 표를 섞어 현장 집계에 입력하세요.</p> :
+        {agenda.secret_ballot ? <p>비밀투표입니다. 신원과 분리한 투표지를 섞어 한 번만 집계하세요.</p> :
             fixed.length>0 && <fieldset disabled={locked} className="rounded-lg bg-slate-50 p-3">
                 <div className="flex flex-wrap items-center gap-2">
                     <strong className="mr-auto">{row.fixedLabel} {fixed.length}명</strong>
@@ -404,7 +404,7 @@ function CountPanel({row,practice,save,audit,error,preview,decide}) {
                     </label>)}</div>
             </fieldset>}
         <fieldset disabled={locked} className="grid grid-cols-3 gap-3">
-            <legend className="mb-2 font-semibold">현장 집계 · 대상 {agenda.secret_ballot ? row.attendanceCount : isElection ? audit.meetingStats.election-fixed.length : audit.meetingStats.direct+audit.meetingStats.proxy}명</legend>
+            <legend className="mb-2 font-semibold">{agenda.secret_ballot?'무기명 통합 개표':'현장 집계'} · 대상 {agenda.secret_ballot ? row.attendanceCount : isElection ? audit.meetingStats.election-fixed.length : audit.meetingStats.direct+audit.meetingStats.proxy}명</legend>
             {choices.map((key,i)=><label className="min-w-0" key={key}>{labels[i]}
                 <input type="number" className={field+' mt-1 w-full'} min="0" step="1" value={onsite[key] || ''} placeholder="0" onChange={e=>count(key,e.target.value)}/>
                 <span className="mt-1 block text-xs text-slate-500">합계 {final[key]}표</span>

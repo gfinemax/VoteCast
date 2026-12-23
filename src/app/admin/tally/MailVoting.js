@@ -5,7 +5,7 @@ import { Mail, Search } from 'lucide-react';
 import { useStore } from '@/lib/store';
 import { getMeetingAdmissionStatus } from '@/lib/storeHelpers';
 import { getElectionChoiceLabel, isChairContestAgenda } from '@/lib/electionRules';
-import { mailPayload, mailProblem, mailStatus } from '@/lib/electionManagement';
+import { isSecretElection, mailPayload, mailProblem, mailStatus, secretMailNotice } from '@/lib/electionManagement';
 import { ATTENDANCE_TYPE_LABELS } from '@/lib/tallyCalculations';
 import { ElectionDialog, field, primary, secondary } from './ElectionSetup';
 
@@ -25,6 +25,8 @@ export default function MailVoting({ audit, groups, onTab }) {
     const { meetingId, electionAgendas, memberRows } = audit;
     if (!electionAgendas.length) return <button className={secondary} onClick={() => onTab('setup')}>선거 안건을 먼저 등록하세요 →</button>;
     const open = meetingId === state.activeMeetingId && getMeetingAdmissionStatus(state.voteData, meetingId) === 'open';
+    const secret=isSecretElection(electionAgendas);
+    const named=electionAgendas.filter(a=>!a.secret_ballot);
     const rows = memberRows.map(row => ({ ...row, status: mailStatus(row, groups) }));
     const recorded = rows.filter(row => row.hasElection && row.attendanceType !== 'direct');
     const issues = rows.filter(row => row.status.endsWith('확인'));
@@ -54,7 +56,7 @@ export default function MailVoting({ audit, groups, onTab }) {
     }
     async function save() {
         if (busy || warning || problem || !target || target.attendanceType === 'direct') return;
-        if (!window.confirm(draft.name + ' 조합원의 우편투표를 저장할까요? 기존 총회 참석 방식은 유지됩니다.')) return;
+        if (!window.confirm(draft.name + (secret ? ' 조합원의 우편투표 참여만 접수할까요?' : ' 조합원의 우편투표를 저장할까요?')+' 기존 총회 참석 방식은 유지됩니다.')) return;
         setBusy(true);
         try {
             const commit = target.record ? actions.replaceCheckInMember : actions.checkInMember;
@@ -69,10 +71,11 @@ export default function MailVoting({ audit, groups, onTab }) {
         <section className="rounded-xl border border-slate-200 bg-white p-5">
             <h2 className="flex items-center gap-2 text-lg font-bold"><Mail size={20}/>우편투표 관리</h2>
             <div className="mt-3 grid grid-cols-2 gap-3 sm:grid-cols-4">
-                {[['대상 조합원', rows.length], ['우편 접수', recorded.length], ['응답 완료', recorded.filter(r => r.status === '접수 완료').length], ['확인 필요', issues.length]].map(([label, value]) =>
+                {[['대상 조합원', rows.length], ['우편 접수', recorded.length], secret ? ['현장 참여',rows.filter(r=>r.hasElection && r.attendanceType==='direct').length] : ['응답 완료', recorded.filter(r => r.status === '접수 완료').length], ['확인 필요', issues.length]].map(([label, value]) =>
                     <div key={label} className="rounded-lg bg-slate-50 p-3 text-xs text-slate-600">{label}<b className="mt-1 block text-xl text-slate-900">{value}명</b></div>)}
             </div>
-            <p className="mt-3 text-sm text-slate-600">{open ? '본인 참석자는 우편투표와 중복 접수할 수 없습니다. 참석 방식 변경이나 접수 취소는 출석 접수에서 진행하세요.' : '접수가 닫혀 있어 응답 내역만 조회할 수 있습니다.'}</p>
+            {secret && <p className="mt-3 rounded-lg bg-indigo-50 p-3 text-sm text-indigo-900">{secretMailNotice}</p>}
+            <p className="mt-3 text-sm text-slate-600">{open ? '본인 참석자는 우편투표와 중복 접수할 수 없습니다. 참석 방식 변경이나 접수 취소는 출석 접수에서 진행하세요.' : '접수가 닫혀 있어 접수 내역만 조회할 수 있습니다.'}</p>
             {electionAgendas.some(a => a.vote_snapshot) && <p className="mt-2 text-sm text-amber-800">확정된 안건의 결과에는 이후 변경한 응답이 반영되지 않습니다.</p>}
         </section>
         <section className="rounded-xl border border-slate-200 bg-white p-4">
@@ -88,18 +91,19 @@ export default function MailVoting({ audit, groups, onTab }) {
             <div className="mt-3 max-h-[54vh] overflow-auto">
                 <table className="w-full whitespace-nowrap text-left text-sm">
                     <thead className="sticky top-0 bg-slate-50 text-xs text-slate-600"><tr>
-                        {['조합원', '총회 참석', '우편투표', '응답', '관리'].map(t => <th key={t} className="p-3">{t}</th>)}
+                        {['조합원', '총회 참석', '우편투표', ...(secret ? [] : ['기명 응답']), '관리'].map(t => <th key={t} className="p-3">{t}</th>)}
                     </tr></thead>
                     <tbody>{visible.map(row => {
-                        const count = row.electionVotes.filter(v => v.choice).length;
+                        const count = row.electionVotes.filter(v => !v.agenda.secret_ballot && v.choice).length;
                         const writable = open && row.attendanceType !== 'direct' && !state.dataConnectionError;
                         return <tr key={row.member.id} className="border-t border-slate-100">
                             <td className="p-3 font-semibold">{[row.member.unit, row.member.name].filter(Boolean).join(' · ')}</td>
                             <td className="p-3">{ATTENDANCE_TYPE_LABELS[row.attendanceType]}</td>
                             <td className={row.status.endsWith('확인') ? 'p-3 text-rose-700' : 'p-3'}>{row.status}</td>
-                            <td className="p-3">{count} / {electionAgendas.filter(a => !a.secret_ballot).length}</td>
-                            <td className="p-2"><button className={secondary} disabled={!count && !writable}
-                                onClick={() => edit(row)}>{writable ? count ? '응답 수정' : '우편 접수' : '내역 보기'}</button></td>
+                            {!secret && <td className="p-3">{count} / {named.length}</td>}
+                            <td className="p-2">{secret && (row.hasElection || !writable) ? '—' :
+                                <button className={secondary} disabled={!count && !writable}
+                                onClick={() => edit(row)}>{writable ? count ? '응답 수정' : '우편 접수' : '내역 보기'}</button>}</td>
                         </tr>;
                     })}</tbody>
                 </table>
@@ -109,7 +113,7 @@ export default function MailVoting({ audit, groups, onTab }) {
         {draft && <ElectionDialog title={draft.name + ' · 우편투표'} busy={busy} close={() => setDraft(null)}>
             <div className="space-y-4 p-5 text-sm">
                 <p className="font-semibold text-blue-700">{audit.meeting.title}</p>
-                {electionAgendas.map(agenda => agenda.secret_ballot ? <p key={agenda.id}>{agenda.title} · 비밀투표는 참여만 접수합니다.</p> : <fieldset key={agenda.id} disabled={!!warning || busy || target?.attendanceType === 'direct'}>
+                {secret ? <p>{secretMailNotice}</p> : electionAgendas.map(agenda => agenda.secret_ballot ? <p key={agenda.id}>{agenda.title} · 비밀투표는 참여만 접수합니다.</p> : <fieldset key={agenda.id} disabled={!!warning || busy || target?.attendanceType === 'direct'}>
                     <legend className="mb-2 font-semibold">{agenda.title}</legend>
                     <div className="grid grid-cols-3 gap-1 rounded-lg bg-slate-100 p-1">
                         {['yes','no','abstain'].map(c => <button key={c} aria-pressed={draft.choices[agenda.id] === c} onClick={() => choose(agenda,c)}
@@ -119,7 +123,7 @@ export default function MailVoting({ audit, groups, onTab }) {
                     </div>
                 </fieldset>)}
                 {(error || warning || problem) && <p role="alert" className="text-amber-800">{error || warning || problem}</p>}
-                {open && target?.attendanceType !== 'direct' && <button className={primary + ' w-full'} disabled={busy || !!warning || !!problem} onClick={save}>{busy ? '저장 중…' : '우편투표 저장'}</button>}
+                {open && target?.attendanceType !== 'direct' && <button className={primary + ' w-full'} disabled={busy || !!warning || !!problem} onClick={save}>{busy ? '저장 중…' : secret ? '우편 참여 접수' : '우편투표 저장'}</button>}
             </div>
         </ElectionDialog>}
     </div>;

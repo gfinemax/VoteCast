@@ -59,3 +59,22 @@ test('mail participates only in election totals, contests wait for a separate de
     const contest={...candidate,agenda:{...candidate.agenda,election_method:'plurality'}};
     assert.equal(inspectCount(contest,election,null,[contest.agenda]).decision.vote_snapshot.result,'PENDING');
 });
+
+test('secret election reconciles one combined count against mail plus onsite attendance',()=>{
+    const candidate={...row,type:'election',isElection:true,agenda:{vote_revision:2,secret_ballot:true,title:'감사 후보 (찬반투표) · A'}};
+    const stats={totalMembers:85,total:51,direct:34,fixedAttendanceCount:17,onsite:51,complete:true,fixed:{yes:0,no:0,abstain:0}};
+    const counts={issued:51,returned:51,yes:37,no:11,abstain:3,invalid:1};
+    const check=(patch={},values=counts,error)=>inspectCount(candidate,{...server,stats:{...stats,...patch},counts:values},null,[candidate.agenda],error);
+    const result=check();
+    assert.equal(result.issue,'');
+    assert.equal(result.diff,0);
+    assert.deepEqual(result.decision.vote_snapshot.votes,{yes:37,no:11,abstain:3});
+    assert.equal(result.decision.vote_snapshot.sheet.invalid,1);
+    assert.match(check({},{...counts,no:10}).issue,/통합 개표/);
+    for (const change of [{fixed:{yes:17,no:0,abstain:0}},{onsite:34},{direct:33},{complete:false}]) {
+        assert.equal(check(change).decision,null);
+        const draftResult=inspectCount(candidate,{...server,stats:{...stats,...change}},{...draft,values:counts},[candidate.agenda]);
+        assert.ok(!draftResult.submission);
+    }
+    assert.equal(check({},counts,'기명 응답 잔존').decision,null);
+});

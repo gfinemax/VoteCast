@@ -5,6 +5,8 @@ import { canDecide, canEnter, columns, duties, inspectCount } from '@/lib/countS
 import './countSheet.css';
 
 const triple = v => v ? [v.yes,v.no,v.abstain].join(' / ') : '—';
+const combinedLabel = stats => stats.fixedAttendanceCount==null ? stats.total+'명' :
+    '우편 '+stats.fixedAttendanceCount+'명 + 현장 '+stats.direct+'명 = '+stats.total+'명';
 function History({history,close}) {
     const dialog=useRef(null);
     useEffect(()=>{
@@ -40,6 +42,7 @@ function FieldReview({item,close,approve,disabled}) {
         <h2 id="cs-review-title">{row.title}</h2>
         <p>{item.contest?'득표 / 미선택':'찬성 / 반대'} / 기권·무효 순서로 원본과 대조하세요.</p>
         <dl>
+            {row.isElection && row.agenda.secret_ballot && <><dt>비밀투표</dt><dd>{combinedLabel(item.stats)}</dd></>}
             {!row.agenda.secret_ballot && <><dt>{row.isElection?'우편':'서면'}</dt><dd>{triple(fixed)}</dd></>}
             <dt>{row.agenda.secret_ballot?'통합 개표':'현장'}</dt><dd>{triple(values)}</dd>
             <dt>교부 / 회수 / 중 무효</dt><dd>{values.issued} / {values.returned} / {values.invalid}</dd>
@@ -49,7 +52,8 @@ function FieldReview({item,close,approve,disabled}) {
         <p>{row.thresholdLabel}</p>
         <strong>{item.contest?'득표 검산':'의결 결과'} · {resultLabel}</strong>
         <p>{item.decision.vote_snapshot.declaration}</p>
-        <label><input type="checkbox" checked={original} onChange={e=>setOriginal(e.target.checked)}/>개표 원본과 대조하였습니다.</label>
+        <label><input type="checkbox" checked={original} onChange={e=>setOriginal(e.target.checked)}/>
+            {row.isElection && row.agenda.secret_ballot?'우편·현장 수량을 확인하고 무기명 통합 개표 원본과 대조했습니다.':'개표 원본과 대조하였습니다.'}</label>
         <label><input type="checkbox" checked={witnessed} onChange={e=>setWitnessed(e.target.checked)}/>현장 선관위원이 화면의 표수를 검산하였습니다.</label>
         <div className="cs-line">
             <button onClick={close}>다시 입력</button>
@@ -70,7 +74,8 @@ function CountRow({item,editable,review,busy,change,save,show,decide,disconnecte
         <div className="cs-heading">
             <strong>{row.title}</strong>
             <small>{row.thresholdLabel}</small>
-            <small>{row.agenda.secret_ballot?'무기명 통합':row.isElection?'우편':'서면'} {triple(fixed)} · {row.agenda.secret_ballot?'개표':'현장'} 기준 {stats.onsite ?? total-fixed.yes-fixed.no-fixed.abstain}표</small>
+            <small>{row.agenda.secret_ballot ? '무기명 통합 · '+(row.isElection ? combinedLabel(stats) : total+'표') :
+                (row.isElection?'우편':'서면')+' '+triple(fixed)+' · 현장 기준 '+(stats.onsite ?? total-fixed.yes-fixed.no-fixed.abstain)+'표'}</small>
         </div>
         <div className="cs-numbers">
             {Object.entries(columns).map(([key,label])=><label key={key}>
@@ -89,6 +94,8 @@ function CountRow({item,editable,review,busy,change,save,show,decide,disconnecte
         </div>
         <div className="cs-sum">
             <strong>{triple(votes)}</strong>
+            {row.isElection && row.agenda.secret_ballot && votes && values.invalid!=null &&
+                <small>기권 {votes.abstain-values.invalid} · 무효 {values.invalid}</small>}
             <small>합계 {diff==null?'—':total+diff} / {total}표 {diff ? '('+(diff>0?'+':'')+diff+')':''}</small>
             {resultLabel && <b>{frozen?'':'예상 '}{resultLabel}</b>}
         </div>
@@ -127,9 +134,11 @@ export default function CountGrid({board,audit,ballotErrors,getHistory,save,busy
     const problems=items.filter(item=>item.issue || item.status==='검산 불일치');
     const done=items.filter(i=>i.row.frozen).length;
     const ready=items.filter(i=>i.decision).length;
-    const toSend=Object.fromEntries(items.filter(i=>i.submission).map(i=>[i.row.id,i.submission]));
+    const secretElections=items.filter(i=>i.row.isElection && i.row.agenda.secret_ballot);
+    const batch=filter==='secret'?secretElections:items;
+    const toSend=Object.fromEntries(batch.filter(i=>i.submission).map(i=>[i.row.id,i.submission]));
     const count=Object.keys(toSend).length;
-    const visible=filter==='issues'?problems:items.filter(i=>filter==='all' || (filter==='pending' && !i.row.frozen)
+    const visible=filter==='secret'?secretElections:filter==='issues'?problems:items.filter(i=>filter==='all' || (filter==='pending' && !i.row.frozen)
         || (filter==='election' && i.row.isElection) || (filter==='regular' && !i.row.isElection));
     function store(next) {
         setDrafts(next);
@@ -169,14 +178,17 @@ export default function CountGrid({board,audit,ballotErrors,getHistory,save,busy
     return <>
         <div className="cs-line cs-toolbar">
             <b>{sampleCounts && '리허설 · '}{duties[board.duty]}</b>
+            {secretElections.length>0 && <button aria-pressed={filter==='secret'} className={filter==='secret'?'cs-primary':''}
+                onClick={()=>setFilter(filter==='secret'?'all':'secret')}>비밀선거 통합 개표</button>}
             <span>{solo?'현장 검산 대기':'검산 완료'} {solo?items.filter(i=>i.server.chairSubmitted && !i.row.frozen && !drafts[i.row.id]).length:ready} · 확정 {done} / {items.length}</span>
             <select aria-label="안건 필터" value={filter} onChange={e=>setFilter(e.target.value)}>
                 <option value="all">전체 안건</option><option value="regular">일반 안건</option><option value="election">선거 후보</option>
+                {secretElections.length>0 && <option value="secret">비밀선거만</option>}
                 <option value="pending">미확정</option><option value="issues">확인 필요 ({problems.length})</option>
             </select>
             {sampleCounts && <button disabled={!blank.length || busy} onClick={fillSamples}>빈 행에 예시 표수 채우기</button>}
             {editable && <button className="cs-primary" disabled={!count || busy || disconnected}
-                onClick={()=>submit('submit',toSend)}>전체 중 입력 완료 {count}건 제출</button>}
+                onClick={()=>submit('submit',toSend)}>{filter==='secret'?'비밀선거':'전체'} 중 입력 완료 {count}건 제출</button>}
         </div>
         {!board.active && <p role="alert">권한이 변경된 담당자가 있습니다. 관리자가 계정을 다시 배정해 주세요.</p>}
         {editable && <p>{solo?'위원장이 표수를 입력하고 제출한 뒤, 옆 위원과 원본을 대조해 현장 검산을 진행하세요.':'두 위원이 각자 원본을 보고 입력합니다.'} Enter로 다음 칸에 이동하세요. 무효는 기권·무효 합계에 포함합니다. 표가 없는 칸에는 0을 입력하세요.
@@ -184,6 +196,10 @@ export default function CountGrid({board,audit,ballotErrors,getHistory,save,busy
         {review && !solo && <p>두 위원의 제출값이 일치하면 확정할 수 있습니다. 결과 송출은 관리자가 진행합니다.</p>}
         {solo && board.admin && <p>배정된 위원장이 입력하고 현장 검산 후 확정합니다. 확정한 결과는 총회 운영 화면에서 송출하세요.</p>}
         {board.duty==='observer' && <p>입력 담당자로 배정되지 않은 계정입니다. 검산 진행 상황만 볼 수 있습니다.</p>}
+        {visible.some(i=>i.row.isElection && i.row.agenda.secret_ballot) && <div className="cs-directory">
+            <b>비밀선거 · 우편과 현장 투표지 수를 각각 명부와 대조하세요.</b>
+            <p>신원과 분리해 섞은 전체 투표지를 후보별로 한 번씩 집계하세요. 교부·회수 수량에도 우편을 포함합니다. 우편표를 따로 더하지 마세요.</p>
+        </div>}
         <p>표수 순서　찬성 / 반대 / 기권·무효　·　경선은 득표 / 미선택 / 기권·무효</p>
         {warning && <p role="alert">{warning}</p>}
         {history && <History history={history} close={()=>setHistory(null)}/>}
