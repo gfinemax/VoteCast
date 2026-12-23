@@ -56,9 +56,17 @@ test('existing account or failed administrator lookup never starts signup',async
         assert.equal(calls.length,1);
     }
     const {run,calls}=fixture();
-    await assert.rejects(run({password:'short'}),/12자/);
     await assert.rejects(run({email:'invalid'}),/이메일/);
     assert.equal(calls.length,0);
+});
+
+test('chair signup rejects five characters and blank passwords, and passes six characters to Auth',async()=>{
+    const {run,calls}=fixture();
+    await assert.rejects(run({password:'short'}),/6자 이상/);
+    await assert.rejects(run({password:'      '}),/6자 이상/);
+    assert.equal(calls.length,0);
+    assert.deepEqual(await run({password:'Test6!'}),user);
+    assert.equal(calls.find(([name])=>name==='register')[1].password,'Test6!');
 });
 
 test('unverified, conflicting or partial signup cannot grant or replace an operator role',async()=>{

@@ -1,3 +1,5 @@
+export const CHAIR_PASSWORD_MIN_LENGTH = 6;
+
 // Use a separate in-memory Auth client so signing up the chair cannot replace
 // the administrator's SSR cookies, persist tokens, or broadcast a session.
 export const chairAuthOptions = {
@@ -21,7 +23,9 @@ async function lookup(operator, email) {
 export async function createChairAccount({ operator, signupClient, email, password }) {
     const address = email.trim().toLowerCase();
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(address)) throw new Error('위원장 이메일을 확인하세요.');
-    if (password.length < 12 || !password.trim()) throw new Error('비밀번호는 12자 이상으로 정하세요.');
+    if (password.length < CHAIR_PASSWORD_MIN_LENGTH || !password.trim()) {
+        throw new Error(`비밀번호는 ${CHAIR_PASSWORD_MIN_LENGTH}자 이상으로 정하세요.`);
+    }
 
     // Only an authenticated administrator can look up an address or grant a role.
     if ((await lookup(operator, address)).length) throw new Error(existing);

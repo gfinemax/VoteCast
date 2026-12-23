@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { createClient } from '@supabase/supabase-js';
 import { supabase } from '@/lib/supabase';
-import { createChairAccount } from '@/lib/chairAccount';
+import { CHAIR_PASSWORD_MIN_LENGTH, createChairAccount } from '@/lib/chairAccount';
 
 function signupClient(options) {
     return createClient(process.env.NEXT_PUBLIC_SUPABASE_URL, process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY, options);
@@ -59,11 +59,11 @@ function ChairAccountDialog({ close, onCreated }) {
                 <label className="block">위원장 이메일
                     <input className={input} type="email" name="email" autoComplete="off" required/>
                 </label>
-                <label className="block">새 비밀번호 (12자 이상)
-                    <input className={input} type="password" name="password" autoComplete="new-password" minLength={12} required/>
+                <label className="block">새 비밀번호 ({CHAIR_PASSWORD_MIN_LENGTH}자 이상)
+                    <input className={input} type="password" name="password" autoComplete="new-password" minLength={CHAIR_PASSWORD_MIN_LENGTH} required/>
                 </label>
                 <label className="block">비밀번호 확인
-                    <input className={input} type="password" name="repeatPassword" autoComplete="new-password" minLength={12} required/>
+                    <input className={input} type="password" name="repeatPassword" autoComplete="new-password" minLength={CHAIR_PASSWORD_MIN_LENGTH} required/>
                 </label>
                 <div className="rounded-lg bg-amber-50 p-3 font-normal leading-6 text-amber-950">
                     선관위 권한으로 조합원 명부와 개인별 투표 자료를 조회할 수 있습니다. 위원장 배정은 총회별로 따로 저장합니다.
