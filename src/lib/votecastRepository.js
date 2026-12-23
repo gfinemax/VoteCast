@@ -110,6 +110,11 @@ export const insertAgenda = (agenda) => (
 );
 
 export function updateAgendaFields(id, fields, previous) {
+    if (fields.vote_snapshot === null && fields.correction_reason && previous && !('correction_reason' in previous)) {
+        return supabase.rpc('votecast_count_cancel', {
+            p_id: id, p_revision: previous.vote_revision, p_reason: fields.correction_reason
+        }).single();
+    }
     const request = supabase.from('agendas').update(fields).eq('id', id);
     if (previous?.vote_revision != null) request.eq('vote_revision', previous.vote_revision);
     return request.select().single();

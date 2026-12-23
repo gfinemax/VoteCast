@@ -1,11 +1,28 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { decisionDeclaration, currentCertificate, checkSheet, openingSummary } from '../src/lib/committee.js';
+import { certificateDraft, decisionDeclaration, currentCertificate, checkSheet, openingSummary } from '../src/lib/committee.js';
 import { mixedBallotGroup, mailProblem } from '../src/lib/electionManagement.js';
 import { deriveBallots } from '../src/lib/storeWrittenVoteReconciliation.js';
 import { writtenReport, writtenCells } from '../src/lib/writtenCounting.js';
 import { getElectionAgendaValidationStats } from '../src/lib/voteCalculations.js';
 import { buildTallyAudit } from '../src/lib/tallyCalculations.js';
+
+test('meeting certificate defaults update stale drafts without changing results or signed copies',()=>{
+    const date='2026년 12월 26일';
+    const defaults={revision:1,committeeMembers:[{role:'선거관리위원장',name:'새 위원장'}],certificateDate:date,heldAt:date};
+    const draft={committeeMembers:[{name:'이전 위원장'}],manualResults:{26:{yes:0}},
+        meetingDetails:{location:'회의실',certificateDate:'2026년 12월 23일',heldAt:'2026년 12월 23일'}};
+    const fresh=certificateDraft(null,null,defaults);
+    assert.equal(fresh.meetingDetails.certificateDate,date);
+    const updated=certificateDraft(null,draft,defaults);
+    assert.deepEqual(updated.committeeMembers,defaults.committeeMembers);
+    assert.deepEqual(updated.meetingDetails,{location:'회의실',certificateDate:date,heldAt:date});
+    assert.equal(updated.manualResults,draft.manualResults);
+    const edited={...updated,committeeMembers:[{name:'수정한 위원장'}]};
+    assert.equal(certificateDraft(null,edited,defaults),edited);
+    assert.equal(certificateDraft(draft,null,defaults),draft);
+    assert.equal(certificateDraft(null,draft,undefined),draft);
+});
 
 test('opening recognition uses the meeting rule and preserves the earlier denominator',()=>{
     const stats={totalMembers:85,direct:37,proxy:5,fixedAttendanceCount:37};

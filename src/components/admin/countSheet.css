@@ -1,0 +1,85 @@
+.count-sheet {
+    container-type: inline-size;
+    color: #162942;
+    font-size: 14px;
+    line-height: 1.55;
+    font-variant-numeric: tabular-nums;
+    background: white;
+    border: 1px solid #dce4ef;
+    border-radius: 14px;
+    padding: clamp(12px, 1.8vw, 24px);
+    min-width: 0;
+}
+.cm-desk > .count-sheet {overflow: auto; flex: 1; border-radius: 0}
+.count-sheet h2 {font-size: 20px; font-weight: 800; margin-right: auto}
+.count-sheet p {padding-block: 7px; color: #495e78}
+.count-sheet p[role=alert] {color: #9b3611; background: #fff2e5; padding: 10px}
+.count-sheet p[role=status] {color: #06634d; background: #e6fbf5; padding: 10px}
+.count-sheet button, .count-sheet select {
+    font-weight: 600; border-radius: 8px; padding: 8px 12px;
+    border: 1px solid #cbd6e6; background: white; color: #164ca6;
+}
+.count-sheet button:disabled {opacity: .5; cursor: not-allowed}
+.count-sheet button:enabled:hover {box-shadow: inset 0 0 0 2px #6f9afa}
+.count-sheet .cs-primary {color: white; background: #1759cf; border-color: #1759cf}
+.count-sheet .cs-link {color: #536786; border: none; background: none; text-decoration: underline}
+.cs-line {display: flex; gap: 10px 16px; flex-wrap: wrap; align-items: center}
+.cs-line label {display: grid; gap: 5px; min-width: 0}
+.cs-line label select {max-width: 100%; min-width: 0}
+.cs-line > button:last-child {margin-left: auto}
+.cs-assign, .cs-history {margin-block: 14px; border-radius: 10px; background: #f4f7fc; padding: 14px}
+.cs-assign summary {cursor: pointer; font-weight: 700}
+.cs-modes {display: flex; flex-wrap: wrap; gap: 6px 20px; margin-top: 14px; border: none; padding: 0}
+.cs-modes legend {font-weight: 700; margin-bottom: 4px}
+.cs-modes label, .cs-review label {display: flex; align-items: center; gap: 8px; cursor: pointer; padding: 8px 0}
+.cs-modes input, .cs-review input {width: 18px; height: 18px; accent-color: #1759cf; flex-shrink: 0}
+.cs-review {margin: auto; width: min(92vw, 500px); max-height: 90dvh; overflow: auto; color: #162942; background: white; padding: clamp(16px,3vw,26px); border: none; border-radius: 14px; font-size: 15px}
+.cs-review::backdrop {background: #0c213980}
+.cs-review small, .cs-review strong {color: #164ca6; font-weight: 700}
+.cs-review dl {display: grid; grid-template-columns: 1fr auto; gap: 7px; padding: 14px; border-radius: 10px; background: #f1f6ff}
+.cs-review dd {text-align: right; font-weight: 700; font-variant-numeric: tabular-nums}
+.cs-review .cs-line {margin-top: 16px; justify-content: space-between}
+.cs-history {margin: auto; width: min(92vw, 720px); max-height: 75dvh; overflow: auto; color: #162942}
+.cs-history::backdrop {background: #0c213966}
+.cs-history p {border-top: 1px solid #dce4ef; overflow-wrap: anywhere}
+.cs-toolbar {background: #ebf3ff; padding: 10px 14px; border-radius: 10px; margin-top: 12px; position: sticky; top: 0; z-index: 1}
+.cs-numbers input {scroll-margin-block: 125px}
+.cs-toolbar > b {color: #1449ab}
+.cs-grid {display: grid; gap: 9px; margin-top: 10px}
+.cs-row {
+    --accent: #67788f;
+    display: grid; gap: 14px; align-items: center;
+    grid-template-columns: minmax(180px, 1fr) minmax(390px, 1.45fr) 132px 155px;
+    border: 1px solid #dce3ed; border-left: 4px solid var(--accent); border-radius: 10px;
+    padding: 13px;
+}
+.cs-row[data-color=warn] {--accent: #ac4200}
+.cs-row[data-color=ok] {--accent: #067458}
+.cs-heading, .cs-sum {display: grid; gap: 4px; overflow-wrap: anywhere}
+.cs-row small {color: #50627a; font-size: 13px}
+.cs-sum b {color: #1551ab}
+.cs-numbers {display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 6px}
+.cs-numbers label {display: grid; gap: 6px; text-align: center; font-size: 13px; min-width: 0; color: #4c617e}
+.cs-numbers b {font-size: 17px; color: #182c4b}
+.count-sheet .cs-numbers input {
+    width: 100%; min-width: 0; border: 1px solid #b5c5d9; border-radius: 7px; color: #122b48;
+    text-align: center; font-size: 17px; font-weight: 600; min-height: 44px; padding: 6px 2px;
+}
+.cs-numbers input:focus {background: #f1f7ff; outline: 2px solid #2465e7}
+.cs-state {display: flex; flex-wrap: wrap; align-items: center; gap: 3px; color: var(--accent)}
+.cs-state span {width: 100%; font-weight: 600}
+.cs-state button {padding: 6px 9px}
+@container (max-width: 980px) {
+    .cs-row {grid-template-columns: 1fr auto}
+    .cs-numbers {grid-column: 1/-1; grid-row: 2}
+    .cs-state {grid-column: 1/-1; gap: 10px}
+    .cs-state span {width: auto}
+    .cs-state .cs-link {margin-left: auto}
+}
+@container (max-width: 510px) {
+    .cs-row {grid-template-columns: 1fr; padding: 10px; gap: 10px}
+    .cs-numbers {grid-template-columns: repeat(3, minmax(0,1fr))}
+    .cs-sum {display: flex; flex-wrap: wrap; gap: 8px}
+    .cs-toolbar {gap: 8px}
+    .cs-line > button:last-child {margin-left: 0}
+}

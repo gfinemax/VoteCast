@@ -1,5 +1,24 @@
 import { evaluateQuorum } from './quorum.js';
 
+// Apply new meeting-specific stationery once. Subsequent edits in this tab win.
+export function certificateDraft(confirmation, draft, defaults) {
+    if (confirmation) return confirmation;
+    if (!defaults || draft?.certificateRevision === defaults.revision) return draft || {};
+    const details = draft?.meetingDetails || {};
+    const heldAt = details.heldAt && details.heldAt !== details.certificateDate
+        ? details.heldAt : defaults.heldAt || details.heldAt;
+    return {
+        ...draft,
+        certificateRevision: defaults.revision,
+        committeeMembers: defaults.committeeMembers ?? draft?.committeeMembers,
+        meetingDetails: {
+            ...details,
+            ...(heldAt && { heldAt }),
+            ...(defaults.certificateDate && { certificateDate: defaults.certificateDate })
+        }
+    };
+}
+
 export function openingSummary(stats) {
     const q = evaluateQuorum('opening', stats, stats.totalMembers, stats.quorumRule);
     const written = stats.fixedAttendanceCount ?? stats.written;

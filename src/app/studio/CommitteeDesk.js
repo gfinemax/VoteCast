@@ -10,12 +10,15 @@ import { meetingReportStats, quorumReport } from '@/lib/quorum';
 import { currentCertificate, decisionKey } from '@/lib/committee';
 import { rankElection, electionGroups } from '@/lib/electionManagement';
 import VoteControl from '@/components/admin/VoteControl';
+import CountSheet, { useCountStatus } from '@/components/admin/CountSheet';
+import { canDecide } from '@/lib/countSheet';
 import { WrittenDialog } from '@/components/admin/WrittenAdmission';
 import CommitteePrint, { koreanTime } from './CommitteePrint';
 import './committee.css';
 
 const tabs = [
     ['register','접수·성원',Users],['count','서면 개표',FilePenLine],
+    ['entry','개표 집계 입력',ListChecks],
     ['verify','안건 검산·확정',ListChecks],['certificate','선관위 확인서',FileCheck2]
 ];
 
@@ -35,9 +38,10 @@ function Matrix({report,open}) {
 function Closing({meeting,report,opening,certificate,print,save,busy,go}) {
     const {state,actions}=useStore();
     const {voteData,agendas,attendance,writtenVotes,mailElectionVotes,ballotErrors}=state;
-    const [members,setMembers]=useState(certificate?.committeeMembers || ['선거관리위원장','선거관리위원','선거관리위원'].map(role=>({role,name:''})));
+    const defaults=voteData.certificateDefaults?.[meeting.id];
+    const [members,setMembers]=useState(certificate?.committeeMembers || defaults?.committeeMembers || ['선거관리위원장','선거관리위원','선거관리위원'].map(role=>({role,name:''})));
     const [place,setPlace]=useState(certificate?.meetingDetails?.location || '');
-    const [held,setHeld]=useState(certificate?.meetingDetails?.heldAt || meeting.meeting_date || '');
+    const [held,setHeld]=useState(certificate?.meetingDetails?.heldAt || defaults?.heldAt || meeting.meeting_date || '');
     const [history,setHistory]=useState(null);
     const [error,setError]=useState('');
     const audit=buildTallyAudit({meetingId:meeting.id,agendas,attendance,writtenVotes,mailElectionVotes,members:report.roster});
@@ -97,6 +101,7 @@ export default function CommitteeDesk({meeting,work,status,live,online,collapsed
     const {state,actions}=useStore();
     const {agendas,attendance,members,writtenVotes,voteData,ballotErrors,dataConnectionError}=state;
     const [tab,setTab]=useState('register');
+    const countStatus=useCountStatus(meeting?.id,tab);
     const [column,setColumn]=useState(null);
     const [matrix,setMatrix]=useState(false);
     const [picked,setPicked]=useState([]);
@@ -149,7 +154,10 @@ export default function CommitteeDesk({meeting,work,status,live,online,collapsed
         </div>
         {error && <p role="alert">{error}</p>}
         {notice && <p role="status">{notice}</p>}
-        {!versionReady ? <p role="alert">선관위 데이터베이스 업데이트가 필요합니다. 20261218103000 마이그레이션 적용 후 새로고침하세요.</p> :
+        {tab==='entry' ? <CountSheet mid={meeting.id}/> :
+        !versionReady ? <p role="alert">선관위 데이터베이스 업데이트가 필요합니다. 20261218103000 마이그레이션 적용 후 새로고침하세요.</p> :
+        tab==='certificate' && countStatus?.enabled && !canDecide(countStatus) ?
+            <p className="cm-help">이 총회의 확인서 발급은 {countStatus.mode==='solo'?'배정된 위원장이':'위원장과 관리자가'} 담당합니다.</p> :
         tab==='certificate' ? <Closing {...{meeting,report,opening,certificate,save,print,busy}} go={id=>{selectWork(id);navigate('verify');}}/> :
         tab==='verify' ? <div className="cm-work">
             <aside className="cm-list"><h2>안건 <b>{meeting.items.filter(a=>a.vote_snapshot).length} / {meeting.items.length} 확정</b></h2>
@@ -167,7 +175,12 @@ export default function CommitteeDesk({meeting,work,status,live,online,collapsed
             </aside>
             <main className="cm-pane" key={work?.id}>{work ? <>
                 {issue && !work.secret_ballot && work.type!=='election' && <button className="cm-btn" onClick={()=>navigate('count',work)}>서면 원본 확인 <ChevronRight size={16}/></button>}
-                <VoteControl committeeMode ref={voteControl} compact agendaId={work.id} live={live} onStep={step}/>
+                {countStatus?.enabled ?
+                    <>
+                        {work.vote_snapshot && <p className="cm-help">{work.vote_snapshot.declaration}</p>}
+                        <button className="cm-primary" onClick={()=>navigate('entry')}>{countStatus.mode==='solo'?'위원장 단독 입력':'이중 검산'} · 개표 집계 입력으로 이동</button>
+                    </> :
+                    <VoteControl committeeMode ref={voteControl} compact agendaId={work.id} live={live} onStep={step}/>}
                 <footer className="cm-actions">
                     {work.decision_number>0 && <span>{work.decision_number}차 · {work.vote_snapshot?koreanTime(work.vote_snapshot.timestamp):'정정 중'} {work.correction_reason && '· '+work.correction_reason}</span>}
                     <button className="cm-primary" disabled={!work.vote_snapshot || busy} onClick={()=>print({kind:'decision',items:[work]})}><Printer size={17}/>의장용 인쇄</button>

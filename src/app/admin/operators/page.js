@@ -9,7 +9,7 @@ import { supabase } from '@/lib/supabase';
 
 const roles = [
     { value: 'checkin', name: '안내데스크', detail: '출석과 서면 명단, 선거 우편표를 접수하고 수정하거나 취소합니다.' },
-    { value: 'commission', name: '선관위', detail: '서면 명단 접수와 안건별 개표를 담당하며 현장 표수와 선포문을 입력해 의결을 확정하거나 취소합니다.' },
+    { value: 'commission', name: '선관위', detail: '서면 접수와 개표를 담당합니다. 선거 관리 → 개표 집계 입력에서 단독 입력은 위원장 1명, 이중 검산은 위원장과 입력 위원 2명을 배정합니다.' },
     { value: 'projector', name: '송출', detail: '발표 자료와 공개 집계 화면만 볼 수 있습니다.' },
     { value: 'admin', name: '관리자', detail: '모든 운영 화면에 접근하고 다른 관리자의 권한도 변경하거나 회수할 수 있습니다.' },
 ];

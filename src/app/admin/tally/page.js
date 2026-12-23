@@ -33,11 +33,13 @@ import DashboardLayout from '@/components/admin/DashboardLayout';
 import CertificateSeal, { useCertificateSeal } from '@/components/admin/CertificateSeal';
 import { CertificateSheet, useCertificatePrint } from './CertificatePrint';
 import { certificateSeal } from '@/lib/votecastRepository';
+import { certificateDraft } from '@/lib/committee';
 import AuthStatus from '@/components/ui/AuthStatus';
 import Button from '@/components/ui/Button';
 import Card from '@/components/ui/Card';
 import FullscreenToggle from '@/components/ui/FullscreenToggle';
 import { useStore, getExcludedMemberIds } from '@/lib/store';
+import CountSheet, { useCountStatus } from '@/components/admin/CountSheet';
 import { normalizeAgendaType } from '@/lib/voteCalculations';
 import {
     ATTENDANCE_TYPE_LABELS,
@@ -79,6 +81,7 @@ const normalizeCommitteeMembers = (members = []) => {
 const TAB_ITEMS = [
     { id: 'setup', label: '선거 설정 · 후보자', icon: Vote },
     { id: 'mail', label: '우편투표', icon: Mail },
+    { id: 'entry', label: '개표 집계 입력', icon: PenLine },
     { id: 'results', label: '선거 결과', icon: Trophy },
     { id: 'summary', label: '집계 현황', icon: ClipboardCheck },
     { id: 'matrix', label: '조합원별 검산표', icon: Table2 },
@@ -1029,7 +1032,7 @@ function ManualTab({
                         variant="primary"
                         className="bg-blue-600 hover:bg-blue-700"
                         onClick={onConfirm}
-                        disabled={isSaving}
+                        disabled={isSaving || !onConfirm}
                     >
                         <Save size={16} />
                         {isSaving ? '저장 중...' : '최종 확정 저장'}
@@ -1240,7 +1243,7 @@ function CertificatePreview({
                                 variant="primary" 
                                 className="h-9 w-full rounded-md !bg-blue-600 text-xs font-black !text-white shadow-md shadow-blue-200 transition-all active:scale-[0.98] hover:!bg-blue-700"
                                 onClick={() => onSave(seal.id)}
-                                disabled={isSaving || !seal.ready}
+                                disabled={isSaving || !seal.ready || !onSave}
                             >
                                 <Save size={16} className="mr-2" />
                                 {isSaving ? '저장 중...' : '확인서 정보 저장'}
@@ -1425,10 +1428,12 @@ export default function AdminTallyPage() {
         return isValidTallyTab(requested) ? requested : isValidTallyTab(saved) ? saved : 'setup';
     });
     const dataVersion = voteData.meetingDataVersions?.[selectedMeetingId];
-    return <MeetingTally key={selectedMeetingId + ':' + dataVersion} {...{ selectedMeetingId, dataVersion, setSelectedMeetingId, groups, activeTab, setActiveTab }} />;
+    const certificateRevision = voteData.certificateDefaults?.[selectedMeetingId]?.revision;
+    return <MeetingTally key={[selectedMeetingId, dataVersion, certificateRevision].join(':')} {...{ selectedMeetingId, dataVersion, setSelectedMeetingId, groups, activeTab, setActiveTab }} />;
 }
 
 function MeetingTally({ selectedMeetingId, dataVersion, setSelectedMeetingId, groups, activeTab, setActiveTab }) {
+    const countStatus = useCountStatus(selectedMeetingId, activeTab);
     const { state, actions } = useStore();
     const { agendas, members, attendance, mailElectionVotes, voteData, writtenVotes, dataConnectionError, ballotErrors } = state;
     const selectedMeeting = agendas.find(agenda => agenda.id === selectedMeetingId);
@@ -1436,7 +1441,8 @@ function MeetingTally({ selectedMeetingId, dataVersion, setSelectedMeetingId, gr
         || (voteData?.tallyConfirmation && isSameMeetingId(voteData.tallyConfirmation.meetingId, selectedMeetingId) ? voteData.tallyConfirmation : null);
     const [initial] = useState(() => {
         const draft = readTallyDrafts()[getMeetingIdKey(selectedMeetingId)];
-        return confirmation || (draft?.dataVersion === dataVersion && draft) || {};
+        return certificateDraft(confirmation, draft?.dataVersion === dataVersion ? draft : null,
+            voteData.certificateDefaults?.[selectedMeetingId]);
     });
     const inactiveMemberIds = useMemo(
         () => getExcludedMemberIds(voteData, selectedMeetingId, agendas),
@@ -1466,6 +1472,7 @@ function MeetingTally({ selectedMeetingId, dataVersion, setSelectedMeetingId, gr
             ...drafts,
             [meetingKey]: {
                 dataVersion,
+                certificateRevision: initial.certificateRevision,
                 sourceType,
                 manualResults: manualEdits,
                 overrideReason,
@@ -1473,7 +1480,7 @@ function MeetingTally({ selectedMeetingId, dataVersion, setSelectedMeetingId, gr
                 committeeMembers
             }
         });
-    }, [committeeMembers, dataVersion, manualEdits, meetingDetails, overrideReason, selectedMeetingId, sourceType]);
+    }, [committeeMembers, dataVersion, initial.certificateRevision, manualEdits, meetingDetails, overrideReason, selectedMeetingId, sourceType]);
 
     const audit = useMemo(() => buildTallyAudit({
         agendas,
@@ -1507,9 +1514,10 @@ function MeetingTally({ selectedMeetingId, dataVersion, setSelectedMeetingId, gr
 
 
     const validationError = dataConnectionError
+        || (countStatus?.mode==='solo' && ['manual','certificate'].includes(activeTab) && '위원장 단독 입력 총회입니다. 위원장이 선관위 업무에서 확인서를 저장합니다.')
         || (selectedMeeting && 'secret_ballot' in selectedMeeting && !voteData.openingReports?.[selectedMeetingId] && '선관위 업무에서 성원 보고를 먼저 저장하세요.')
         || (rankings.some(g=>!g.saved && g.rows.some(r=>r.agenda.vote_snapshot?.result==='PENDING')) && '확정된 선거의 판정을 먼저 기록하세요.')
-        || (selectedMeeting && 'secret_ballot' in selectedMeeting && finalResults.some(r=>!r.frozen) && '모든 안건을 확정한 뒤 최종 확인서를 저장하세요.')
+        || ((countStatus?.enabled || (selectedMeeting && 'secret_ballot' in selectedMeeting)) && finalResults.some(r=>!r.frozen) && '모든 안건을 확정한 뒤 최종 확인서를 저장하세요.')
         || finalResults.find(row => !row.frozen && !row.isWithdrawn && ballotErrors[row.id]) && '서면·우편투표 원본을 확인하세요.'
         || (finalResults.some(row => row.mismatch || [row.attendanceCount, ...Object.values(row.final)]
             .some(count => !Number.isSafeInteger(count) || count < 0)) && '출석 인원과 유효한 표수를 확인하세요.');
@@ -1542,6 +1550,7 @@ function MeetingTally({ selectedMeetingId, dataVersion, setSelectedMeetingId, gr
     };
 
     const handleConfirm = async (metadataOnly = false, previewSealId) => {
+        if (countStatus?.mode==='solo') return alert('위원장이 선관위 업무에서 확인서를 저장합니다.');
         const preserve = metadataOnly === true && !!confirmation?.finalResults;
         if (!selectedMeetingId || !finalResults.length || isSaving) return;
         if (!preserve && validationError) return alert(validationError);
@@ -1679,6 +1688,7 @@ function MeetingTally({ selectedMeetingId, dataVersion, setSelectedMeetingId, gr
                 {!selectedMeeting && <div className="rounded-xl bg-white p-6 text-sm">총회 운영의 총회 · 안건 관리에서 먼저 총회를 등록하세요.</div>}
                 {selectedMeeting && activeTab === 'setup' && <ElectionSetup audit={audit} groups={contests} confirmation={confirmation} onTab={setActiveTab}/>}
                 {selectedMeeting && activeTab === 'mail' && <MailVoting audit={audit} groups={contests} onTab={setActiveTab}/>}
+                {selectedMeeting && activeTab === 'entry' && <CountSheet mid={selectedMeetingId}/>}
                 {selectedMeeting && activeTab === 'results' && <ElectionResults meetingId={selectedMeetingId} rankings={rankings} confirmation={confirmation} onTab={setActiveTab}/>}
 
                 {!dataConnectionError && validationError && ['summary','manual','matrix','certificate'].includes(activeTab) && (
@@ -1704,7 +1714,7 @@ function MeetingTally({ selectedMeetingId, dataVersion, setSelectedMeetingId, gr
                         finalResults={finalResults}
                         overrideReason={overrideReason}
                         setOverrideReason={setOverrideReason}
-                        onConfirm={handleConfirm}
+                        onConfirm={countStatus?.mode==='solo' ? null : handleConfirm}
                         isSaving={isSaving}
                     />
                 )}
@@ -1721,7 +1731,7 @@ function MeetingTally({ selectedMeetingId, dataVersion, setSelectedMeetingId, gr
                         onApplySeal={handleApplySeal}
                         confirmation={confirmation}
                         onPrint={handlePrint}
-                        onSave={sealId => handleConfirm(true, sealId)}
+                        onSave={countStatus?.mode==='solo' ? null : sealId => handleConfirm(true, sealId)}
                         isSaving={isSaving}
                     />
                 )}
