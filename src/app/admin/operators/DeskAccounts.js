@@ -5,7 +5,7 @@ import { QRCodeSVG } from 'qrcode.react';
 import { QrCode, RefreshCw, Smartphone, X } from 'lucide-react';
 import { supabase } from '@/lib/supabase';
 
-const states = { ready: '미발급', issued: '스캔 대기', pending: '승인 요청', online: '접속 중', away: '응답 대기', expired: '만료' };
+const states = { ready: '미발급', issued: '스캔 대기', pending: '승인 요청', online: '접속 중', away: '오프라인', expired: '만료' };
 const button = 'rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm font-semibold disabled:opacity-40 hover:border-blue-400';
 const primary = 'rounded-lg bg-blue-700 px-4 py-2 text-sm font-bold text-white hover:bg-blue-800 disabled:opacity-40';
 const connected = a => ['online','away'].includes(a.status);
@@ -24,7 +24,7 @@ export default function DeskAccounts() {
     const accounts = list?.accounts || [];
     const active = accounts.filter(a => connected(a) || ['pending','issued'].includes(a.status));
     const closed = meeting?.status === 'closed';
-    const waiting = meeting?.status !== 'open';
+    const waiting = meeting?.status !== 'open' || (list?.persistentApproval && list.activeMeetingId !== mid);
     const needsUpdate = closed && !list?.canPreissue;
     const invite = issued && accounts.find(a => a.id === issued.id && a.status === 'issued' && a.version === issued.version);
     const load = useCallback(async (action, selected, account, names, silent = false) => {
@@ -45,7 +45,8 @@ export default function DeskAccounts() {
                 return;
             }
             setSyncError('');
-            setList({ mid: data.mid, accounts: data.accounts, meetings: data.meetings, canPreissue: data.canPreissue });
+            setList({ mid: data.mid, accounts: data.accounts, meetings: data.meetings, canPreissue: data.canPreissue,
+                activeMeetingId: data.activeMeetingId, persistentApproval: data.persistentApproval });
             if (action === 'create') {
                 setLabels('');
                 setNotice(names.length + '개 계정을 만들었습니다.');
@@ -95,7 +96,7 @@ export default function DeskAccounts() {
 
     function change(action, account) {
         const prompts = {
-            issue: '이전 QR과 접속이 즉시 종료됩니다. 다시 발급할까요?',
+            issue: '기존 기기 승인이 즉시 해제됩니다. 같은 기기에서 다시 접속하려면 먼저 기존 브라우저에서 /desk를 여세요. 새 QR을 발급할까요?',
             approve: '담당자 기기에도 ' + account.challenge + ' 번호가 표시되나요? 일치하면 확인을 눌러 승인하세요.',
             revoke: '이 계정의 QR과 접속을 종료할까요?',
             delete: '임시 계정을 삭제할까요? 기존 접수 내역은 유지됩니다.'
@@ -112,7 +113,9 @@ export default function DeskAccounts() {
                 <RefreshCw size={14} className="mr-1 inline"/>새로고침
             </button>
         </div>
-        <p className="text-sm leading-6 text-slate-600">개인 이메일 없이 이 총회에서만 사용합니다. 계정마다 한 기기에서 접수할 수 있으며 접수 마감 또는 승인 후 12시간이 지나면 자동 종료됩니다.</p>
+        <p className="text-sm leading-6 text-slate-600">개인 이메일 없이 이 총회에서만 사용합니다. 계정당 한 기기를 승인할 수 있습니다.
+            {list?.persistentApproval && ' 접수 마감 후에도 승인이 유지됩니다. 업무가 끝나거나 기기를 분실하면 반드시 관리자가 접속을 종료하세요.'}</p>
+        {list && !list.persistentApproval && <p role="alert" className="text-sm text-amber-800">기기 승인을 계속 유지하려면 안내데스크 DB 업데이트(20261224074000)가 필요합니다.</p>}
         {(error || syncError) && <p role="alert" className="rounded-lg bg-red-50 p-3 text-sm text-red-800">{error || syncError}</p>}
         {list && !meeting && <p>총회 관리에서 총회를 먼저 만들어 주세요.</p>}
         {meeting && <>
@@ -130,7 +133,7 @@ export default function DeskAccounts() {
                 접수 마감 중에 QR을 발급하려면 안내데스크 DB 업데이트(20261223145601)가 필요합니다.
             </p> : waiting && <p className="rounded-lg bg-blue-50 p-3 text-sm leading-6 text-blue-900">
                 <b>QR 발급과 기기 승인을 미리 할 수 있습니다.</b> 승인된 기기는 이 총회의 접수를 {closed?'재개':'시작'}할 때까지 대기합니다.
-                대기 중에는 명부를 보거나 출석을 등록할 수 없습니다. 승인은 12시간 동안 유효합니다.
+                대기 중에는 명부를 보거나 출석을 등록할 수 없습니다.
             </p>}
             {notice && <p role="status" className="text-sm font-semibold text-blue-800">{notice}</p>}
             {invite && <div className="relative rounded-xl bg-slate-50 p-4 text-center">
@@ -143,9 +146,7 @@ export default function DeskAccounts() {
                 <code className="mt-2 block select-all break-all text-sm">{issued.token}</code>
             </div>}
             <div className="flex flex-wrap items-center justify-between gap-2">
-                <p className="text-sm font-bold">전체 {accounts.length}개 · {waiting
-                    ? '승인 후 대기 ' + accounts.filter(connected).length
-                    : '접속 중 ' + accounts.filter(a => a.status === 'online').length}개</p>
+                <p className="text-sm font-bold">전체 {accounts.length}개 · 승인 {accounts.filter(connected).length}개 · {waiting?'접수 대기':'접속 중'} {accounts.filter(a=>a.status==='online').length}개 · 오프라인 {accounts.filter(a=>a.status==='away').length}개</p>
                 <button className={button + ' text-red-700'} disabled={busy || !active.length} onClick={() => {
                     if (window.confirm(meeting.title + '의 모든 임시 접속과 QR을 종료할까요?')) load('revoke_all',mid);
                 }}>전체 접속 종료</button>
@@ -154,7 +155,9 @@ export default function DeskAccounts() {
                 {accounts.map(a => <li key={a.id} className="flex flex-wrap items-center justify-between gap-3 py-3">
                     <div className="min-w-0">
                         <p className="break-all font-bold">{a.label}</p>
-                        <p className="text-sm text-slate-600">{waiting && connected(a) ? '승인 완료 · 접수 대기' : states[a.status]} {a.device && '· ' + a.device}</p>
+                        <p className="text-sm text-slate-600">
+                            {connected(a) && <b className="text-emerald-700">승인 완료 · </b>}
+                            {waiting && a.status==='online' ? '접수 대기' : states[a.status]} {a.device && '· ' + a.device}</p>
                         {waiting && connected(a) && a.expires && <p className="text-xs text-slate-600">
                             승인 만료 {new Date(a.expires).toLocaleString('ko-KR',{timeZone:'Asia/Seoul',month:'long',day:'numeric',hour:'2-digit',minute:'2-digit'})} (한국 시간)
                         </p>}

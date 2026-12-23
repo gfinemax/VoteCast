@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useCallback, useEffect, useState, useMemo } from 'react';
+import { useCallback, useEffect, useState, useMemo } from 'react';
 import { configuredRule, evaluateQuorum } from '@/lib/quorum';
 import { electionMode, proxyKey, proxyOf } from '@/lib/admissionRoster';
 import { useDeskViewport } from './useDeskViewport';
@@ -21,7 +21,7 @@ import {
     getElectionRule,
     isChairContestAgenda
 } from '@/lib/electionRules';
-import { AlertCircle, Check, ChevronDown, ChevronUp, CircleMinus, User, Users, FileText, Loader2, Settings, X, LogOut } from 'lucide-react';
+import { AlertCircle, Check, ChevronDown, ChevronUp, CircleMinus, User, Users, FileText, Loader2, Settings, X } from 'lucide-react';
 import DeskRoster from './DeskRoster';
 import { deskChanges, meetingHeading } from './deskView';
 import FlipNumber from '@/components/ui/FlipNumber';
@@ -125,34 +125,6 @@ const buildTransitionPrompt = ({ member, currentState, nextState, hasElectionAge
 
     return null;
 };
-
-function DeskMenu({ label, logout }) {
-    const ref = React.useRef(null);
-    useEffect(() => {
-        const menu = ref.current;
-        function dismiss(event) {
-            if (!menu.contains(event.target)) menu.open = false;
-        }
-        document.addEventListener('pointerdown', dismiss);
-        return () => document.removeEventListener('pointerdown', dismiss);
-    }, []);
-    return <details ref={ref} className="relative shrink-0" onKeyDown={event => {
-        if (event.key === 'Escape') {
-            ref.current.open = false;
-            ref.current.querySelector('summary').focus();
-        }
-    }} onBlur={event => {
-        if (event.relatedTarget && !event.currentTarget.contains(event.relatedTarget)) ref.current.open = false;
-    }}>
-        <summary className="desk-button desk-secondary flex min-h-11 cursor-pointer list-none items-center gap-1 px-1 text-xs min-[360px]:px-2 min-[375px]:text-sm [&::-webkit-details-marker]:hidden">
-            <span className="max-w-20 truncate">{label}</span><ChevronDown size={15} />
-        </summary>
-        <button className="absolute right-0 top-full z-10 mt-1 flex min-h-12 w-36 items-center justify-center gap-2 rounded-lg border border-slate-200 bg-white text-sm font-bold text-red-700 shadow-lg"
-            onClick={() => { ref.current.open = false; logout(); }}>
-            <LogOut size={16} /> 데스크 종료
-        </button>
-    </details>;
-}
 
 function ChangeSummary({ detail, form, changes }) {
     const label = type => MEETING_TYPE_OPTIONS.find(option => option.value === type)?.label;
@@ -658,7 +630,8 @@ function CheckInSession() {
 
                         <div className="flex-grow"></div>
                         <FullscreenToggle className="desk-fullscreen shrink-0" />
-                        {state.deskLabel ? <DeskMenu label={state.deskLabel} logout={actions.logout} /> : <AuthStatus />}
+                        {state.deskLabel ? <span title={state.deskLabel} className="max-w-24 truncate rounded-lg bg-emerald-50 px-2 py-2 text-sm font-bold text-emerald-800">
+                            {state.deskLabel}</span> : <AuthStatus />}
                     </div>
 
                     {!isDisplayedMeetingOpen && currentMeeting && (

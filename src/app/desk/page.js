@@ -41,14 +41,14 @@ export default function DeskPage() {
     const [mode,setMode] = useState('start');
     const [code,setCode] = useState('');
     const [error,setError] = useState('');
+    const invite = useRef('');
     useEffect(() => {
         const timer = setTimeout(() => {
             const fragment = window.location.hash.slice(1);
-            if (fragment) {
-                history.replaceState(history.state,'',window.location.pathname);
-                setCode(fragment);
-                setMode('invite');
-            } else setMode('session');
+            if (fragment) history.replaceState(history.state,'',window.location.pathname);
+            // A reused QR must not hide an approved or pending device.
+            invite.current = fragment;
+            setMode('session');
         },0);
         return () => clearTimeout(timer);
     }, []);
@@ -62,11 +62,8 @@ export default function DeskPage() {
         try {
             const result = await request('claim',null,token);
             setCode('');
-            if (result.status !== 'pending') {
-                setError('사용했거나 만료된 코드입니다. 관리자에게 새 QR을 요청하세요.');
-                setMode('manual');
-                return;
-            }
+            if (result.status !== 'pending') setError('사용했거나 만료된 코드입니다. 관리자에게 새 QR을 요청하세요.');
+            // Another tab may have already claimed the invite in this browser.
             setMode('session');
         } catch {
             setError('접속을 확인하지 못했습니다. 연결을 확인하고 새로고침하세요.');
@@ -75,7 +72,16 @@ export default function DeskPage() {
     }
 
     if (mode === 'start') return <Panel>접속 확인 중…</Panel>;
-    if (mode === 'session') return <DeskSession onEnd={message => { setError(message); setMode('manual'); }} />;
+    if (mode === 'session') return <DeskSession invite={invite} onEnd={message => {
+        if (invite.current) {
+            setCode(invite.current);
+            invite.current = '';
+            setMode('invite');
+        } else {
+            setError(previous=>previous || message);
+            setMode('manual');
+        }
+    }} />;
     return <Panel>
         <form onSubmit={claim} className="space-y-4">
             {mode !== 'manual' ? <p className="text-sm leading-6">담당자 본인의 기기에서 접속을 요청한 뒤 확인번호를 관리자에게 보여주세요.</p> :
@@ -91,14 +97,15 @@ export default function DeskPage() {
     </Panel>;
 }
 
-function DeskSession({ onEnd }) {
+function DeskSession({ onEnd, invite }) {
     const [view,setView] = useState(null);
     const [error,setError] = useState('');
     const [store,setStore] = useState(null);
     const end = useRef(onEnd);
+    const reload = useRef(null);
     useEffect(() => {
-        let disposed = false;
-        let channel, timer, wakeTimer, inFlight, repeat, current;
+        let disposed = false, generation = 0;
+        let channel, timer, wakeTimer, inFlight, repeat, current, lastStatus;
         const pending = new Set();
 
         function finish(message) {
@@ -107,37 +114,31 @@ function DeskSession({ onEnd }) {
             end.current(message);
         }
 
-        async function logout() {
-            if (!window.confirm('이 기기의 임시 접속을 종료할까요? 다시 접속하려면 새 QR이 필요합니다.')) return;
-            try {
-                await request('logout');
-                finish('접속을 종료했습니다.');
-            } catch {
-                window.alert('종료하지 못했습니다. 연결을 확인하거나 관리자에게 접속 종료를 요청하세요.');
-            }
-        }
-
         async function operation(action, payload) {
             const result = await request(action,{ ...payload, account: current?.id });
             if (result.status === 'ended') finish('접속이 종료되었습니다. 새 QR을 요청하세요.');
+            if (result.status === 'waiting') {
+                generation++;
+                current = null;
+                setStore(null);
+                setView(result);
+                wake();
+            }
             if (result.status !== (action === 'detail' ? 'detail' : 'saved')) {
                 throw new Error('접수 권한과 총회 상태를 다시 확인하세요.');
             }
             return result;
         }
 
-        const actions = {
-            ...createAttendanceActions({
-                getState: () => current, getPending: () => pending, getChannel: () => channel,
-                refreshBallots: () => refresh(),
-                desk: {
-                    save: (mode,payload) => operation(mode,payload),
-                    mail: async (memberId,meetingId,expectedId) =>
-                        (await operation('detail',{memberId,meetingId,expectedId})).mail
-                }
-            }),
-            logout
-        };
+        const actions = createAttendanceActions({
+            getState: () => current, getPending: () => pending, getChannel: () => channel,
+            refreshBallots: () => refresh(),
+            desk: {
+                save: (mode,payload) => operation(mode,payload),
+                mail: async (memberId,meetingId,expectedId) =>
+                    (await operation('detail',{memberId,meetingId,expectedId})).mail
+            }
+        });
 
         function wake() {
             if (disposed || document.hidden || wakeTimer) return;
@@ -145,16 +146,20 @@ function DeskSession({ onEnd }) {
         }
 
         async function read() {
+            const started = generation;
             const result = await request('read', { versions: current?.versions ?? {} });
-            if (disposed) return null;
+            if (disposed || document.hidden || started !== generation) return null;
             if (result.status === 'ended') {
-                finish(current ? '접속이 종료되었습니다. 새 QR을 요청하세요.' : '관리자가 발급한 QR을 스캔하거나 코드를 입력하세요.');
+                finish(lastStatus==='pending' ? '승인 요청이 만료되었거나 거절되었습니다. 새 QR을 요청하세요.' :
+                    lastStatus ? '접속이 종료되었습니다. 새 QR을 요청하세요.' : '이 브라우저에 유효한 접속 정보가 없습니다. 승인받은 브라우저에서 다시 열거나 새 QR을 요청하세요.');
                 return null;
             }
+            invite.current = '';
+            lastStatus = result.status;
             setError('');
             if (result.status !== 'active') {
                 current = null;
-                setView({ ...result, logout });
+                setView(result);
                 setStore(null);
                 return null;
             }
@@ -194,13 +199,15 @@ function DeskSession({ onEnd }) {
                 return null;
             }).finally(() => {
                 inFlight = null;
-                if (!disposed && !document.hidden) timer = setTimeout(refresh,current ? 5000 : 2000);
+                if (!disposed && !document.hidden) timer = setTimeout(refresh,lastStatus==='pending' ? 2000 : 5000);
             });
             return inFlight;
         }
 
         function resume() {
             clearTimeout(timer);
+            generation++;
+            current = null;
             setStore(null);
             setView(null);
             if (!document.hidden) refresh();
@@ -209,9 +216,11 @@ function DeskSession({ onEnd }) {
         window.addEventListener('pageshow',resume);
         window.addEventListener('online',resume);
         window.addEventListener('offline',resume);
+        reload.current = refresh;
         refresh();
         return () => {
             disposed = true;
+            reload.current = null;
             clearTimeout(timer);
             clearTimeout(wakeTimer);
             document.removeEventListener('visibilitychange',resume);
@@ -220,7 +229,7 @@ function DeskSession({ onEnd }) {
             window.removeEventListener('offline',resume);
             if (channel) supabase.removeChannel(channel);
         };
-    }, []);
+    }, [invite]);
 
     if (store) return <DeskSessionProvider value={store}><CheckInPage key={store.state.id}/></DeskSessionProvider>;
     return <Panel>
@@ -232,9 +241,14 @@ function DeskSession({ onEnd }) {
                 </div>
                 <p role="status" className="text-sm leading-6">5분 안에 관리자에게 이 번호를 보여주세요. 승인되면 자동으로 연결됩니다.</p>
             </> : view ? <>
+                <p className="font-bold text-emerald-700">기기 승인 완료</p>
                 <p className="break-all font-semibold">{view.meeting} · {view.label}</p>
-                <p role="status">승인 완료 · 총회 접수를 시작하면 명부가 열립니다.</p>
+                <div role="status" className="space-y-2 rounded-xl bg-blue-50 p-4 text-blue-950">
+                    <strong>총회 접수 대기 중</strong>
+                    <p>관리자가 이 총회의 접수를 시작하거나 재개하면 명부가 자동으로 열립니다.</p>
+                </div>
+                <p className="text-sm text-slate-600">이 페이지를 즐겨찾기에 추가하세요. 다음에도 같은 브라우저에서 열면 자동으로 연결됩니다. 접속 종료는 관리자에게 요청하세요.</p>
             </> : <p>접속 확인 중…</p>}
-        {view && <button className={primary} onClick={view.logout}>접속 종료</button>}
+        {(view || error) && <button className={primary} onClick={()=>reload.current?.()}>새로고침</button>}
     </Panel>;
 }

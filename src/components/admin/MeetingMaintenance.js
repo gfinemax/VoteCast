@@ -47,7 +47,7 @@ function ResetScope({ value, change, disabled }) {
             ? (paper ? 'reset_paper' : 'reset_results') : (paper ? 'reset_votes' : 'reset_onsite')],
         ['성원 보고 · 의결 확정 · 선포문 · 검산 · 확인서', results, paper || onsite,
             results ? 'reset_progress' : 'reset_results'],
-        ['송출 및 진행 상태 · 임시 접속 종료', true, true, null],
+        ['송출 및 진행 상태 · 미승인 QR과 요청 종료', true, true, null],
     ];
     return <fieldset disabled={disabled} className="space-y-2">
         <legend className="mb-1 font-bold">초기화 범위</legend>
@@ -220,7 +220,7 @@ function MaintenanceDialog({ meeting, close }) {
                         <p className="font-bold">실행 직전 기록을 서버에 자동 백업합니다.</p>
                         <p>{backup ? '현재 기록을 선택한 백업으로 교체하고 접수와 개표를 마감합니다.' :
                             action ? '초기화 대상 · '+scopes[action] : '집계 원본 처리 방식을 선택하세요.'}</p>
-                        <p>{tally ? '접수·개표 상태, 진행 시간, 송출 및 임시 접속을 유지합니다.' : '이 총회의 송출과 임시 접속은 종료합니다.'} 명부, 안건, 후보자, 자료와 설정은 유지합니다. 구성이 변경되면 이전 백업은 복원할 수 없습니다.</p>
+                        <p>{tally ? '접수·개표 상태, 진행 시간, 송출 및 임시 접속을 유지합니다.' : '송출과 미승인 QR·요청은 종료하고 승인된 안내데스크는 접수 대기로 전환합니다.'} 명부, 안건, 후보자, 자료와 설정은 유지합니다. 구성이 변경되면 이전 백업은 복원할 수 없습니다.</p>
                     </div>
                     {!blocked && !!valid && <>
                         <div className="grid gap-3 sm:grid-cols-2">

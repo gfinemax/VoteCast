@@ -4,6 +4,8 @@ import { deskResponse } from './deskResponse';
 
 const production = process.env.NODE_ENV === 'production';
 const cookie = production ? '__Host-vc-desk' : 'vc-desk';
+const renewed = cookie + '-renewed';
+const day = 24 * 3600;
 const reply = (body, status = 200) => NextResponse.json(body, {
     status, headers: { 'Cache-Control': 'private, no-store', 'Referrer-Policy': 'no-referrer' }
 });
@@ -17,7 +19,7 @@ export async function POST(request) {
     }
     const body = await request.json().catch(() => null);
     const action = body?.action;
-    if (!['claim', 'read', 'detail', 'new', 'edit', 'cancel', 'logout'].includes(action)) {
+    if (!['claim', 'read', 'detail', 'new', 'edit', 'cancel'].includes(action)) {
         return reply({ error: '요청을 확인하세요.' }, 400);
     }
     const claim = action === 'claim';
@@ -40,10 +42,13 @@ export async function POST(request) {
     if (!data) return reply({ status: 'ended' }, 401);
     const { sessionKey, ...result } = data;
     const response = reply(action === 'read' ? deskResponse(result, body.data?.versions) : result);
-    if (claim || action === 'logout') {
-        response.cookies.set(cookie, claim ? sessionKey : '', {
-            httpOnly: true, sameSite: 'strict', secure: production, path: '/', maxAge: claim ? 13 * 3600 : 0
-        });
+    // Roll the browser lifetime once a day, including for previously approved
+    // 13-hour cookies. The server verifies approval on every request.
+    const refresh = action === 'read' && ['active','waiting'].includes(result.status) && !request.cookies.has(renewed);
+    if (claim || refresh) {
+        const options = { httpOnly: true, sameSite: 'strict', secure: production, path: '/' };
+        response.cookies.set(cookie, claim ? sessionKey : secret, { ...options, maxAge: 365 * day });
+        response.cookies.set(renewed, '1', { ...options, maxAge: day });
     }
     return response;
 }

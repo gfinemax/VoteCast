@@ -881,6 +881,84 @@ test('Supabase migration, role boundaries, atomic check-in, aggregate and frozen
             assert.equal(await desk('read',sessionKey),null);
         } finally { await db.exec('rollback'); }
     });
+    await t.test('only still-approved device sessions migrate to persistent approval',async()=>{
+        await db.exec(`reset role; begin;
+            insert into desk_private.accounts(meeting,label,session_hash,expires,challenge)
+            values(5,'valid',sha256('valid'),now()+interval '1 hour',null),
+                  (5,'expired',sha256('expired'),now()-interval '1 hour',null),
+                  (5,'pending',sha256('pending'),now()+interval '1 minute','123456')`);
+        try {
+            const sql=await readFile(new URL('../supabase/migrations/20261224074000_persistent_desk_approval.sql',import.meta.url),'utf8');
+            await db.exec(sql.replace(/^begin;$/m,'').replace(/commit;\s*$/,''));
+            const {labels}=await row("select array_agg(label) as labels from desk_private.accounts where expires='infinity'");
+            assert.deepEqual(labels,['valid']);
+        } finally { await db.exec('rollback'); }
+    });
+    await db.exec(await readFile(new URL('../supabase/migrations/20261224074000_persistent_desk_approval.sql',import.meta.url),'utf8'));
+    await t.test('approved desks wait across closing and switching, until administrator revocation or replacement',async()=>{
+        const manage=async(action,a)=> (await db.query('select public.votecast_desks($1,5,$2,$3,$4) as v',
+            [action,a?.id ?? null,a?.version ?? null,action==='create'?'["persistent"]':null])).rows[0].v;
+        const desk=async(action,key)=> (await db.query("select public.votecast_desk_request($1,$2,'{}') as v",[action,key])).rows[0].v;
+        const account=async()=> (await manage('list')).accounts.find(a=>a.label==='persistent');
+        const issue=async()=>{
+            await assume('admin');
+            const {token,persistentApproval}=await manage('issue',await account());
+            assert.equal(persistentApproval,true);
+            await db.exec('set role anon');
+            const pending=await desk('claim',token);
+            assert.equal(pending.status,'pending');
+            assert.ok(pending.expires);
+            assert.equal(await desk('claim',token),null);
+            await assume('admin');
+            await manage('approve',await account());
+            assert.equal((await account()).expires,null);
+            await db.exec('set role anon');
+            return pending.sessionKey;
+        };
+        const activate=async(mid)=>{
+            await assume('admin');
+            await db.query(`update system_settings set active_meeting_id=$1,
+                vote_data=jsonb_set(vote_data,'{meetingAdmissionStatus,5}',case when $1=5 then '"open"'::jsonb else '"closed"'::jsonb end)
+                where id=1`,[mid]);
+            await db.exec('set role anon');
+        };
+        await db.exec('begin');
+        try {
+            await assume('admin');
+            await manage('create');
+            await activate(5);
+            const key=await issue();
+            assert.equal((await desk('read',key)).status,'active');
+            await db.exec("reset role; update desk_private.accounts set seen=now()-interval '2 days' where label='persistent'");
+            await assume('admin');
+            assert.equal((await account()).status,'away');
+            await db.exec('set role anon');
+            assert.equal(await desk('logout',key),null);
+            assert.equal((await desk('read',key)).status,'active');
+            for (const mid of [null,1]) {
+                await activate(mid);
+                for (const action of ['read','detail','new','edit','cancel']) {
+                    const waiting=await desk(action,key);
+                    assert.equal(waiting.status,'waiting');
+                    assert.deepEqual(Object.keys(waiting).sort(),['expires','id','label','meeting','mid','status']);
+                }
+                await activate(5);
+                assert.equal((await desk('read',key)).status,'active');
+            }
+            const next=await issue();
+            assert.equal(await desk('read',key),null);
+            await assume('admin');
+            await manage('revoke',await account());
+            await db.exec('set role anon');
+            assert.equal(await desk('read',next),null);
+            const last=await issue();
+            await activate(null);
+            await assume('admin');
+            await manage('revoke_all');
+            await activate(5);
+            assert.equal(await desk('read',last),null);
+        } finally { await db.exec('rollback'); }
+    });
     await t.test('meeting maintenance protects previews, backs up before each operation and isolates other meetings', async () => {
         const call = async (mode='preview', token=null, backup=null, pin='4321', id=901,
             phrase=(mode==='restore'?'복원 ':'초기화 ')+id) =>
