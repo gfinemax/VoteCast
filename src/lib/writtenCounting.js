@@ -3,6 +3,23 @@ import { getAgendaIdsForMeeting, getMeetingAttendanceStats, getUniqueAttendanceR
 
 export const writtenKey = (agendaId, memberId) => agendaId + ':' + memberId;
 
+// Only prepare edits for one paper. Keep the original revisions for the regular save checks.
+export function fillWrittenDraft(cells, memberId, draft, choice) {
+    if (choice !== 'yes' && choice !== 'no') throw new Error('찬성 또는 반대를 선택하세요.');
+    const next = { ...draft };
+    let changed = 0, replaced = 0;
+    for (const cell of cells) {
+        if (cell.frozen || cell.entry.member_id !== memberId) continue;
+        const current = draft[cell.key]?.choice ?? cell.choice;
+        if (current === choice) continue;
+        changed++;
+        if (current) replaced++;
+        if (cell.choice === choice) delete next[cell.key];
+        else next[cell.key] = { version: cell.version, choice, entry: cell.entry };
+    }
+    return { next, changed, replaced };
+}
+
 export function writtenReport(state, meetingId) {
     const { agendas, members, voteData, attendance, writtenVotes } = state;
     const excluded = new Set(getExcludedMemberIds(voteData, meetingId, agendas));

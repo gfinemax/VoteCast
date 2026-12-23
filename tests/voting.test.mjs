@@ -5,7 +5,7 @@ import { deriveBallots } from '../src/lib/storeWrittenVoteReconciliation.js';
 import { buildDefaultDeclaration, calculateAgendaPass } from '../src/lib/voteCalculations.js';
 import { applyManualResults, buildTallyAudit } from '../src/lib/tallyCalculations.js';
 import { getExcludedMemberIds, isWrittenCountingOpen } from '../src/lib/storeHelpers.js';
-import { writtenCells, writtenReport } from '../src/lib/writtenCounting.js';
+import { fillWrittenDraft, writtenCells, writtenReport } from '../src/lib/writtenCounting.js';
 import { areAttendanceListsEqual } from '../src/lib/storeNormalizers.js';
 import { canAccess, homeFor } from '../src/lib/roles.js';
 import { getDeclarationPreview, getEntryTotals, getVoteCountSummary } from '../src/components/admin/voteControlDerivedData.js';
@@ -16,6 +16,34 @@ const general = { id: 2, order_index: 2, type: 'majority', title: '일반 안건
 const voters = count => Array.from({ length: count }, (_, i) => ({ id: i + 1 }));
 const attending = (n, type = 'direct', has_election = false) => voters(n).map(({ id }) =>
     ({ id, member_id: id, meeting_id: 1, type, has_election }));
+
+test('whole-paper choices only stage editable named resolutions for one member', () => {
+    const other = (id, props) => ({...general, id, order_index:id, ...props});
+    const state = {
+        agendas:[folder, general, other(3), other(4,{vote_snapshot:{number:1}}),
+            other(5,{secret_ballot:true}), other(6,{type:'election'}), other(7)],
+        members:voters(2), attendance:attending(2,'written'), voteData:{},
+        writtenVotes:[{id:15, meeting_id:1, agenda_id:3, member_id:1, choice:'no'},
+            {id:16, meeting_id:1, agenda_id:7, member_id:1, choice:'hold'}]
+    };
+    const report = writtenReport(state,1);
+    const paper = writtenCells(report,'member',1);
+    const cells = [...paper, ...writtenCells(report,'member',2)];
+    const yes = fillWrittenDraft(cells,1,{},'yes');
+    assert.deepEqual(Object.keys(yes.next),['2:1','3:1','7:1']);
+    assert.equal(yes.changed,3);
+    assert.equal(yes.replaced,2);
+    assert.equal(yes.next['3:1'].entry.expected_vote,15);
+    assert.equal(yes.next['2:1'].version,paper[0].version);
+    assert.equal(fillWrittenDraft(cells,1,yes.next,'yes').changed,0);
+    const no = fillWrittenDraft(cells,1,yes.next,'no');
+    assert.equal(no.replaced,3);
+    assert.deepEqual(Object.keys(no.next),['2:1','7:1']);
+    assert.equal(no.next['2:1'].choice,'no');
+    assert.equal(yes.next['2:1'].choice,'yes');
+    assert.deepEqual(writtenCells(report,'member',1),paper);
+    assert.throws(()=>fillWrittenDraft(cells,1,{},'invalid'));
+});
 
 test('declaration previews follow typed and fixed votes without changing the saved count', () => {
     const generate = overrides => buildDefaultDeclaration({

@@ -5,7 +5,7 @@ import { Check, FilePenLine, Search, X } from 'lucide-react';
 import { useStore } from '@/lib/store';
 import { getMeetingAdmissionStatus, isWrittenCountingOpen } from '@/lib/storeHelpers';
 import { meetingReportStats, quorumReport } from '@/lib/quorum';
-import { writtenCells, writtenKey, writtenReport } from '@/lib/writtenCounting';
+import { fillWrittenDraft, writtenCells, writtenKey, writtenReport } from '@/lib/writtenCounting';
 import { admissionFilters, matchesAdmission, rosterRows } from '@/lib/admissionRoster';
 import AdmissionTable from './AdmissionTable';
 
@@ -19,6 +19,33 @@ const options = [
 const primary = 'flex items-center justify-center gap-1.5 rounded-lg bg-blue-700 px-3 py-2.5 text-sm font-semibold text-white hover:bg-blue-800 disabled:opacity-50';
 const secondary = 'rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-50';
 const memberLabel = m => [m.unit, m.name].filter(Boolean).join(' · ');
+
+function WrittenFill({ target, cells, draft, setDraft, canWrite }) {
+    const [last, setLast] = useState(null);
+    const editable = cells.filter(c => !c.frozen).length;
+    if (!editable) return null;
+    function apply(plan, label) {
+        if (!canWrite || !plan.changed) return;
+        if (plan.replaced && !window.confirm(target.label + ' · 기존 입력 ' + plan.replaced +
+            '건을 포함해 ' + plan.changed + '개 안건에 모두 ‘' + label + '’ 표시를 할까요?\n저장 전에 원본과 대조하세요.')) return;
+        setLast({ before: draft, after: plan.next, label, changed: plan.changed });
+        setDraft(plan.next);
+    }
+    return <div role="group" aria-label="선택한 결의서 일괄 입력"
+        className="my-2 flex flex-wrap items-center gap-2 rounded-lg bg-slate-50 p-3 text-sm">
+        <strong>이 결의서 · 미확정 {editable}건</strong>
+        {options.slice(0,2).map(([choice,label,color])=>{
+            const plan = fillWrittenDraft(cells, target.id, draft, choice);
+            return <button key={choice} type="button" disabled={!canWrite || !plan.changed}
+                className={'rounded-lg px-4 py-2 font-semibold disabled:opacity-40 '+color}
+                onClick={()=>apply(plan,label)}>전체 {label}</button>;
+        })}
+        {last?.after === draft && <button type="button" className={secondary} disabled={!canWrite}
+            onClick={()=>{setDraft(last.before); setLast(null);}}>일괄 입력 되돌리기</button>}
+        <span className="text-slate-600" aria-live="polite">{last?.after === draft
+            ? last.changed+'건 '+last.label+' 선택 · 저장 전' : '원본과 대조한 뒤 저장하세요.'}</span>
+    </div>;
+}
 
 export default function WrittenAdmission({ meetingId, compact = false, onAdmission, saving }) {
     const { state, actions } = useStore();
@@ -131,6 +158,8 @@ export function WrittenDialog({ meeting, report, view, admission, counting, onCl
     const blocked = busy || !!state.dataConnectionError || stale;
     const canWrite = !blocked && counting;
     const choiceFor = c => draft[c.key]?.choice ?? (blind ? null : c.choice);
+    const fill = !registering && axis === 'member' && target && counting && !blind &&
+        <WrittenFill key={target.id} {...{target,cells,draft,setDraft,canWrite}}/>;
     useImperativeHandle(ref, () => ({
         canLeave: () => !busy && (!dirty || window.confirm('저장하지 않은 응답을 버리고 이동할까요?'))
     }));
@@ -273,6 +302,7 @@ export function WrittenDialog({ meeting, report, view, admission, counting, onCl
                         <label><input type="checkbox" checked={blind} disabled={busy || dirty && !blind} onChange={e=>{setDraft({});setBlind(e.target.checked);setCompared(false);}}/> 원본 재검산</label></div>
                     {!target || !cells.length ? <p className="cm-empty">{!items.length ? '기명 서면 안건이 없습니다. 비밀투표는 안건 검산에서 익명으로 합산하세요.' : !registered.length ? '먼저 서면 제출자를 접수하세요.' : '왼쪽 목록에서 입력할 서류 또는 안건을 선택하세요.'}</p> :
                     <div ref={entryList} key={axis+target.id}>
+                        {fill}
                         <progress className="cm-progress" aria-label="선택한 서류의 입력률" value={answered} max={cells.length}/>
                         <div className="cm-help">1 찬성　2 반대　3 기권　4 보류　5 무효　Enter 다음 칸</div>
                         {blind && <p role="status">원본을 보고 다시 입력하세요. 비교 결과는 저장된 응답을 변경하지 않습니다.</p>}
@@ -346,6 +376,7 @@ export function WrittenDialog({ meeting, report, view, admission, counting, onCl
                 </div>
                 <p className="px-5 py-2 text-slate-600">{counting ? '입력한 항목만 저장합니다. 미입력은 기권에 포함되지 않습니다.' : '개표 마감 · 조회만 가능합니다.'}</p>
                 <div className="divide-y divide-slate-200 overflow-y-auto px-5" key={target.id}>
+                    {fill}
                     {cells.map(c => <fieldset key={c.key} disabled={!canWrite || c.frozen} className="min-w-0 py-3">
                         <legend className="float-left mb-2 w-full font-semibold">
                             {c.label}
