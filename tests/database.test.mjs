@@ -792,6 +792,61 @@ test('Supabase migration, role boundaries, atomic check-in, aggregate and frozen
     await db.exec(scopesSql);
     await db.exec(tallySql);
     await db.exec(countSql);
+    await db.exec(await readFile(new URL('../supabase/migrations/20261223145601_prepare_desk_qr.sql',import.meta.url),'utf8'));
+    await t.test('closed desks can prepare new QR devices without access until their own meeting opens',async()=>{
+        const manage=async(action,account)=> (await db.query(
+            'select public.votecast_desks($1,5,$2,$3,$4) as result',
+            [action,account?.id ?? null,account?.version ?? null,action==='create'?'["prepare"]':null])).rows[0].result;
+        const desk=async(action,key,data={})=> (await db.query(
+            'select public.votecast_desk_request($1,$2,$3) as result',[action,key,JSON.stringify(data)])).rows[0].result;
+        const status=async(open)=>db.exec(`update system_settings set active_meeting_id=${open?5:'null'},
+            vote_data=jsonb_set(vote_data,'{meetingAdmissionStatus,5}','"${open?'open':'closed'}"') where id=1`);
+        await db.exec('begin');
+        try {
+            await assume('admin');
+            await status(false);
+            const snapshot=async()=>row('select active_meeting_id,vote_data,projector_data,(select count(*) from attendance) as n from system_settings where id=1');
+            const before=await snapshot();
+            const created=await manage('create');
+            const account=created.accounts.find(a=>a.label==='prepare');
+            assert.equal(created.canPreissue,true);
+            assert.equal(created.meetings.find(m=>m.id===5).status,'closed');
+            const invite=await manage('issue',account);
+            await db.exec('set role anon');
+            const {sessionKey,challenge}=await desk('claim',invite.token);
+            assert.equal(await desk('claim',invite.token),null);
+            assert.equal((await desk('read',sessionKey)).status,'pending');
+            await assume('admin');
+            const pending=(await manage('list')).accounts.find(a=>a.id===account.id);
+            assert.equal(pending.challenge,challenge);
+            await manage('approve',pending);
+            await db.exec('set role anon');
+            for (const action of ['read','detail','new','edit','cancel']) {
+                const result=await desk(action,sessionKey,{account:account.id,meetingId:5,memberId:1,meetingType:'direct'});
+                assert.equal(result.status,'waiting');
+                assert.deepEqual(Object.keys(result).sort(),['expires','id','label','meeting','mid','status']);
+            }
+            await assume('admin');
+            assert.deepEqual(await snapshot(),before);
+            await db.exec("update system_settings set active_meeting_id=1,vote_data=jsonb_set(vote_data,'{meetingAdmissionStatus,1}','\"open\"')");
+            await db.exec('set role anon');
+            assert.equal((await desk('read',sessionKey)).status,'waiting');
+            await assume('admin');
+            await status(true);
+            await db.exec('set role anon');
+            const active=await desk('read',sessionKey);
+            assert.equal(active.status,'active');
+            assert.ok(active.members.length>0);
+            await assume('admin');
+            await status(false);
+            await db.exec('set role anon');
+            assert.equal(await desk('read',sessionKey),null);
+            await assume('admin');
+            await status(true);
+            await db.exec('set role anon');
+            assert.equal(await desk('read',sessionKey),null);
+        } finally { await db.exec('rollback'); }
+    });
     await t.test('meeting maintenance protects previews, backs up before each operation and isolates other meetings', async () => {
         const call = async (mode='preview', token=null, backup=null, pin='4321', id=901,
             phrase=(mode==='restore'?'복원 ':'초기화 ')+id) =>

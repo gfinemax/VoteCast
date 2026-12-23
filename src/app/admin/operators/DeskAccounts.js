@@ -24,6 +24,8 @@ export default function DeskAccounts() {
     const accounts = list?.accounts || [];
     const active = accounts.filter(a => connected(a) || ['pending','issued'].includes(a.status));
     const closed = meeting?.status === 'closed';
+    const waiting = meeting?.status !== 'open';
+    const needsUpdate = closed && !list?.canPreissue;
     const invite = issued && accounts.find(a => a.id === issued.id && a.status === 'issued' && a.version === issued.version);
     const load = useCallback(async (action, selected, account, names, silent = false) => {
         const seq = ++request.current;
@@ -43,10 +45,10 @@ export default function DeskAccounts() {
                 return;
             }
             setSyncError('');
-            setList({ mid: data.mid, accounts: data.accounts, meetings: data.meetings });
+            setList({ mid: data.mid, accounts: data.accounts, meetings: data.meetings, canPreissue: data.canPreissue });
             if (action === 'create') {
                 setLabels('');
-                setNotice(names.length + '개 계정을 만들었습니다. 사용할 계정의 QR 발급을 누르세요.');
+                setNotice(names.length + '개 계정을 만들었습니다.');
             }
             if (action === 'issue') {
                 const row = data.accounts.find(a => a.id === account.id);
@@ -123,7 +125,13 @@ export default function DeskAccounts() {
                     placeholder="예) 데스크01, 데스크02" required className="min-w-0 flex-1 rounded-lg border border-slate-300 p-3"/>
                 <button className={primary} disabled={busy}>계정 만들기</button>
             </form>
-            <p className="text-xs text-slate-600">쉼표로 구분하면 최대 20개를 한 번에 만듭니다. {closed && '마감된 총회는 접수를 재개하면 QR을 발급할 수 있습니다.'}</p>
+            <p className="text-xs text-slate-600">쉼표로 구분하면 최대 20개를 한 번에 만듭니다.</p>
+            {needsUpdate ? <p role="alert" className="rounded-lg bg-amber-50 p-3 text-sm text-amber-900">
+                접수 마감 중에 QR을 발급하려면 안내데스크 DB 업데이트(20261223145601)가 필요합니다.
+            </p> : waiting && <p className="rounded-lg bg-blue-50 p-3 text-sm leading-6 text-blue-900">
+                <b>QR 발급과 기기 승인을 미리 할 수 있습니다.</b> 승인된 기기는 이 총회의 접수를 {closed?'재개':'시작'}할 때까지 대기합니다.
+                대기 중에는 명부를 보거나 출석을 등록할 수 없습니다. 승인은 12시간 동안 유효합니다.
+            </p>}
             {notice && <p role="status" className="text-sm font-semibold text-blue-800">{notice}</p>}
             {invite && <div className="relative rounded-xl bg-slate-50 p-4 text-center">
                 <button className="absolute right-3 top-3 p-1" aria-label="QR 숨기기" onClick={() => setIssued(null)}><X size={18}/></button>
@@ -135,7 +143,9 @@ export default function DeskAccounts() {
                 <code className="mt-2 block select-all break-all text-sm">{issued.token}</code>
             </div>}
             <div className="flex flex-wrap items-center justify-between gap-2">
-                <p className="text-sm font-bold">전체 {accounts.length}개 · 접속 중 {accounts.filter(a => a.status === 'online').length}개</p>
+                <p className="text-sm font-bold">전체 {accounts.length}개 · {waiting
+                    ? '승인 후 대기 ' + accounts.filter(connected).length
+                    : '접속 중 ' + accounts.filter(a => a.status === 'online').length}개</p>
                 <button className={button + ' text-red-700'} disabled={busy || !active.length} onClick={() => {
                     if (window.confirm(meeting.title + '의 모든 임시 접속과 QR을 종료할까요?')) load('revoke_all',mid);
                 }}>전체 접속 종료</button>
@@ -144,12 +154,15 @@ export default function DeskAccounts() {
                 {accounts.map(a => <li key={a.id} className="flex flex-wrap items-center justify-between gap-3 py-3">
                     <div className="min-w-0">
                         <p className="break-all font-bold">{a.label}</p>
-                        <p className="text-sm text-slate-600">{states[a.status]} {a.device && '· ' + a.device}</p>
+                        <p className="text-sm text-slate-600">{waiting && connected(a) ? '승인 완료 · 접수 대기' : states[a.status]} {a.device && '· ' + a.device}</p>
+                        {waiting && connected(a) && a.expires && <p className="text-xs text-slate-600">
+                            승인 만료 {new Date(a.expires).toLocaleString('ko-KR',{timeZone:'Asia/Seoul',month:'long',day:'numeric',hour:'2-digit',minute:'2-digit'})} (한국 시간)
+                        </p>}
                         {a.challenge && <p className="text-sm text-blue-800">휴대폰 확인번호 <b className="text-xl tracking-widest">{a.challenge}</b></p>}
                     </div>
                     <div className="flex flex-wrap gap-2">
                         {a.status === 'pending' && <button className={primary} disabled={busy} onClick={() => change('approve',a)}>번호 확인 후 승인</button>}
-                        <button className={button} disabled={busy || closed} onClick={() => change('issue',a)}>
+                        <button className={button} disabled={busy || needsUpdate} onClick={() => change('issue',a)}>
                             <QrCode size={15} className="mr-1 inline"/>QR {active.includes(a) ? '재발급' : '발급'}
                         </button>
                         {active.includes(a) ? <button className={button + ' text-red-700'} disabled={busy} onClick={() => change('revoke',a)}>
