@@ -1,0 +1,36 @@
+import { fetchAllRows } from './pagination.js';
+import { getUniqueAttendanceRecords } from './voteCalculations.js';
+
+// Do not load vote choices, proxy names, contact details or live results.
+export async function readDeskAttendance(client, meetingId) {
+    const { data, error } = await fetchAllRows(() => client.from('attendance')
+        .select('id,meeting_id,member_id,type,has_election', { count: 'exact' })
+        .eq('meeting_id', meetingId));
+    if (error) return null;
+    const records = {};
+    for (const row of getUniqueAttendanceRecords(data, meetingId)) {
+        // Mail-only participants have no general attendance type.
+        if (!row.type && !row.has_election) continue;
+        records[row.member_id] = { type: row.type || null, election: !!row.has_election };
+    }
+    return records;
+}
+
+export function deskSnapshot(config, data) {
+    if (data?.meetingId !== config.meeting.id || !data.records || !data.at) {
+        throw new Error('안내데스크 집계를 확인할 수 없습니다.');
+    }
+    const records = {};
+    for (const { id } of config.members) {
+        const entry = data.records[id];
+        if (entry) records[id] = { type: entry.type, election: entry.election };
+    }
+    return { records, deskAt: data.at };
+}
+
+// Older tabs can have manual practice data but no explicit source.
+export function followsDesk(practice) {
+    return practice.open && !practice.deskAt && practice.source !== 'manual'
+        && ['records','papers','counts','submissions','confirmed','revisions'].every(key =>
+            !Object.keys(practice[key] || {}).length) && !practice.history?.length;
+}

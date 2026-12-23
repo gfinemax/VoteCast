@@ -1,5 +1,5 @@
 import { getExcludedMemberIds } from './storeHelpers.js';
-import { getMeetingAgendas, buildTallyAudit } from './tallyCalculations.js';
+import { getMeetingAgendas, buildTallyAudit, getThresholdLabel } from './tallyCalculations.js';
 import { deriveBallots } from './storeWrittenVoteReconciliation.js';
 import { configuredRule, evaluateQuorum } from './quorum.js';
 import { buildDefaultDeclaration } from './voteCalculations.js';
@@ -53,9 +53,16 @@ export function practiceAudit(config, practice) {
         voteData:{electionPositions:{[meetingId]:positions}}};
     const derived = deriveBallots(data);
     const audit = buildTallyAudit({...data,...derived});
-    // The original single-agenda practice panel records a boolean confirmation.
-    // Present those rows as locked to the chair too, without inventing a review.
     for (const row of audit.agendaResults) {
+        // The desk counts mail participants before any practice responses exist.
+        // Keep the missing-ballot error so attendance alone cannot confirm a result.
+        if (practice.deskAt && row.isElection && !row.frozen && derived.ballotErrors[row.id]) {
+            row.attendanceCount=audit.meetingStats.election;
+            row.thresholdLabel=getThresholdLabel(row.agenda,row.attendanceCount,audit.electionAgendas);
+            row.mismatch=row.totalVotes!==row.attendanceCount;
+            row.result='대기';
+        }
+        // Lock legacy manual confirmations without inventing a field review.
         if (practice.confirmed[row.id]===true) {
             row.frozen=true;
             row.agenda={...row.agenda,vote_snapshot:{stats:{total:row.attendanceCount}}};

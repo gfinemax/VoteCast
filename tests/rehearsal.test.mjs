@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { deskSnapshot, followsDesk, readDeskAttendance } from '../src/lib/rehearsalAttendance.js';
 import { rehearsalConfig, practiceAudit, emptyPractice, changeAttendance, practiceDeclaration,
     sampleAttendance, samplePapers, sampleOnsite, practiceBoard, submitPractice, decidePractice } from '../src/lib/rehearsal.js';
 
@@ -54,6 +55,51 @@ test('rehearsal has separate paper, mail, anonymous and onsite counts, with no l
 const full={...config,members:Array.from({length:85},(_,i)=>({id:i+1})),
     items:[{...config.items[0],type:'twoThirds'},...config.items.slice(1),
         ...Array.from({length:24},(_,i)=>({id:100+i,order_index:5+i,title:'일반 '+i,type:'majority'}))]};
+
+test('desk imports only this meeting’s attendance, keeping election-only participants out of quorum',async()=>{
+    const rows=Array.from({length:18},(_,i)=>({id:i+2,member_id:i+1,meeting_id:25,
+        type:i<14?'direct':null,has_election:true,proxy_name:'private',choice:'yes'}));
+    rows.push({id:1,member_id:1,meeting_id:25,type:'proxy'},
+        {id:100,member_id:19,meeting_id:5,type:'written'},
+        {id:101,member_id:99,meeting_id:25,type:'direct'});
+    const client={from(table){assert.equal(table,'attendance');return this;},
+        select(fields){assert.equal(fields,'id,meeting_id,member_id,type,has_election');return this;},
+        eq(field,id){assert.equal(field,'meeting_id');assert.equal(id,25);return this;},
+        order(){return this;},range(){return {count:rows.length,data:rows};}};
+    const records=await readDeskAttendance(client,25);
+    assert.equal(records[19],undefined);
+    assert.doesNotMatch(JSON.stringify(records),/private|choice|proxy_name/);
+    const result={meetingId:25,at:'2026-12-24T01:00:00Z',records};
+    const frozen={...emptyPractice(),...deskSnapshot(full,result),open:false};
+    assert.equal(frozen.records[99],undefined);
+    assert.equal(frozen.records[18].type,null);
+    assert.deepEqual(frozen.papers,{});
+    const audit=practiceAudit(full,frozen);
+    assert.deepEqual(audit.meetingStats,{direct:14,proxy:0,written:0,total:14,election:18,participantTotal:18});
+    assert.equal(audit.opening.included,14);
+    assert.equal(audit.opening.target,43);
+    assert.equal(audit.agendaResults.find(r=>r.id===50).attendanceCount,18);
+    assert.ok(audit.errors[50]);
+    const board=practiceBoard(full,frozen,audit);
+    assert.equal(board.rows[50].stats.total,18);
+    assert.equal(board.rows[50].stats.onsite,14);
+    assert.equal(board.rows[50].stats.fixedAttendanceCount,4);
+    assert.equal(Object.keys(samplePapers(full,frozen)[50]).length,4);
+    records[1].type='proxy';
+    assert.equal(frozen.records[1].type,'direct');
+    assert.throws(()=>deskSnapshot(full,{...result,meetingId:5}));
+    client.range=()=>({error:{message:'offline'}});
+    assert.equal(await readDeskAttendance(client,25),null);
+});
+
+test('desk follows only empty rehearsals, preserving manual sessions and frozen counts',()=>{
+    const p=emptyPractice();
+    assert.equal(followsDesk(p),true);
+    assert.equal(followsDesk({...p,chair:true}),true);
+    for (const saved of [{source:'manual'},{records:sampleAttendance(full)},{open:false},
+        {deskAt:'2026-12-24'},{history:[{}]},{counts:{26:{yes:1}}},{papers:{26:{1:'no'}}}])
+        assert.equal(followsDesk({...p,...saved}),false);
+});
 function session() {
     const p={...emptyPractice(),records:sampleAttendance(full),open:false};
     p.papers=samplePapers(full,p);
