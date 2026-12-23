@@ -1,8 +1,10 @@
 'use client';
 
-import { useMemo, useState, useSyncExternalStore } from 'react';
-import { Check, FlaskConical, Monitor, RotateCcw, Search, X } from 'lucide-react';
-import { changeAttendance, emptyPractice, practiceAudit, practiceDeclaration } from '@/lib/rehearsal';
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import { Check, FileCheck2, FlaskConical, Monitor, RotateCcw, Search, X } from 'lucide-react';
+import { changeAttendance, emptyPractice, practiceAudit, practiceDeclaration, practiceBoard,
+    sampleAttendance, samplePapers, sampleOnsite, submitPractice, decidePractice } from '@/lib/rehearsal';
+import CountGrid from '@/components/admin/CountGrid';
 import { getElectionRule } from '@/lib/electionRules';
 
 const button = 'inline-flex items-center justify-center gap-1.5 rounded-lg border border-slate-300 px-3 py-2 font-semibold hover:bg-slate-100 disabled:opacity-40';
@@ -25,22 +27,34 @@ export default function Rehearsal(props) {
     return ready ? <Practice {...props}/> : <p className="p-8">리허설을 준비하고 있습니다…</p>;
 }
 
-function Practice({ config, storageKey, version }) {
+function Practice({ config, storageKey, version, startAsChair }) {
     const {meeting,items,members,positions} = config;
     const [practice,setPractice] = useState(()=>load(storageKey,version));
     const [warning,setWarning] = useState(false);
     const [query,setQuery] = useState('');
     const [preview,setPreview] = useState(false);
+    const [certificate,setCertificate]=useState(false);
+    const [chair,setChair]=useState(()=>practice.chair ?? !!startAsChair);
+    const [notice,setNotice]=useState('');
+    const draftKey=storageKey+':drafts:'+version;
     const audit = useMemo(()=>practiceAudit(config,practice),[config,practice]);
     const {meetingStats:stats,opening,agendaResults,errors,electionAgendas} = audit;
     const row = agendaResults.find(a=>a.id===practice.current) || agendaResults[0];
     const hasElection = electionAgendas.length>0;
     const confirmed = Object.keys(practice.confirmed).length;
+    const board=useMemo(()=>practiceBoard(config,practice,audit),[config,practice,audit]);
+    const sample=useMemo(()=>sampleAttendance(config),[config]);
+    const hasRecords=Object.keys(practice.records).length>0;
+    const missingPapers=Object.keys(errors).length;
     function save(changes, reset=false) {
         const next = reset ? emptyPractice() : {...practice,...changes};
+        setNotice('');
         setPractice(next);
         try {
-            if (reset) sessionStorage.removeItem(storageKey);
+            if (reset) {
+                sessionStorage.removeItem(storageKey);
+                sessionStorage.removeItem(draftKey);
+            }
             else sessionStorage.setItem(storageKey,JSON.stringify({version,practice:next}));
             setWarning(false);
         } catch { setWarning(true); }
@@ -48,7 +62,34 @@ function Practice({ config, storageKey, version }) {
     function reset() {
         if (!confirm('이 탭의 리허설 출석과 투표 기록을 모두 비울까요? 실전 기록은 유지됩니다.')) return;
         setQuery('');
+        setPreview(false);
+        setCertificate(false);
         save(null,true);
+    }
+    function switchRole(next) {
+        setChair(next);
+        save({chair:next});
+    }
+    function generatePapers() {
+        const papers=samplePapers(config,practice);
+        save({papers});
+        setNotice('비어 있는 서면·우편 응답을 채웠습니다. 기존 응답과 무기명 안건은 유지했습니다.');
+    }
+    function submit(action,entries) {
+        try {
+            if (action!=='submit') return false;
+            save(submitPractice(practice,audit,board,entries));
+            setNotice(Object.keys(entries).length+'건 연습 제출 완료 · 각 행의 현장 검산을 눌러 확인하세요.');
+            return true;
+        } catch (error) { setNotice(error.message);return false; }
+    }
+    function decide({row},checks) {
+        const reason=row.frozen ? prompt(row.title+' · 연습 확정 취소 사유를 입력하세요.') : '';
+        if (row.frozen && !reason?.trim()) return;
+        try {
+            save(decidePractice(practice,audit,board,row.id,checks,reason));
+            setNotice(row.title+(row.frozen?' · 연습 확정 취소':' · 연습 확정 완료'));
+        } catch (error) { setNotice(error.message); }
     }
     function admitAll() {
         const records = {...practice.records};
@@ -57,7 +98,7 @@ function Practice({ config, storageKey, version }) {
     }
     const matches = members.filter(m=>(m.name+' '+(m.unit || '')).includes(query.trim()));
     return <main className="min-h-screen bg-slate-50 text-sm text-slate-900 break-keep">
-        <header className="sticky top-0 z-10 border-b border-amber-300 bg-amber-100">
+        <header className="border-b border-amber-300 bg-amber-100">
             <div className="mx-auto flex max-w-7xl flex-wrap items-center gap-3 px-5 py-3">
                 <span className="flex items-center gap-2 rounded-lg bg-amber-950 px-3 py-2 font-bold text-amber-100"><FlaskConical size={17}/>리허설</span>
                 <div className="mr-auto"><h1 className="text-lg font-bold">{meeting.title}</h1>
@@ -69,6 +110,32 @@ function Practice({ config, storageKey, version }) {
         </header>
         <div className="mx-auto max-w-7xl space-y-5 p-4 sm:p-6">
             {warning && <p role="alert">이 브라우저에서 저장할 수 없습니다. 새로고침하면 연습 내용이 사라집니다.</p>}
+            <section className={panel+' space-y-4'}>
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                    <div className="flex rounded-xl bg-slate-100 p-1" role="group" aria-label="체험 역할">
+                        {['관리자 체험','선관위원장 체험'].map((label,i)=>
+                            <button key={label} aria-pressed={chair===!!i} onClick={()=>switchRole(!!i)}
+                                className={'rounded-lg px-3 py-2.5 font-bold '+(chair===!!i?'bg-blue-700 text-white shadow-sm':'text-slate-700')}>{label}</button>)}
+                    </div>
+                    <button className={button} onClick={()=>setCertificate(true)}><FileCheck2 size={17}/>투표결과 확인서 미리보기</button>
+                </div>
+                <div className="flex flex-wrap gap-2">
+                    <button className={button} disabled={hasRecords || !practice.open || !members.length}
+                        onClick={()=>save({records:sample})}>가상 출석 자동 생성 ({Object.keys(sample).length}명)</button>
+                    <button className={button} disabled={!hasRecords || !missingPapers}
+                        onClick={generatePapers}>서면·우편투표 자동 생성</button>
+                    {practice.open && <button className={primary} disabled={!hasRecords}
+                        onClick={()=>{save({open:false,chair:true});setChair(true);}}>접수 마감 후 위원장 체험</button>}
+                    {chair && !practice.open && <button className={button} disabled={confirmed>0}
+                        onClick={()=>save({open:true})}>접수 재개</button>}
+                </div>
+                <p className="text-slate-600">{!hasRecords?'가상 출석을 생성하거나 관리자 체험에서 직접 출석을 접수하세요.':
+                    missingPapers?'서면·우편 원본 확인이 필요한 안건 '+missingPapers+'건입니다. 자동 생성은 비어 있는 칸만 채웁니다.':
+                    practice.open?'접수를 마감하면 안건별 표수를 입력하고 검산할 수 있습니다.':
+                    chair?'현장 표수를 입력하거나 예시를 채우고 제출하세요. 각 행에서 현장 검산 후 연습 결과를 확정합니다.':
+                    '선관위원장 체험에서 같은 연습 자료로 일괄 입력과 현장 검산을 연습할 수 있습니다.'}</p>
+                {notice && <p role="status" className="font-semibold text-blue-800">{notice}</p>}
+            </section>
             <section className={panel+' flex flex-wrap items-center gap-x-8 gap-y-3'}>
                 <div className="mr-auto">
                     <h2 className="font-bold text-slate-600">개의 성원 · 재적 {members.length}명</h2>
@@ -78,7 +145,13 @@ function Practice({ config, storageKey, version }) {
                 {[['직접',stats.direct],['대리',stats.proxy],['서면',stats.written],['선거 참여',stats.election],['확정 안건',confirmed+' / '+items.length]].map(([label,n])=>
                     <div key={label}><p className="text-slate-500">{label}</p><strong className="text-xl tabular-nums">{n}</strong></div>)}
             </section>
-            <div className="grid items-start gap-5 lg:grid-cols-[minmax(340px,2fr)_3fr]">
+            {chair ? <section className="count-sheet" aria-label="선관위원장 개표 연습">
+                <h2>개표 집계 입력 · 리허설</h2>
+                {practice.open ? <p>출석 접수 중입니다. 위에서 접수를 마감하세요.</p> :
+                    <CountGrid board={board} audit={audit} ballotErrors={errors} storageKey={draftKey}
+                        sampleCounts={sampleOnsite} save={submit} decide={decide}
+                        getHistory={id=>(practice.history || []).filter(event=>event.aid===id).reverse()}/>}
+            </section> : <div className="grid items-start gap-5 lg:grid-cols-[minmax(340px,2fr)_3fr]">
                 <section className={panel}>
                     <div className="flex items-center justify-between">
                         <h2 className="text-lg font-bold">출석 접수</h2>
@@ -120,13 +193,16 @@ function Practice({ config, storageKey, version }) {
                             onChange={e=>save({current:Number(e.target.value)})}>
                             {agendaResults.map(r=><option value={r.id} key={r.id}>{practice.confirmed[r.id]?'✓ ':''}{r.title}</option>)}
                         </select>
-                        <CountPanel key={row.id} {...{row,practice,save,audit}} error={errors[row.id]} preview={()=>setPreview(true)}/>
+                        <CountPanel key={row.id} {...{row,practice,save,audit,decide}} error={errors[row.id]} preview={()=>setPreview(true)}/>
                     </> : <p>등록된 안건이 없습니다.</p>}
                 </section>
-            </div>
+            </div>}
             <section className={panel}>
                 <h2 className="mb-3 text-lg font-bold">연습 결과</h2>
-                {agendaResults.map(r=><button key={r.id} onClick={()=>{save({current:r.id});window.scrollTo(0,0);}}
+                {agendaResults.map(r=><button key={r.id} onClick={()=>{
+                    if (chair && r.frozen) { save({current:r.id});setPreview(true);return; }
+                    save({current:r.id,chair:false});setChair(false);window.scrollTo(0,0);
+                }}
                     className="flex w-full flex-wrap items-center justify-between gap-2 border-t border-slate-100 py-3 text-left hover:bg-slate-50">
                     <span className="flex-1">{r.title}</span>
                     <span className="text-slate-500">{r.totalVotes} / {r.attendanceCount}표</span>
@@ -135,6 +211,7 @@ function Practice({ config, storageKey, version }) {
             </section>
             <p className="text-xs text-slate-500">명부와 안건은 화면을 열 때 불러옵니다. 구성이 바뀐 뒤 새로고침하거나 탭을 닫으면 연습 기록이 사라집니다.</p>
         </div>
+        {certificate && <PracticeCertificate {...{meeting,audit,confirmed}} close={()=>setCertificate(false)}/>}
         {preview && <div role="dialog" aria-label="리허설 결과 화면" aria-modal="true" className="fixed inset-0 z-20 grid place-items-center overflow-auto bg-slate-950 p-8 text-center text-white">
             <div className="max-w-4xl space-y-8">
                 <p className="text-xl font-bold text-amber-300">리허설 · 송출되지 않는 연습 화면</p>
@@ -147,28 +224,74 @@ function Practice({ config, storageKey, version }) {
     </main>;
 }
 
-function CountPanel({row,practice,save,audit,error,preview}) {
+function PracticeCertificate({meeting,audit,confirmed,close}) {
+    const dialog=useRef(null);
+    useEffect(()=>{
+        const element=dialog.current;
+        element.showModal();
+        return ()=>element.close();
+    },[]);
+    const {agendaResults,meetingStats,activeMembers,opening}=audit;
+    return <dialog ref={dialog} aria-labelledby="practice-certificate" onCancel={close}
+        className="m-auto max-h-[90dvh] w-[96vw] max-w-4xl overflow-auto rounded-xl bg-white text-slate-950 shadow-2xl backdrop:bg-slate-950/60">
+        <div className="sticky top-0 flex items-center justify-between gap-4 border-b border-amber-300 bg-amber-100 px-5 py-3 font-bold text-amber-950">
+            <span>리허설 전용 · 공식 확인서로 사용할 수 없습니다.</span>
+            <button className={button+' bg-white'} onClick={close}><X size={16}/>닫기</button>
+        </div>
+        <div className="space-y-5 p-5 sm:p-9">
+            <div className="text-center">
+                <h2 id="practice-certificate" className="text-xl font-bold">선거관리위원회 투표결과 확인서 · 연습용</h2>
+                <p className="mt-2">{meeting.title}　{meeting.meeting_date}</p>
+            </div>
+            <div className="grid grid-cols-2 gap-3 rounded-lg bg-slate-50 p-4 sm:grid-cols-4">
+                <span>재적 <b>{activeMembers.length}명</b></span>
+                <span>일반 출석 <b>{meetingStats.total}명</b></span>
+                <span>선거 참여 <b>{meetingStats.election}명</b></span>
+                <span>연습 확정 <b>{confirmed} / {agendaResults.length}건</b></span>
+            </div>
+            <p>직접 {meetingStats.direct}명 · 대리 {meetingStats.proxy}명 · 서면 {meetingStats.written}명　
+                개의 기준 {opening.target}명 중 {opening.included}명 인정</p>
+            <div className="overflow-x-auto">
+                <table className="w-full min-w-[580px] text-center text-sm tabular-nums">
+                    <thead className="bg-slate-100"><tr>{['안건·후보','참석','찬성·득표','반대·미선택','기권·무효','결과'].map(label=>
+                        <th className="p-2" key={label}>{label}</th>)}</tr></thead>
+                    <tbody>{agendaResults.map(r=><tr className="border-b border-slate-200" key={r.id}>
+                        <th className="max-w-xs p-2 text-left font-semibold">{r.title}
+                            <small className="block font-normal text-slate-500">{r.thresholdLabel}</small></th>
+                        {[r.attendanceCount,r.final.yes,r.final.no,r.final.abstain].map((value,i)=>
+                            <td key={i}>{r.frozen?value:'—'}</td>)}
+                        <td className={r.frozen?'font-bold':'text-slate-500'}>{r.frozen?r.result:'미확정'}</td>
+                    </tr>)}</tbody>
+                </table>
+            </div>
+            <p className="text-center text-slate-600">선거관리위원장 __________　 선거관리위원 __________　 선거관리위원 __________</p>
+            <p className="text-center font-semibold text-amber-900">연습용 미리보기 · 직인과 서명은 적용되지 않습니다.</p>
+        </div>
+    </dialog>;
+}
+
+function CountPanel({row,practice,save,audit,error,preview,decide}) {
     const {id,isElection,agenda,final,onsite} = row;
     const locked = !!practice.confirmed[id];
+    const awaitingReview = !locked && !!practice.submissions?.[id];
     const rule = isElection && getElectionRule(agenda,audit.electionAgendas);
     const labels = rule?.isContest ? ['선택','미선택','기권'] : ['찬성','반대','기권'];
     const fixed = audit.memberRows.filter(({record:r})=>isElection ? r?.has_election && r.type!=='direct' : r?.type==='written');
     const papers = practice.papers[id] || {};
     function fill(responses) {
-        save({papers:{...practice.papers,[id]:responses}});
+        save({papers:{...practice.papers,[id]:responses},submissions:{...practice.submissions,[id]:null}});
     }
     function count(key,value) {
         const n=Number(value);
         if (Number.isSafeInteger(n) && n>=0 && n<=999999)
-            save({counts:{...practice.counts,[id]:{...onsite,[key]:n}}});
+            save({counts:{...practice.counts,[id]:{...onsite,[key]:n}},submissions:{...practice.submissions,[id]:null}});
     }
     function confirmResult() {
-        const confirmed = {...practice.confirmed};
-        if (locked) delete confirmed[id];
-        else confirmed[id]=true;
-        save({confirmed});
+        if (locked) return decide({row});
+        save({confirmed:{...practice.confirmed,[id]:true}});
     }
-    const problem = error || (row.mismatch?'인정 출석과 개표 합계가 다릅니다.':!row.attendanceCount?'참석자를 먼저 접수하세요.':'');
+    const problem = error || (row.mismatch?'인정 출석과 개표 합계가 다릅니다.':!row.attendanceCount?'참석자를 먼저 접수하세요.':
+        !row.quorumSatisfied?'의결 정족수 미달입니다.':'');
     return <>
         <h3 className="font-semibold">{row.title}</h3>
         {agenda.secret_ballot ? <p>비밀투표입니다. 모든 표를 섞어 현장 집계에 입력하세요.</p> :
@@ -197,9 +320,10 @@ function CountPanel({row,practice,save,audit,error,preview}) {
             {!problem && <p className="leading-6">{practiceDeclaration(row,audit.electionAgendas)}</p>}
         </div>
         <div className="flex flex-wrap gap-2">
-            <button className={primary} disabled={!locked && (practice.open || !!problem)} onClick={confirmResult}><Check size={16}/>{locked?'연습 확정 취소':'연습 결과 확정'}</button>
+            <button className={primary} disabled={awaitingReview || (!locked && (practice.open || !!problem))} onClick={confirmResult}><Check size={16}/>{locked?'연습 확정 취소':'연습 결과 확정'}</button>
             <button className={button} disabled={!locked} onClick={preview}><Monitor size={16}/>결과 화면 연습</button>
         </div>
         {practice.open && <p className="text-xs text-slate-600">출석 접수를 마감하면 결과를 확정할 수 있습니다.</p>}
+        {awaitingReview && <p>위원장이 제출한 표수입니다. 선관위원장 체험에서 현장 검산 후 확정하세요.</p>}
     </>;
 }

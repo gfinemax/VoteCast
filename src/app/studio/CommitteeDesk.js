@@ -100,8 +100,9 @@ function Closing({meeting,report,opening,certificate,print,save,busy,go}) {
 export default function CommitteeDesk({meeting,work,status,live,online,collapsed,voteControl,selectWork,step}) {
     const {state,actions}=useStore();
     const {agendas,attendance,members,writtenVotes,voteData,ballotErrors,dataConnectionError}=state;
-    const [tab,setTab]=useState('register');
-    const countStatus=useCountStatus(meeting?.id,tab);
+    const [chosenTab,setTab]=useState(null);
+    const countStatus=useCountStatus(meeting?.id,chosenTab || 'start');
+    const tab=chosenTab || (countStatus?.duty==='chair'?'entry':'register');
     const [column,setColumn]=useState(null);
     const [matrix,setMatrix]=useState(false);
     const [picked,setPicked]=useState([]);
@@ -112,6 +113,7 @@ export default function CommitteeDesk({meeting,work,status,live,online,collapsed
     const report=useMemo(()=>meeting && writtenReport({agendas,attendance,members,writtenVotes,voteData},meeting.id),
         [meeting,agendas,attendance,members,writtenVotes,voteData]);
     if (!meeting) return <p className="cm-empty">총회관리에서 총회를 등록하세요.</p>;
+    if (!chosenTab && !countStatus) return <p className="cm-empty" role="status">총회 담당자를 확인하고 있습니다.</p>;
     const {stats,roster}=report;
     const opening=voteData.openingReports?.[meeting.id];
     const certificate=voteData.tallyConfirmations?.[meeting.id];

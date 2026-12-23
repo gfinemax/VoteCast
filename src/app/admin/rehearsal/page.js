@@ -9,21 +9,29 @@ import Rehearsal from './Rehearsal';
 export const metadata = { title: '리허설 | VoteCast' };
 
 export default async function RehearsalPage({ searchParams }) {
-    const id = Number((await searchParams).meeting);
+    const params=await searchParams;
+    const id = Number(params.meeting);
     if (!Number.isSafeInteger(id) || id < 1) notFound();
     const client = await createClient();
     const { data: { user } } = await client.auth.getUser();
     if (!user || getRole(user) !== 'admin') redirect('/login');
 
-    // Some installations predate the secret ballot or active member columns.
+    // Older schemas store the election method in the candidate title.
     async function rows(table, columns, optional, order) {
         const read = fields => fetchAllRows(() => client.from(table).select(fields, { count:'exact' }), order);
-        const result = await read(columns + ',' + optional);
-        return result.error?.code === '42703' ? read(columns) : result;
+        let fields = optional;
+        while (fields.length) {
+            const result = await read([columns,...fields].join(','));
+            if (result.error?.code !== '42703') return result;
+            const missing = fields.find(field => result.error.message?.includes(field));
+            if (!missing) return result;
+            fields = fields.filter(field => field !== missing);
+        }
+        return read(columns);
     }
     const [agendas, members, settings] = await Promise.all([
-        rows('agendas','id,title,order_index,type,meeting_date,quorum_rules,election_method','secret_ballot','order_index'),
-        rows('members','id,name,unit','is_active','id'),
+        rows('agendas','id,title,order_index,type,quorum_rules',['meeting_date','election_method','secret_ballot'],'order_index'),
+        rows('members','id,name,unit',['is_active'],'id'),
         client.from('system_settings').select('inactiveMemberIds:vote_data->inactiveMemberIds,inactiveMemberIdsByMeeting:vote_data->inactiveMemberIdsByMeeting,memberJoinedMeetingId:vote_data->memberJoinedMeetingId,electionPositions:vote_data->electionPositions').eq('id',1).single()
     ]);
     if (agendas.error || members.error || settings.error) {
@@ -32,5 +40,6 @@ export default async function RehearsalPage({ searchParams }) {
     const config = rehearsalConfig(id, agendas.data, members.data, settings.data);
     if (!config) notFound();
     const version = createHash('sha256').update(JSON.stringify(config)).digest('hex');
-    return <Rehearsal key={version} version={version} config={config} storageKey={'votecast:rehearsal:'+user.id+':'+id}/>;
+    return <Rehearsal key={version} version={version} config={config} startAsChair={params.role==='chair'}
+        storageKey={'votecast:rehearsal:'+user.id+':'+id}/>;
 }

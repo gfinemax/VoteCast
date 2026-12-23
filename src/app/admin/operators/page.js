@@ -6,6 +6,7 @@ import { ArrowLeft, Check, LockKeyhole, RefreshCw, ShieldCheck, UserPlus } from 
 import AuthStatus from '@/components/ui/AuthStatus';
 import DeskAccounts from './DeskAccounts';
 import { supabase } from '@/lib/supabase';
+import ChairAccountButton from '@/components/admin/ChairAccountButton';
 
 const roles = [
     { value: 'checkin', name: '안내데스크', detail: '출석과 서면 명단, 선거 우편표를 접수하고 수정하거나 취소합니다.' },
@@ -165,10 +166,16 @@ export default function OperatorsPage() {
                     <ShieldCheck className="text-blue-700" size={28} /> 운영자 권한 관리
                 </h1>
                 <DeskAccounts />
-                <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
-                    <h2 className="font-bold">운영자 추가</h2>
+                <section id="operator-add" className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
+                    <div className="flex flex-wrap items-center justify-between gap-3">
+                        <h2 className="font-bold">운영자 추가</h2>
+                        <ChairAccountButton disabled={busy} onCreated={account=>{
+                            setEmail('');
+                            refresh(account.email+' 전용 계정에 선관위 권한을 부여했습니다. 선거 관리 → 개표 집계 입력에서 총회를 선택하고 위원장으로 배정하세요.');
+                        }}/>
+                    </div>
                     <p className="mt-1 text-sm leading-6 text-slate-600">
-                        담당자가 VoteCast에 Google로 한 번 로그인하거나 이메일 인증을 마친 뒤, 로그인 이메일로 계정을 찾으세요.
+                        기존 계정은 로그인 이메일로 찾으세요. 처음 사용하는 위원장은 일반 이메일과 비밀번호로 전용 계정을 만들 수 있습니다.
                     </p>
                     <form onSubmit={lookup} className="mt-4 flex flex-col gap-2 sm:flex-row">
                         <input type="email" required autoComplete="off" aria-label="담당자 이메일" placeholder="담당자 이메일"

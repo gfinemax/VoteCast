@@ -29,6 +29,11 @@
 .cs-line > button:last-child {margin-left: auto}
 .cs-assign, .cs-history {margin-block: 14px; border-radius: 10px; background: #f4f7fc; padding: 14px}
 .cs-assign summary {cursor: pointer; font-weight: 700}
+.cs-directory {padding: 12px 16px; border: 1px solid #d5e3f6; border-radius: 10px; background: white; margin-bottom: 14px}
+.cs-directory b {color: #173d72}
+.cs-directory a {color: #164ca6; font-weight: 700; text-decoration: underline; text-underline-offset: 3px}
+.cs-directory .cs-line {margin-top: 8px}
+.cs-assign select:disabled {color: #52637a; background: #eef2f7; cursor: not-allowed}
 .cs-modes {display: flex; flex-wrap: wrap; gap: 6px 20px; margin-top: 14px; border: none; padding: 0}
 .cs-modes legend {font-weight: 700; margin-bottom: 4px}
 .cs-modes label, .cs-review label {display: flex; align-items: center; gap: 8px; cursor: pointer; padding: 8px 0}

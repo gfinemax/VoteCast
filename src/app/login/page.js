@@ -51,7 +51,7 @@ const getAuthDisplayMessage = (err, fallbackMessage) => {
     }
 
     if (message.includes('Email not confirmed')) {
-        return '계정이 생성되었으나 이메일 인증이 완료되지 않았습니다.\nSupabase 대시보드 > Authentication > Users에서\n해당 유저 우측 점 3개를 클릭해 "Confirm user"를 눌러주세요.';
+        return '이메일 인증이 필요합니다. 받은 편지함에서 인증 메일을 확인한 뒤 다시 로그인하세요.';
     }
 
     return message || fallbackMessage;
@@ -278,7 +278,7 @@ export default function LoginPage() {
                     {/* Login Header */}
                     <div className="mb-4">
                         <h2 className="text-2xl font-bold text-slate-900">로그인</h2>
-                        <p className="text-slate-500 text-sm mt-1">시스템 접속을 위해 인증해주세요</p>
+                        <p className="text-slate-500 text-sm mt-1">위원장 전용 계정도 아래에 이메일과 VoteCast 비밀번호를 입력해 로그인하세요.</p>
                     </div>
 
                     {/* Error Message */}
@@ -304,6 +304,7 @@ export default function LoginPage() {
                                 <Mail className="absolute left-3 top-1/2 -translate-y-1/2 w-5 h-5 text-slate-400" />
                                 <input
                                     type="email"
+                                    autoComplete="username"
                                     placeholder="name@example.com"
                                     value={email}
                                     onChange={(e) => setEmail(e.target.value)}
@@ -319,6 +320,7 @@ export default function LoginPage() {
                                 <Lock className="absolute left-3 top-1/2 -translate-y-1/2 w-5 h-5 text-slate-400" />
                                 <input
                                     type={showPassword ? 'text' : 'password'}
+                                    autoComplete="current-password"
                                     placeholder="••••••••"
                                     value={password}
                                     onChange={(e) => setPassword(e.target.value)}

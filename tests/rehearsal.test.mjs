@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { rehearsalConfig, practiceAudit, emptyPractice, changeAttendance, practiceDeclaration } from '../src/lib/rehearsal.js';
+import { rehearsalConfig, practiceAudit, emptyPractice, changeAttendance, practiceDeclaration,
+    sampleAttendance, samplePapers, sampleOnsite, practiceBoard, submitPractice, decidePractice } from '../src/lib/rehearsal.js';
 
 const agendas = [
     {id:25,order_index:1,title:'연습',type:'folder'},
@@ -48,4 +49,87 @@ test('rehearsal has separate paper, mail, anonymous and onsite counts, with no l
     assert.equal(changeAttendance(p,4,null),p);
     assert.equal(JSON.stringify({agendas,members,data}),before);
     assert.equal(practiceAudit(config,emptyPractice()).meetingStats.total,0);
+});
+
+const full={...config,members:Array.from({length:85},(_,i)=>({id:i+1})),
+    items:[{...config.items[0],type:'twoThirds'},...config.items.slice(1),
+        ...Array.from({length:24},(_,i)=>({id:100+i,order_index:5+i,title:'일반 '+i,type:'majority'}))]};
+function session() {
+    const p={...emptyPractice(),records:sampleAttendance(full),open:false};
+    p.papers=samplePapers(full,p);
+    return p;
+}
+function sheet(p) {
+    const audit=practiceAudit(full,p);
+    const board=practiceBoard(full,p,audit);
+    const entries=Object.fromEntries(audit.agendaResults.map(row=>{
+        const {basis,seq,stats}=board.rows[row.id];
+        return [row.id,{basis,seq,counts:sampleOnsite(row,stats)}];
+    }));
+    return {audit,board,entries};
+}
+
+test('chair rehearsal simulates separate attendance, mail and anonymous ballots without replacing responses',()=>{
+    const p=session();
+    const {audit,board,entries}=sheet(p);
+    assert.deepEqual(audit.meetingStats,{direct:40,proxy:5,written:15,total:60,election:55,participantTotal:60});
+    assert.deepEqual(audit.errors,{});
+    assert.deepEqual(board.rows[26].stats.fixed,{yes:12,no:3,abstain:0});
+    assert.deepEqual(entries[26].counts,{issued:45,returned:45,yes:36,no:8,abstain:1,invalid:0});
+    assert.equal(entries[50].counts.issued,40);
+    assert.equal(Object.keys(p.papers[50]).length,15);
+    assert.equal(p.papers[51],undefined);
+    assert.equal(entries[51].counts.issued,60);
+    p.papers[26][46]='no';
+    delete p.papers[26][47];
+    const filled=samplePapers(full,p);
+    assert.equal(filled[26][46],'no');
+    assert.equal(filled[26][47],'yes');
+    assert.equal(p.papers[26][47],undefined);
+});
+
+test('chair submits all rows, reviews the latest submission, then cancels and resubmits one row',()=>{
+    const p=session();
+    const {audit,board,entries}=sheet(p);
+    const submitted={...p,...submitPractice(p,audit,board,entries)};
+    assert.equal(Object.keys(submitted.submissions).length,27);
+    assert.deepEqual(p.counts,{});
+    const current=sheet(submitted);
+    const checks={original:true,witnessed:true,sequence:current.board.rows[26].seq};
+    const review=flags=>decidePractice(submitted,current.audit,current.board,26,flags);
+    for (const diff of [{original:false},{witnessed:false},{sequence:0}])
+        assert.throws(()=>review({...checks,...diff}),/현장 검산/);
+    const confirmed={...submitted,...review(checks)};
+    const locked=sheet(confirmed);
+    assert.equal(locked.audit.agendaResults.filter(r=>r.frozen).length,1);
+    assert.equal(locked.audit.agendaResults[0].result,'가결');
+    assert.deepEqual(confirmed.confirmed[26].votes,{yes:48,no:11,abstain:1});
+    assert.deepEqual(confirmed.confirmed[26].countReview,checks);
+    const cancel=reason=>decidePractice(confirmed,locked.audit,locked.board,26,null,reason);
+    assert.throws(()=>cancel(' '),/취소 사유/);
+    const reopened={...confirmed,...cancel('재검산')};
+    const updated=sheet(reopened);
+    assert.equal(updated.board.rows[26].counts,null);
+    assert.equal(updated.board.rows[50].chairSubmitted,true);
+    assert.equal(reopened.history.at(-1).details.reason,'재검산');
+    assert.throws(()=>submitPractice(reopened,updated.audit,updated.board,{26:entries[26]}),/기준/);
+    assert.ok(submitPractice(reopened,updated.audit,updated.board,{26:updated.entries[26]}).submissions[26]);
+});
+
+test('chair rehearsal blocks open reception, invalid sheets and outdated attendance',()=>{
+    const p=session();
+    const {audit,board,entries}=sheet(p);
+    assert.throws(()=>submitPractice({...p,open:true},audit,board,entries),/마감/);
+    for (const diff of [{invalid:2},{returned:44},{no:7}]) {
+        const entry={...entries[26],counts:{...entries[26].counts,...diff}};
+        assert.throws(()=>submitPractice(p,audit,board,{...entries,26:entry}),/표수/);
+    }
+    const submitted={...p,...submitPractice(p,audit,board,entries),open:true};
+    const changed={...changeAttendance(submitted,1,null),open:false};
+    const updated=sheet(changed);
+    assert.equal(updated.board.rows[26].chairSubmitted,false);
+    assert.throws(()=>decidePractice(changed,updated.audit,updated.board,26,
+        {original:true,witnessed:true,sequence:1}),/현장 검산/);
+    assert.throws(()=>submitPractice(changed,updated.audit,updated.board,entries),/기준/);
+    assert.deepEqual(emptyPractice().history,[]);
 });
