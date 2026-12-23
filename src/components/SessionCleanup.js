@@ -11,6 +11,9 @@ export default function SessionCleanup() {
                 localStorage.removeItem('votecast_tally_drafts');
                 sessionStorage.removeItem('votecast_tally_drafts');
                 sessionStorage.removeItem('__votecast_projector_session__');
+                for (const key of Object.keys(sessionStorage)) {
+                    if (key.startsWith('votecast:rehearsal:')) sessionStorage.removeItem(key);
+                }
             } catch { /* Storage may be disabled. */ }
         }
         try {

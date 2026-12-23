@@ -729,7 +729,32 @@ test('Supabase migration, role boundaries, atomic check-in, aggregate and frozen
 
     await db.exec('reset role');
     await db.exec(await readFile(new URL('../supabase/migrations/20261217142508_meeting_reset_restore.sql', import.meta.url), 'utf8'));
+    const scopesSql = await readFile(new URL('../supabase/migrations/20261223122929_meeting_reset_scopes.sql', import.meta.url), 'utf8');
+    await t.test('selected resets work on installations without committee workflow',async()=>{
+        await db.exec(scopesSql.replace(/commit;\s*$/,''));
+        try {
+            await db.exec(`insert into agendas(id,order_index,type,title) values
+                (701,8001,'folder','연습'),(702,8002,'majority','안건');
+                insert into attendance(meeting_id,member_id,type) values (701,1,'direct'),(701,2,'written');
+                insert into written_votes(meeting_id,member_id,agenda_id,choice) values(701,2,702,'yes');
+                select votecast_private.refresh_vote_counts(701,null);
+                update agendas set onsite_no=1 where id=702;`);
+            await assume('admin');
+            const run = async (action,token=null,backup=null) => (await db.query(
+                "select public.votecast_meeting_maintenance($1,701,$2,'4321',$3,$4) as data",
+                [action,token,(backup?'복원 ':'초기화 ')+'701',backup])).rows[0].data;
+            const first=await run('preview');
+            const saved=await run('reset_onsite',first.token);
+            const next=await run('preview');
+            assert.equal(next.summary.written,1);
+            assert.equal(next.summary.attendance,2);
+            assert.equal(next.summary.onsite,0);
+            assert.equal((await run('restore',next.token,saved.backup)).status,'saved');
+            assert.deepEqual((await run('preview')).summary,first.summary);
+        } finally { await db.exec('rollback'); }
+    });
     await db.exec(await readFile(new URL('../supabase/migrations/20261218103000_committee_workflow.sql', import.meta.url), 'utf8'));
+    await db.exec(scopesSql);
     await t.test('meeting maintenance protects previews, backs up before each operation and isolates other meetings', async () => {
         const call = async (mode='preview', token=null, backup=null, pin='4321', id=901,
             phrase=(mode==='restore'?'복원 ':'초기화 ')+id) =>
@@ -982,6 +1007,31 @@ test('Supabase migration, role boundaries, atomic check-in, aggregate and frozen
         assert.equal(doc.opening.stats.total,79);
         assert.equal(doc.finalResults[0].attendanceCount,71);
         assert.deepEqual(doc.finalResults[0].final,snap.votes);
+        const maintain = async (action='preview',token=null,backup=null) => (await db.query(
+            "select public.votecast_meeting_maintenance($1,3000,$2,'4321',$3,$4) as data",
+            [action,token,(backup?'복원 ':'초기화 ')+'3000',backup])).rows[0].data;
+        await assert.rejects(maintain('reset_onsite'), /관리자 권한/);
+        await assume('admin');
+        const initial=await maintain();
+        assert.equal(initial.scoped,true);
+        await assert.rejects(maintain('reset_other',initial.token), /다시 선택/);
+        for (const [action,written,onsite] of [
+            ['reset_progress',37,34], ['reset_results',37,34], ['reset_onsite',37,0],
+            ['reset_paper',0,34], ['reset_votes',0,0]
+        ]) {
+            const before=await maintain();
+            const result=await maintain(action,before.token);
+            assert.equal(result.status,'saved');
+            const next=await maintain();
+            assert.equal(next.backups[0].scope,action);
+            assert.deepEqual(next.summary,{...initial.summary,written,onsite,
+                confirmed:action==='reset_progress'?1:0,certificate:action==='reset_progress'});
+            const counts=await row('select votes_yes, written_yes, onsite_yes from agendas where id=3001');
+            assert.deepEqual(counts,{votes_yes:written+(onsite?26:0),written_yes:written,onsite_yes:onsite?26:0});
+            assert.equal((await maintain('restore',next.token,result.backup)).status,'saved');
+            assert.deepEqual((await maintain()).summary,initial.summary);
+            assert.deepEqual((await row('select vote_snapshot from agendas where id=3001')).vote_snapshot,snapshot);
+        }
         await db.exec('reset role');
     });
 

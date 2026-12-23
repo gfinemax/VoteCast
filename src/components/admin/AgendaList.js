@@ -810,7 +810,7 @@ function AgendaGroup({
                                 })()}
                             </div>
 
-                            {state.role === 'admin' && <MeetingMaintenance key={group.folder.title} meeting={group.folder} />}
+                            {state.role === 'admin' && <MeetingMaintenance key={group.folder.id} meeting={group.folder} />}
                             <div className="flex items-center gap-1 opacity-0 group-hover:opacity-100 transition-opacity">
                                 <button className="p-1 text-slate-400 hover:text-blue-600" onClick={(e) => { e.stopPropagation(); startEdit(group.folder); }}>
                                     <Edit2 size={12} />

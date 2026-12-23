@@ -181,7 +181,7 @@ export default function StudioPage() {
             <button className="vc-brand" aria-label={!committee ? "진행 순서" : "개표 안건 목록"} aria-expanded={!collapsed} onClick={()=>setCollapsed(!collapsed)}>
                 <span><Check size={20} strokeWidth={3}/></span>VoteCast<PanelLeft size={16} className="text-slate-400"/>
             </button>
-            <h1 className="vc-role"><span>총회 운영</span> {committee ? '선관위' : '관리자'}</h1>
+            <h1 className="vc-role"><span>총회 운영</span>실전 · {committee ? '선관위' : '관리자'}</h1>
             <select aria-label="총회 선택" className="vc-meeting" value={meeting?.id || ''} onChange={e=>changeMeeting(Number(e.target.value))}>
                 {groups.length ? groups.map(g=><option key={g.id} value={g.id}>{g.title}</option>):<option>총회 선택</option>}
             </select>

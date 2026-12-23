@@ -2,9 +2,51 @@
 
 import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { DatabaseBackup, X } from 'lucide-react';
+import { DatabaseBackup, FlaskConical, X } from 'lucide-react';
 import { maintainMeeting, requestAgendaDeletion } from '@/lib/votecastRepository';
 import { PinInput } from './AgendaDeleteDialog';
+
+const scopes = {
+    reset: '전체 운영 기록',
+    reset_votes: '개표 전체 · 의결 결과',
+    reset_paper: '서면·우편 응답 · 의결 결과',
+    reset_onsite: '현장 집계 · 의결 결과',
+    reset_results: '의결 결과 · 확인서',
+    reset_progress: '진행 상태만',
+};
+
+function ResetScope({ value, change, disabled }) {
+    const all = value === 'reset';
+    const paper = all || value === 'reset_votes' || value === 'reset_paper';
+    const onsite = all || value === 'reset_votes' || value === 'reset_onsite';
+    const results = value !== 'reset_progress';
+    const boxes = [
+        ['출석 및 입장 기록', all, false, all ? 'reset_votes' : 'reset'],
+        ['서면결의 및 우편투표 응답', paper, all, paper
+            ? (onsite ? 'reset_onsite' : 'reset_results') : (onsite ? 'reset_votes' : 'reset_paper')],
+        ['현장 투표 집계', onsite, all, onsite
+            ? (paper ? 'reset_paper' : 'reset_results') : (paper ? 'reset_votes' : 'reset_onsite')],
+        ['성원 보고 · 의결 확정 · 선포문 · 검산 · 확인서', results, paper || onsite,
+            results ? 'reset_progress' : 'reset_results'],
+        ['송출 및 진행 상태 · 임시 접속 종료', true, true, null],
+    ];
+    return <fieldset disabled={disabled} className="space-y-2">
+        <legend className="mb-1 font-bold">초기화 범위</legend>
+        <div className="flex flex-wrap gap-2">
+            {['reset','reset_onsite','reset_progress'].map(key =>
+                <button key={key} type="button" onClick={()=>change(key)} aria-pressed={value===key}
+                    className="rounded-lg border border-slate-300 px-2 py-1.5 text-xs font-semibold aria-pressed:border-blue-600 aria-pressed:bg-blue-50 aria-pressed:text-blue-800">
+                    {key==='reset_onsite'?'출석·서면·우편 보존':scopes[key]}
+                </button>)}
+        </div>
+        {boxes.map(([name,checked,locked,next])=><label key={name} className="flex items-center gap-2">
+            <input type="checkbox" className="size-4 accent-blue-700" disabled={locked} checked={checked}
+                onChange={()=>change(next)}/>{name}
+        </label>)}
+        <p className="text-xs leading-5 text-slate-600">출석을 지우면 모든 표가 함께 삭제됩니다. 표를 지우면 의결 결과와 확인서도 초기화됩니다. 진행 상태는 항상 대기로 돌아갑니다.</p>
+        {paper && <p className="font-semibold text-red-700" role="alert">실제로 접수한 서면·우편 응답도 삭제됩니다.{!all && ' 출석은 유지되므로 개표 전에 누락된 응답을 다시 입력하세요.'}</p>}
+    </fieldset>;
+}
 
 const messages = {
     incorrect: 'PIN이 맞지 않습니다. 5회 연속 오류 시 5분간 잠깁니다.',
@@ -36,6 +78,7 @@ function MaintenanceDialog({ meeting, close }) {
     const dialog = useRef(null);
     const [preview, setPreview] = useState(null);
     const [backupId, setBackupId] = useState('');
+    const [scope, setScope] = useState('reset_progress');
     const [pin, setPin] = useState('');
     const [confirmation, setConfirmation] = useState('');
     const [busy, setBusy] = useState(false);
@@ -46,7 +89,7 @@ function MaintenanceDialog({ meeting, close }) {
     const backup = preview?.backups.find(item => item.id === backupId);
     const label = backup ? '복원' : '초기화';
     const phrase = label + ' ' + meeting.id;
-    const ready = !busy && !blocked && preview && pin.length === 4 && confirmation === (setup ? pin : phrase);
+    const ready = !busy && !blocked && preview && (!backupId || backup?.compatible) && pin.length === 4 && confirmation === (setup ? pin : phrase);
 
     useEffect(() => {
         const element = dialog.current;
@@ -78,7 +121,7 @@ function MaintenanceDialog({ meeting, close }) {
                 else setBlocked(messages[status] || 'PIN 설정 상태를 다시 확인하려면 창을 닫고 다시 열어 주세요.');
                 return;
             }
-            const result = await maintainMeeting(meeting.id, backup ? 'restore' : 'reset', {
+            const result = await maintainMeeting(meeting.id, backup ? 'restore' : scope, {
                 token: preview.token, pin, confirmation, backup: backup?.id,
             });
             if (result.status === 'saved') setSaved(true);
@@ -106,10 +149,10 @@ function MaintenanceDialog({ meeting, close }) {
                     <h2 id="maintenance-title" className="text-lg font-bold">총회 운영 데이터 초기화 · 복원</h2>
                     <button type="button" disabled={busy} onClick={dismiss} className="rounded-lg p-2 hover:bg-slate-100" aria-label="닫기"><X size={18}/></button>
                 </div>
-                <p className="break-words font-bold text-blue-800">{meeting.title} <span className="text-slate-500">#{meeting.id}</span></p>
+                <p className="break-words font-bold text-blue-800"><span className="mr-2 rounded bg-rose-100 px-2 py-1 text-xs text-rose-800">실전 기록</span>{meeting.title} <span className="text-slate-500">#{meeting.id}</span></p>
                 {!preview && !blocked && <p role="status">저장된 기록을 확인하고 있습니다…</p>}
                 {saved ? <>
-                    <p role="status">작업 직전 기록을 백업하고 {label}했습니다. {backup ? '접수와 서면 개표는 마감 상태입니다.' : '접수는 대기 상태입니다.'} 다른 기기에서도 새로고침해 주세요.</p>
+                    <p role="status">작업 직전 기록을 백업하고 {backup ? '복원' : scopes[scope]+' 초기화'}했습니다. {backup ? '접수와 서면 개표는 마감 상태입니다.' : '접수는 대기 상태입니다.'} 다른 기기에서도 새로고침해 주세요.</p>
                     <button type="button" onClick={dismiss} className="w-full rounded-lg bg-blue-700 p-3 font-bold text-white">최신 화면 불러오기</button>
                 </> : setup && !blocked ? <>
                     <p>초기화·복원과 총회·안건 삭제에 사용할 관리자 공용 PIN을 설정하세요. PIN을 저장해도 총회 기록은 바뀌지 않습니다.</p>
@@ -133,10 +176,13 @@ function MaintenanceDialog({ meeting, close }) {
                             }}>
                             <option value="">현재 기록 초기화</option>
                             {preview.backups.map(item => <option key={item.id} value={item.id} disabled={!item.compatible}>
-                                {item.compatible ? '복원' : '구성 변경으로 복원 불가'} · {new Date(item.date).toLocaleString('ko-KR')} ({item.action === 'reset' ? '초기화' : '복원'} 전)
+                                {item.compatible ? '복원' : '구성 변경으로 복원 불가'} · {new Date(item.date).toLocaleString('ko-KR')} ({item.action === 'reset' ? (scopes[item.scope] || '전체')+' 초기화' : '복원'} 전)
                             </option>)}
                         </select>
                     </label>
+                    {!backup && (preview.scoped ? <ResetScope value={scope} disabled={busy || !!blocked} change={next=>{
+                        setScope(next); setPin(''); setConfirmation(''); setError('');
+                    }}/> : <p role="alert" className="text-red-700">선택 초기화 SQL(meeting_reset_scopes)을 먼저 적용하세요.</p>)}
                     {backup && <section className="space-y-2">
                         <h3 className="font-semibold">복원할 백업</h3>
                         <Summary data={backup.summary}/>
@@ -144,12 +190,12 @@ function MaintenanceDialog({ meeting, close }) {
                     <div className="space-y-1 rounded-xl bg-amber-50 p-3 leading-6 text-amber-950">
                         <p className="font-bold">실행 직전 기록을 서버에 자동 백업합니다.</p>
                         <p>{backup ? '현재 기록을 선택한 백업으로 교체하고 접수와 개표를 마감합니다.' :
-                            '출석·서면·우편·현장 투표와 의결 결과, 선거 검산 및 확인서를 지우고 접수를 대기로 돌립니다.'}</p>
-                        <p>이 총회의 송출과 임시 접속은 종료합니다. 명부, 안건, 후보자, 자료와 설정은 유지합니다.</p>
+                            '초기화 대상 · '+scopes[scope]}</p>
+                        <p>이 총회의 송출과 임시 접속은 종료합니다. 명부, 안건, 후보자, 자료와 설정은 유지합니다. 구성이 변경되면 이전 백업은 복원할 수 없습니다.</p>
                     </div>
-                    {!blocked && <>
+                    {!blocked && (backup || preview.scoped) && <>
                         <div className="grid gap-3 sm:grid-cols-2">
-                            <PinInput label="관리자 삭제 PIN" value={pin} onChange={setPin} disabled={busy}/>
+                            <PinInput label="관리자 PIN" value={pin} onChange={setPin} disabled={busy}/>
                             <label className="font-semibold">‘{phrase}’ 입력
                                 <input autoComplete="off" disabled={busy} value={confirmation} onChange={e => setConfirmation(e.target.value)}
                                     className="mt-1.5 block h-[46px] w-full rounded-lg border border-slate-300 p-2"/>
@@ -173,7 +219,12 @@ function MaintenanceDialog({ meeting, close }) {
 export default function MeetingMaintenance({ meeting }) {
     const [open, setOpen] = useState(false);
     return (
-        <div onClick={event => event.stopPropagation()}>
+        <div className="flex flex-wrap gap-1" onClick={event => event.stopPropagation()}>
+            <a href={'/admin/rehearsal?meeting='+meeting.id} target="_blank" rel="noopener noreferrer"
+                aria-label={meeting.title+' 리허설 열기 (새 탭)'}
+                className="flex items-center gap-1 rounded-md border border-amber-300 bg-amber-50 px-2 py-1.5 text-xs font-semibold text-amber-900 hover:bg-amber-100">
+                <FlaskConical size={14} aria-hidden="true"/>리허설
+            </a>
             <button type="button" className="flex items-center gap-1 rounded-md border border-slate-300 bg-white px-2 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-100"
                 aria-label={meeting.title + ' 운영 데이터 초기화 · 복원'} onClick={() => setOpen(true)}>
                 <DatabaseBackup size={14} aria-hidden="true"/>초기화 · 복원
