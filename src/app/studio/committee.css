@@ -36,6 +36,25 @@
 .cm-pane th:first-child{text-align:left;white-space:normal}
 .cm-pane th button{color:#19479d;text-align:left}
 .cm-pane thead th{position:sticky;top:-20px;z-index:1}
+.cm-roster-filters{display:flex;align-items:center;flex-wrap:wrap;gap:8px}
+.cm-roster-filters button,.cm-admissions tr{--ink:#44546b;--tint:#f1f5f9;--stripe:#94a3b8}
+.cm-roster-filters [data-kind=all]{--ink:#164bc3;--tint:#edf4ff}
+.cm-desk [data-kind=direct]{--ink:#066345;--tint:#ecfdf5;--stripe:#10a477}
+.cm-desk [data-kind=proxy]{--ink:#1d4db3;--tint:#eff6ff;--stripe:#3b82f6}
+.cm-desk [data-kind=written]{--ink:#6b21a8;--tint:#faf5ff;--stripe:#a855f7}
+.cm-desk [data-kind=electionOnly]{--ink:#9a4009;--tint:#fff7ed;--stripe:#f58a26}
+.cm-roster-filters button{display:inline-flex;align-items:center;gap:6px;white-space:nowrap;border-radius:9px;border:1px solid #dce4ef;color:var(--ink);background:white;padding:8px 11px;font-size:14px;font-weight:600}
+.cm-roster-filters button b{font-weight:750}
+.cm-roster-filters button:hover,.cm-roster-filters button[aria-pressed=true]{background:var(--tint);border-color:var(--ink)}
+.cm-roster-filters button[aria-pressed=true]{box-shadow:inset 0 0 0 1px var(--ink)}
+.cm-admissions tbody th{min-width:143px;padding-inline:13px}
+.cm-admissions tr:not([data-kind=unregistered])>th[scope=row]{background:var(--tint);color:var(--ink);box-shadow:inset 4px 0 var(--stripe)}
+.cm-member-name{display:flex;align-items:center;gap:8px;overflow-wrap:anywhere}
+.cm-admissions [data-kind=unregistered] .cm-member-name{padding-left:25px}
+.cm-member-name svg{flex:none}
+.cm-type-badge{display:inline-flex;align-items:center;background:var(--tint);color:var(--ink);font-size:14px;font-weight:700;border-radius:99px;padding:4px 11px}
+.cm-paper-complete{display:flex;align-items:center;justify-content:center;gap:3px;font-size:13px;font-weight:600;color:#066345}
+.cm-admissions .cm-type-badge+*{margin-top:3px}
 .cm-admissions td:nth-child(3),.cm-admissions td:nth-child(5){max-width:13em;white-space:normal;overflow-wrap:anywhere}
 .cm-admissions td:last-child button{margin:auto}
 .cm-admissions td small,.cm-admissions td strong{display:block}

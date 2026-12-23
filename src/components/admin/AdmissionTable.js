@@ -1,9 +1,10 @@
 'use client';
 
 import { useEffect, useRef, useState } from 'react';
+import { Check, CircleDashed, FilePenLine, List, Mail, UserRoundCheck, UsersRound } from 'lucide-react';
 import { useStore } from '@/lib/store';
 import { supabase } from '@/lib/supabase';
-import { electionMode, generalLabels, electionLabels, projectedStats, proxyOf, proxyKey } from '@/lib/admissionRoster';
+import { electionMode, generalLabels, electionLabels, projectedStats, proxyOf, proxyKey, rosterFilters } from '@/lib/admissionRoster';
 import { isElectionModeAllowedForMeetingType } from '@/lib/voteCalculations';
 import { electionGroups, mailProblem } from '@/lib/electionManagement';
 import { meetingReportStats, quorumReport } from '@/lib/quorum';
@@ -114,7 +115,48 @@ function AdmissionDialog({row,events,close,...props}) {
     </dialog>;
 }
 
-export default function AdmissionTable({rows,meeting,report,admission,blocked,canManage,done,print}) {
+const markers = {all:List, direct:UserRoundCheck, proxy:UsersRound, written:FilePenLine, electionOnly:Mail, unregistered:CircleDashed};
+
+function RosterFilters({admissions,filter,setFilter}) {
+    const counts = {all:admissions.length};
+    for (const {category} of admissions) counts[category] = (counts[category] || 0) + 1;
+    return <div className="cm-roster-filters" role="group" aria-label="전체 명부 참석 유형별 필터">
+        {rosterFilters.map(([key,label])=>{
+            const Icon = markers[key];
+            return <button key={key} type="button" data-kind={key} aria-pressed={key===filter} onClick={()=>setFilter(key)}
+                title={key==='unregistered' ? '일반 참석과 선거 참여가 모두 없는 조합원' : undefined}>
+                <Icon size={17} aria-hidden="true"/>{label} <b>{counts[key] || 0}명</b>
+            </button>;
+        })}
+    </div>;
+}
+
+function WrittenProgress({report,id}) {
+    if (!report.items.length) return null;
+    const pending=report.pending.get(id);
+    return pending===0 ? <span className="cm-paper-complete"><Check size={14} aria-hidden="true"/>개표 완료</span> :
+        <small className="cm-warn">미입력·보류 {pending}건</small>;
+}
+
+function useNewAdmissions(byMember) {
+    const body=useRef(null);
+    const previous=useRef(byMember);
+    useEffect(()=>{
+        const before=previous.current;
+        previous.current=byMember;
+        if (before===byMember || !body.current || window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+        for (const row of body.current.rows) {
+            const id=Number(row.dataset.member);
+            if (!before.has(id) && byMember.has(id)) {
+                row.animate?.([{backgroundColor:'#fef3c7'}, {backgroundColor:'#fef3c7',offset:0.5}, {backgroundColor:'transparent'}],3000);
+            }
+        }
+    },[byMember]);
+    return body;
+}
+
+export default function AdmissionTable({rows,admissions,filter,setFilter,meeting,report,admission,blocked,canManage,done,print}) {
+    const body=useNewAdmissions(report.byMember);
     const [quick,setQuick]=useState(false);
     const [selected,setSelected]=useState(null);
     const [log,setLog]=useState(null);
@@ -147,18 +189,24 @@ export default function AdmissionTable({rows,meeting,report,admission,blocked,ca
             <span>{rows.length}명 표시 · 선거 참여 {report.stats.election}명</span>
             <button className="cm-btn ml-auto" disabled={blocked || !rows.length} onClick={printDetails}>성원 상세 명부 인쇄</button>
         </div>
+        <RosterFilters {...{admissions,filter,setFilter}}/>
         {!admission ? <p className="cm-help">접수가 닫혀 있습니다. 총회관리에서 접수를 시작하거나 재개하세요.</p> :
             quick ? <p>제출자를 확인하고 서면 접수를 누르세요. 기존 우편투표는 유지됩니다.</p> :
             !canManage && <p className="cm-help">관리자와 이 총회에 배정된 위원장이 접수를 변경할 수 있습니다. 서면 제출은 ‘서면 일괄 접수’에서 처리하세요.</p>}
         {log===false && <p role="alert">접수 이력을 불러오지 못했습니다. 접수 시각과 담당자를 확인할 수 없습니다.</p>}
         {!rows.length ? <p>해당 조합원이 없습니다.</p> :
         <table className="cm-admissions"><thead><tr><th>조합원</th><th>일반 안건 참석</th><th>대리인 성명</th><th>선거 참여</th><th>최종 처리</th><th>접수 처리</th></tr></thead>
-            <tbody>{rows.map(r=>{
+            <tbody ref={body}>{rows.map(r=>{
                 const e=latest.get(String(r.record?.id));
-                return <tr key={r.id}><th>{r.label}</th>
-                    <td>{r.record?generalLabels[r.type]:'미접수'}</td>
-                    <td>{r.proxy || (!r.issue && '—')}{r.issue && <strong className={r.proxy?'cm-warn':'text-red-700'}>{r.issue}</strong>}</td>
-                    <td>{electionLabels[r.election]}</td>
+                const Icon=markers[r.category];
+                return <tr key={r.id} data-kind={r.category} data-member={r.id}>
+                    <th scope="row"><span className="cm-member-name">
+                        {r.category!=='unregistered' && <Icon size={17} aria-hidden="true"/>}{r.label}
+                    </span></th>
+                    <td>{r.type==='none' ? (r.record?'미참석':'미접수') : <span className="cm-type-badge">{generalLabels[r.type]}</span>}
+                        {r.type==='written' && <WrittenProgress report={report} id={r.id}/>}</td>
+                    <td>{r.proxy || (!r.issue && '—')}{r.issue && <strong className="text-red-700">{r.issue}</strong>}</td>
+                    <td>{r.category==='electionOnly'?<span className="cm-type-badge">{electionLabels[r.election]}</span>:electionLabels[r.election]}</td>
                     <td>{operator(e)}<small>{time(e?.at || r.record?.created_at)}</small>
                         {members.has(r.id) && <button className="text-blue-700 underline" onClick={()=>setSelected({...r,history:true})}>이력 보기</button>}</td>
                     <td>{quick ? <button className="cm-btn" disabled={blocked || !admission || r.disabled} onClick={r.select}>{r.detail}</button> :

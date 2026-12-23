@@ -293,7 +293,7 @@ export function WrittenDialog({ meeting, report, view, admission, counting, onCl
             <main className="cm-pane">
                 {warning && <p role="alert">{warning}</p>}
                 {notice && <p role="status">{notice}</p>}
-                {registering ? <AdmissionTable rows={matches} {...{meeting,report,admission,blocked,canManage,print}}
+                {registering ? <AdmissionTable rows={matches} {...{admissions,filter,setFilter,meeting,report,admission,blocked,canManage,print}}
                     done={message=>{setError('');setNotice(message);}}/> : <>
                     <div className="cm-row"><h2>{target?.label || '서면 개표'}</h2>
                         <div className="cm-group">{['member','agenda'].map(a=><button key={a} aria-pressed={axis===a} onClick={()=>change(null,a)}>{a==='member'?'조합원별':'안건별'}</button>)}</div>

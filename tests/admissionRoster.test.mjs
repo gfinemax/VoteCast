@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { rosterRows, matchesAdmission, projectedStats } from '../src/lib/admissionRoster.js';
+import { rosterRows, rosterFilters, matchesAdmission, projectedStats } from '../src/lib/admissionRoster.js';
 
 const records=new Map([
     [1,{type:'proxy',proxy_name:' 가 나 ',has_election:true}],
@@ -17,6 +17,24 @@ test('attendance list distinguishes general and election-only registrations',()=
     assert.deepEqual(filter('absent'),[2,3,6]);
     assert.deepEqual(filter('onsite'),[5]);
     assert.deepEqual(filter('mail'),[1,4]);
+});
+
+test('top filters count each member once, with general attendance taking precedence over mail',()=>{
+    const byMember=new Map(records);
+    byMember.set(2,{type:'written',has_election:true});
+    const list=rosterRows(rows,byMember);
+    const ids=key=>list.filter(row=>matchesAdmission(row,key)).map(row=>row.id);
+    assert.deepEqual(ids('electionOnly'),[4]);
+    assert.deepEqual(ids('unregistered'),[6]);
+    assert.deepEqual(ids('written'),[2]);
+    assert.deepEqual(ids('proxy'),[1,3]);
+    assert.deepEqual(ids('mail'),[1,2,4]);
+    assert.deepEqual(ids('none'),[4,6]);
+    assert.deepEqual(rosterFilters.slice(1).flatMap(([key])=>ids(key)).sort(),ids('all'));
+    assert.ok(matchesAdmission(list[1],'written','조합원2'));
+    assert.equal(matchesAdmission(list[1],'electionOnly','조합원2'),false);
+    byMember.set(4,{type:'direct',has_election:true});
+    assert.equal(rosterRows(rows,byMember)[3].category,'direct');
 });
 
 test('proxy filter uses only current attendance, groups whitespace variants and flags missing names',()=>{
