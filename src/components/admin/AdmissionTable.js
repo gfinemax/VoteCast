@@ -24,11 +24,12 @@ function AdmissionEditor({row,meeting,report,enabled,done,close}) {
     const {state,actions}=useStore();
     const {record,id}=row;
     const elections=meeting.items.filter(a=>a.type==='election');
-    const [type,setType]=useState(record ? row.type : '');
-    const [mode,setMode]=useState(record ? row.election : elections.length ? '' : 'none');
+    const acceptsWritten=report.items.length>0 || report.hasSecret;
+    const [type,setType]=useState(record ? row.type : acceptsWritten ? 'written' : 'none');
+    const [mode,setMode]=useState(record ? row.election : elections.length ? 'mail' : 'none');
     const [name,setName]=useState(row.proxy);
     const [issued,setIssued]=useState(!!record?.ballot_issued);
-    const [votes,setVotes]=useState(()=>Object.fromEntries(state.mailElectionVotes
+    const [votes,setVotes]=useState(()=>row.election!=='mail' ? {} : Object.fromEntries(state.mailElectionVotes
         .filter(v=>v.meeting_id===meeting.id && v.member_id===id).map(v=>[v.agenda_id,v.choice])));
     const [busy,setBusy]=useState(false);
     const [error,setError]=useState('');
@@ -72,7 +73,7 @@ function AdmissionEditor({row,meeting,report,enabled,done,close}) {
         {record && <p>현재 접수　{description(record)}</p>}
         <fieldset disabled={locked} className="cm-form-fields">
             <Choices label="일반 안건 참석" options={generalLabels} value={type}
-                disabled={key=>counted || (key==='written' && !report.items.length && !report.hasSecret)}
+                disabled={key=>counted || (key==='written' && !acceptsWritten)}
                 select={key=>{setType(key); if (!isElectionModeAllowedForMeetingType(key,mode)) setMode('');}}/>
             {counted && <p className="cm-help">개표된 서면 응답이 있어 참석 방식 변경과 접수 취소가 제한됩니다.</p>}
             {type==='proxy' && <label>대리인 성명 <input required autoComplete="off" maxLength={100} value={name} onChange={e=>setName(e.target.value)}/>
