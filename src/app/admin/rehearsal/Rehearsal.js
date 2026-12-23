@@ -163,7 +163,7 @@ function Practice({ config, storageKey, version, startAsChair }) {
         for (const m of members) records[m.id] ??= {type:'direct',election:hasElection};
         save({records});
     }
-    const matches = members.filter(m=>(m.name+' '+(m.unit || '')).includes(query.trim()));
+    const matches = members.filter(m=>[m.name,m.unit,practice.records[m.id]?.proxyName].join(' ').includes(query.trim()));
     return <main className="min-h-screen bg-slate-50 text-sm text-slate-900 break-keep">
         <header className="border-b border-amber-300 bg-amber-100">
             <div className="mx-auto flex max-w-7xl flex-wrap items-center gap-3 px-5 py-3">
@@ -232,6 +232,11 @@ function Practice({ config, storageKey, version, startAsChair }) {
                 {hasElection && <p className="w-full text-slate-600">선거 참여 {stats.election}명 중 현장 {electionDirect}명 · 우편 {stats.election-electionDirect}명
                     {stats.participantTotal>stats.total && ' · 우편으로 선거에만 참여한 '+(stats.participantTotal-stats.total)+'명은 일반 출석에서 제외됩니다.'}</p>}
             </section>
+            {chair && practice.deskAt && stats.proxy>0 && <details className={panel}>
+                <summary className="cursor-pointer font-bold">대리 참석 명부 · {stats.proxy}명 (읽기 전용)</summary>
+                {members.filter(m=>practice.records[m.id]?.type==='proxy').map(m=><p className="mt-2" key={m.id}>
+                    {m.unit} {m.name}　대리인 {practice.records[m.id].proxyName || '성명 미입력'}</p>)}
+            </details>}
             {chair ? <section className="count-sheet" aria-label="선관위원장 개표 연습">
                 <h2>개표 집계 입력 · 리허설</h2>
                 {practice.open ? <p>{following?'현재 안내데스크 인원으로 연습하려면 위에서 개표 연습 시작을 누르세요.':'출석 접수 중입니다. 위에서 접수를 마감하세요.'}</p> :
@@ -248,7 +253,7 @@ function Practice({ config, storageKey, version, startAsChair }) {
                     <p className="my-3 text-xs text-slate-600">{practice.deskAt?'안내데스크 출석은 읽기 전용입니다.':confirmed?'접수를 재개하려면 연습 확정을 모두 취소하세요.':practice.open?'직접 참석자는 현장 선거, 대리·서면 참석자는 우편 선거로 연습합니다.':'접수를 마쳤습니다. 안건별 개표 결과를 확정할 수 있습니다.'}</p>
                     <div className="flex items-center gap-2">
                         <label className="flex min-w-0 flex-1 items-center gap-2 rounded-lg border border-slate-300 p-2"><Search size={16}/>
-                            <input className="min-w-0 flex-1" aria-label="조합원 검색" placeholder="이름 또는 동·호수" value={query} onChange={e=>setQuery(e.target.value)}/></label>
+                            <input className="min-w-0 flex-1" aria-label="조합원 검색" placeholder="성명 · 동·호수 · 대리인" value={query} onChange={e=>setQuery(e.target.value)}/></label>
                         {!practice.deskAt && <button className={button} disabled={!practice.open || !members.length} onClick={admitAll}>미접수 전원 직접</button>}
                     </div>
                     <div className="mt-3 max-h-[52vh] divide-y divide-slate-100 overflow-auto">
@@ -259,7 +264,7 @@ function Practice({ config, storageKey, version, startAsChair }) {
                             return <div key={m.id} className="flex flex-wrap items-center gap-2 py-2.5">
                                 <div className="mr-auto"><strong>{m.name}</strong><div className="text-xs text-slate-500">{m.unit}</div></div>
                                 {practice.deskAt ? <span className="text-slate-700">{!entry?'미접수':
-                                    [({direct:'직접',proxy:'대리',written:'서면'})[entry.type],entry.election && (entry.type==='direct'?'현장 선거':'우편 선거')].filter(Boolean).join(' · ')}</span> : <>
+                                    [({direct:'직접',proxy:'대리인 '+(entry.proxyName || '성명 미입력'),written:'서면'})[entry.type],entry.election && (entry.type==='direct'?'현장 선거':'우편 선거')].filter(Boolean).join(' · ')}</span> : <>
                                 <select aria-label={m.name+' 참석 방식'} disabled={!practice.open} className={field+' !px-1 !text-sm'}
                                     value={entry?.type || ''} onChange={e=>change(e.target.value?{type:e.target.value,election:hasElection && e.target.value==='direct'}:null)}>
                                     <option value="">미접수</option><option value="direct">직접</option><option value="proxy">대리</option><option value="written">서면</option>

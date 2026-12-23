@@ -1,10 +1,10 @@
 import { fetchAllRows } from './pagination.js';
 import { getUniqueAttendanceRecords } from './voteCalculations.js';
 
-// Do not load vote choices, proxy names, contact details or live results.
+// Only active proxy attendance carries a name. Never load choices or contact details.
 export async function readDeskAttendance(client, meetingId) {
     const { data, error } = await fetchAllRows(() => client.from('attendance')
-        .select('id,meeting_id,member_id,type,has_election', { count: 'exact' })
+        .select('id,meeting_id,member_id,type,has_election,proxy_name', { count: 'exact' })
         .eq('meeting_id', meetingId));
     if (error) return null;
     const records = {};
@@ -12,6 +12,7 @@ export async function readDeskAttendance(client, meetingId) {
         // Mail-only participants have no general attendance type.
         if (!row.type && !row.has_election) continue;
         records[row.member_id] = { type: row.type || null, election: !!row.has_election };
+        if (row.type==='proxy') records[row.member_id].proxyName=row.proxy_name?.trim() || '';
     }
     return records;
 }
@@ -24,6 +25,7 @@ export function deskSnapshot(config, data) {
     for (const { id } of config.members) {
         const entry = data.records[id];
         if (entry) records[id] = { type: entry.type, election: entry.election };
+        if (entry?.type==='proxy') records[id].proxyName=entry.proxyName || '';
     }
     return { records, deskAt: data.at };
 }

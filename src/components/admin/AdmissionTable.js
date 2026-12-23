@@ -1,0 +1,170 @@
+'use client';
+
+import { useEffect, useRef, useState } from 'react';
+import { useStore } from '@/lib/store';
+import { supabase } from '@/lib/supabase';
+import { electionMode, generalLabels, electionLabels, projectedStats, proxyOf, proxyKey } from '@/lib/admissionRoster';
+import { isElectionModeAllowedForMeetingType } from '@/lib/voteCalculations';
+import { electionGroups, mailProblem } from '@/lib/electionManagement';
+import { meetingReportStats, quorumReport } from '@/lib/quorum';
+
+const time = t => t ? new Date(t).toLocaleString('ko-KR',{timeZone:'Asia/Seoul',month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit',second:'2-digit'}) : '—';
+const operator = e => e?.desk || ({admin:'관리자',commission:'선관위',checkin:'안내데스크'})[e?.duty] || '—';
+const description = r => r ? [generalLabels[r.type || 'none'],proxyOf(r),electionLabels[electionMode(r)],r.ballot_issued && '용지 교부'].filter(Boolean).join(' · ') : '접수 없음';
+
+function Choices({label,options,value,select,disabled}) {
+    return <fieldset><legend>{label}</legend><div className="cm-row">
+        {Object.entries(options).map(([key,name])=><button key={key} className={value===key?'cm-primary':'cm-btn'}
+            aria-pressed={value===key} onClick={()=>select(key)} disabled={disabled?.(key)}>{name}</button>)}
+    </div></fieldset>;
+}
+
+function AdmissionEditor({row,meeting,report,enabled,done,close}) {
+    const {state,actions}=useStore();
+    const {record,id}=row;
+    const elections=meeting.items.filter(a=>a.type==='election');
+    const [type,setType]=useState(record ? row.type : '');
+    const [mode,setMode]=useState(record ? row.election : elections.length ? '' : 'none');
+    const [name,setName]=useState(row.proxy);
+    const [issued,setIssued]=useState(!!record?.ballot_issued);
+    const [votes,setVotes]=useState(()=>Object.fromEntries(state.mailElectionVotes
+        .filter(v=>v.meeting_id===meeting.id && v.member_id===id).map(v=>[v.agenda_id,v.choice])));
+    const [busy,setBusy]=useState(false);
+    const [error,setError]=useState('');
+    const stale=record?.id!==report.byMember.get(id)?.id;
+    const locked=!enabled || stale || busy;
+    const duplicate=name.trim() && [...report.byMember.values()].some(r=>r.member_id!==id && proxyKey(proxyOf(r))===proxyKey(name));
+    const counted=record?.type==='written' && state.writtenVotes.some(v=>v.meeting_id===meeting.id && v.member_id===id);
+    const named=elections.filter(a=>!a.secret_ballot);
+    const problem=!type || !mode ? '일반 안건 참석과 선거 참여 방식을 각각 선택하세요.' :
+        type==='none' && mode==='none' ? '참석 또는 선거 참여를 선택하세요.' :
+        type==='proxy' && !name.trim() ? '대리인 성명을 입력하세요.' :
+        !isElectionModeAllowedForMeetingType(type,mode) ? '참석 방식에 맞는 선거 참여를 선택하세요.' :
+        mode==='mail' ? mailProblem(electionGroups(elections,state.voteData.electionPositions?.[meeting.id]),votes) : '';
+    const projected=projectedStats(report.stats,record,type,mode);
+    const quorum=stats=>quorumReport(meetingReportStats(meeting,meeting.items,stats,report.roster.length)).q;
+    const next=quorum(projected);
+    const payload={meetingId:meeting.id,expectedId:record?.id,meetingType:type==='none'?null:type,electionMode:mode,
+        proxyName:type==='proxy'?name.trim():null,ballotIssued:mode==='onsite' && issued,
+        electionVotes:mode==='mail'?named.map(a=>({agenda_id:a.id,choice:votes[a.id]})):[]};
+    async function save(cancel=false) {
+        if (locked || (!cancel && problem)) return;
+        const removingMail=row.election==='mail' && (cancel || mode!=='mail');
+        const warning=[row.label,record && '기존  '+description(record),
+            cancel?'일반 참석과 선거 참여를 모두 취소합니다.':'저장  '+description({type:payload.meetingType,
+                proxy_name:payload.proxyName,has_election:mode!=='none',ballot_issued:payload.ballotIssued}),
+            removingMail && '기존 우편투표 참여와 저장된 응답도 삭제됩니다.',
+            !cancel && mode==='mail' && named.length>0 && '우편투표 응답을 원본과 대조하세요.',
+            record?.ballot_issued && (cancel || !payload.ballotIssued) && '교부한 투표용지의 회수 여부를 확인하세요.',
+            '처리할까요?'].filter(Boolean).join('\n');
+        if (!window.confirm(warning)) return;
+        setBusy(true); setError('');
+        try {
+            const result=await (cancel ? actions.cancelCheckInMember(id,meeting.id,record.id) :
+                record ? actions.replaceCheckInMember(id,payload) : actions.checkInMember(id,payload));
+            if (!result.ok) throw result.error;
+            done(row.label+' · '+(cancel?'접수 취소':'접수 저장')+' 완료');
+        } catch(e) { setError(e?.message || '접수를 저장하지 못했습니다.'); }
+        finally { setBusy(false); }
+    }
+    return <>
+        {record && <p>현재 접수　{description(record)}</p>}
+        <fieldset disabled={locked} className="cm-form-fields">
+            <Choices label="일반 안건 참석" options={generalLabels} value={type}
+                disabled={key=>counted || (key==='written' && !report.items.length && !report.hasSecret)}
+                select={key=>{setType(key); if (!isElectionModeAllowedForMeetingType(key,mode)) setMode('');}}/>
+            {counted && <p className="cm-help">개표된 서면 응답이 있어 참석 방식 변경과 접수 취소가 제한됩니다.</p>}
+            {type==='proxy' && <label>대리인 성명 <input required autoComplete="off" maxLength={100} value={name} onChange={e=>setName(e.target.value)}/>
+                {duplicate && <span className="cm-warn"> 다른 조합원에게도 같은 이름이 등록되어 있습니다. 위임장을 확인하세요.</span>}</label>}
+            {!!elections.length && <Choices label="선거 참여" options={electionLabels} value={mode} select={setMode}
+                disabled={key=>!type || !isElectionModeAllowedForMeetingType(type,key)}/>}
+            {type==='proxy' && !!elections.length && <p>대리인에게 선거 투표용지를 교부하지 마세요. 우편투표는 조합원 본인의 제출분입니다.</p>}
+            {mode==='onsite' && <label><input type="checkbox" checked={issued} onChange={e=>setIssued(e.target.checked)}/> 선거 투표용지 교부 완료</label>}
+            {mode==='mail' && <>
+                {elections.length>named.length && <p>비밀투표는 참여만 기록하며 개인별 선택을 저장하지 않습니다.</p>}
+                {named.map(a=><Choices key={a.id} label={a.title} options={{yes:'찬성',no:'반대',abstain:'기권'}} value={votes[a.id]}
+                    select={choice=>setVotes({...votes,[a.id]:choice})}/>)}
+            </>}
+        </fieldset>
+        {type && mode && <p className="cm-impact">개회 인정 {quorum(report.stats).included} → {next.included}명 / 기준 {next.target}명　선거 참여 {report.stats.election} → {projected.election}명</p>}
+        {problem && <p className="cm-warn">{problem}</p>}
+        {(!enabled || stale || error) && <p role="alert">{stale?'접수가 변경되었습니다. 창을 닫고 다시 확인하세요.':!enabled?'현재 접수할 수 없습니다.':error}</p>}
+        <div className="cm-row">
+            {record && <button className="cm-btn cm-cancel" disabled={locked || counted} onClick={()=>save(true)}>접수 취소</button>}
+            <button className="cm-btn" disabled={busy} onClick={close}>닫기</button>
+            <button className="cm-primary" disabled={locked || !!problem} onClick={()=>save()}>접수 저장</button>
+        </div>
+    </>;
+}
+
+function AdmissionDialog({row,events,close,...props}) {
+    const ref=useRef(null);
+    useEffect(()=>{
+        const dialog=ref.current;
+        dialog.showModal();
+        return ()=>dialog.close();
+    },[]);
+    return <dialog ref={ref} aria-label={row.label} className="cm-admission-dialog" onCancel={close}>
+        <div className="cm-row"><h2>{row.label} · {row.history?'접수 이력':row.record?'접수 변경':'신규 접수'}</h2>
+            {row.history && <button className="cm-btn" onClick={close}>닫기</button>}</div>
+        {row.history ? events.filter(e=>e.member===row.id).map(e=><section key={e.id}>
+            <strong>{time(e.at)} · {operator(e)} {e.actor && ' · '+e.actor.slice(0,8)}</strong>
+            <p>{description(e.before)} → {description(e.after)}</p>
+        </section>) : <AdmissionEditor {...{row,close,...props}}/>}
+    </dialog>;
+}
+
+export default function AdmissionTable({rows,meeting,report,admission,blocked,canManage,done,print}) {
+    const [quick,setQuick]=useState(false);
+    const [selected,setSelected]=useState(null);
+    const [log,setLog]=useState(null);
+    const revision=Array.from(report.byMember.values(),r=>r.id).join(',');
+    useEffect(()=>{
+        let cancelled=false;
+        async function read() {
+            const {data,error}=await supabase.rpc('votecast_count_sheet',{p_mid:meeting.id,p_action:'admission_history',p_data:{}});
+            if (!cancelled) setLog(error || !Array.isArray(data) ? false : data);
+        }
+        read().catch(()=>{if(!cancelled)setLog(false);});
+        return ()=>{cancelled=true;};
+    },[meeting.id,revision]);
+    const events=log || [];
+    const latest=new Map(events.filter(e=>e.record).map(e=>[e.record,e]));
+    const members=new Set(events.map(e=>e.member));
+    const enabled=canManage && admission && !blocked;
+    function printDetails() {
+        const roster=rows.map(r=>{
+            const event=latest.get(String(r.record?.id));
+            return [r.label,r.record?generalLabels[r.type]:'미접수',r.proxy || (r.type==='proxy'?'성명 미입력':'—'),
+                electionLabels[r.election],operator(event),time(event?.at || r.record?.created_at)];
+        });
+        print({kind:'roster',doc:{title:meeting.title,confirmedAt:new Date().toISOString()},roster});
+    }
+    return <>
+        <div className="cm-row">
+            <div className="cm-group">{['전체 접수 관리','서면 일괄 접수'].map((label,i)=>
+                <button key={label} aria-pressed={quick===!!i} onClick={()=>setQuick(!!i)}>{label}</button>)}</div>
+            <span>{rows.length}명 표시 · 선거 참여 {report.stats.election}명</span>
+            <button className="cm-btn ml-auto" disabled={blocked || !rows.length} onClick={printDetails}>성원 상세 명부 인쇄</button>
+        </div>
+        {!admission ? <p className="cm-help">접수가 닫혀 있습니다. 총회관리에서 접수를 시작하거나 재개하세요.</p> :
+            quick ? <p>제출자를 확인하고 서면 접수를 누르세요. 기존 우편투표는 유지됩니다.</p> :
+            !canManage && <p className="cm-help">관리자와 이 총회에 배정된 위원장이 접수를 변경할 수 있습니다. 서면 제출은 ‘서면 일괄 접수’에서 처리하세요.</p>}
+        {log===false && <p role="alert">접수 이력을 불러오지 못했습니다. 접수 시각과 담당자를 확인할 수 없습니다.</p>}
+        {!rows.length ? <p>해당 조합원이 없습니다.</p> :
+        <table className="cm-admissions"><thead><tr><th>조합원</th><th>일반 안건 참석</th><th>대리인 성명</th><th>선거 참여</th><th>최종 처리</th><th>접수 처리</th></tr></thead>
+            <tbody>{rows.map(r=>{
+                const e=latest.get(String(r.record?.id));
+                return <tr key={r.id}><th>{r.label}</th>
+                    <td>{r.record?generalLabels[r.type]:'미접수'}</td>
+                    <td>{r.proxy || (!r.issue && '—')}{r.issue && <strong className={r.proxy?'cm-warn':'text-red-700'}>{r.issue}</strong>}</td>
+                    <td>{electionLabels[r.election]}</td>
+                    <td>{operator(e)}<small>{time(e?.at || r.record?.created_at)}</small>
+                        {members.has(r.id) && <button className="text-blue-700 underline" onClick={()=>setSelected({...r,history:true})}>이력 보기</button>}</td>
+                    <td>{quick ? <button className="cm-btn" disabled={blocked || !admission || r.disabled} onClick={r.select}>{r.detail}</button> :
+                        canManage ? <button className="cm-btn" disabled={!enabled} onClick={()=>setSelected(r)}>{r.record?'변경':'접수하기'}</button> : '조회 전용'}</td></tr>;
+            })}</tbody></table>}
+        {selected && <AdmissionDialog {...{meeting,report,enabled,events}} row={selected} close={()=>setSelected(null)}
+            done={message=>{setSelected(null);done(message);}}/>}
+    </>;
+}

@@ -19,7 +19,7 @@ function Badge({ type }) {
 }
 
 const MemberRow = memo(function MemberRow({ member, record, hasElection, electionMode, canRegister, onEdit, onCreate }) {
-    const proxy = (!record || record.type === 'proxy') && (record?.proxy_name || member.proxy);
+    const proxy = !record ? member.proxy : record.type === 'proxy' && (record.proxy_name?.trim() || '성명 미입력');
     return <div className="desk-row flex items-center gap-2 py-1.5 min-[375px]:gap-3 min-[375px]:px-1 sm:gap-5 sm:px-4 sm:py-2">
         <span className="min-w-[3ch] max-w-[22%] text-base font-semibold leading-tight text-slate-600 tabular-nums [overflow-wrap:anywhere] min-[375px]:text-lg">
             {member.unit}

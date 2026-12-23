@@ -18,7 +18,7 @@ async function request(mid, action='read', data={}) {
 export function useCountStatus(mid,tab) {
     const [status,setStatus]=useState(null);
     useEffect(()=>{
-        if (!mid || !['start','verify','certificate','manual'].includes(tab)) return;
+        if (!mid || !['start','register','verify','certificate','manual'].includes(tab)) return;
         let cancelled=false;
         request(mid,'status').then(data=>{
             if (!cancelled) setStatus({mid,...data});

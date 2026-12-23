@@ -793,6 +793,7 @@ test('Supabase migration, role boundaries, atomic check-in, aggregate and frozen
     await db.exec(tallySql);
     await db.exec(countSql);
     await db.exec(await readFile(new URL('../supabase/migrations/20261223145601_prepare_desk_qr.sql',import.meta.url),'utf8'));
+    await db.exec(await readFile(new URL('../supabase/migrations/20261224001000_admission_history.sql',import.meta.url),'utf8'));
     await t.test('closed desks can prepare new QR devices without access until their own meeting opens',async()=>{
         const manage=async(action,account)=> (await db.query(
             'select public.votecast_desks($1,5,$2,$3,$4) as result',
@@ -837,6 +838,39 @@ test('Supabase migration, role boundaries, atomic check-in, aggregate and frozen
             const active=await desk('read',sessionKey);
             assert.equal(active.status,'active');
             assert.ok(active.members.length>0);
+            const member=active.members.find(m=>!active.attendance.some(a=>a.member_id===m.id));
+            const saved=await desk('new',sessionKey,{account:account.id,meetingId:5,memberId:member.id,meetingType:'proxy',proxyName:'sample'});
+            assert.equal(saved.status,'saved');
+            const history=async()=> (await row("select public.votecast_count_sheet(5,'admission_history','{}') as entries")).entries;
+            const denied=async(request)=>{
+                await db.exec('savepoint forbidden');
+                await assert.rejects(request,/권한|permission denied/);
+                await db.exec('rollback to forbidden');
+            };
+            await assume('projector');
+            await denied(history);
+            await assume('commission');
+            await denied(()=>row('select * from votecast_private.admission_events'));
+            const [event]=await history();
+            assert.equal(event.desk,'prepare');
+            assert.equal(event.actor,null);
+            assert.equal(event.after.proxy_name,'sample');
+            const change=()=>db.query("select public.votecast_admit('edit',5,$1,'direct',false,false,null,null,null,$2)",[member.id,event.record]);
+            await denied(change);
+            await assume('admin');
+            await row("select public.votecast_count_sheet(5,'assign',jsonb_build_object('mode','solo','chair',md5('commission')::uuid))");
+            await assume('commission');
+            await change();
+            const [edit]=await history();
+            assert.equal(edit.before.proxy_name,'sample');
+            assert.equal(edit.after.proxy_name,null);
+            assert.equal(edit.desk,null);
+            assert.ok(edit.actor);
+            await db.query("select public.votecast_admit('cancel',5,$1,null,false,false,null,null,null,$2)",[member.id,edit.record]);
+            const events=await history();
+            assert.equal(events.length,3);
+            assert.equal(events[0].after,null);
+            assert.doesNotMatch(JSON.stringify(events),/choice|electionVotes|written_votes/);
             await assume('admin');
             await status(false);
             await db.exec('set role anon');

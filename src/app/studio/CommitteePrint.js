@@ -96,13 +96,14 @@ function Decision({item,meeting}) {
     </>;
 }
 
-// Isolate print styles from the studio and the projector. No member list is copied.
+// Roster pages are optional, private point-in-time extracts, never part of saved documents.
 export default function CommitteePrint({meeting,request,close}) {
-    const {kind,doc,items=[]}=request;
+    const {kind,doc,items=[],roster}=request;
     const portrait=kind==='certificate';
     const sections=['선관위 확인서','안건별 확정 기록','선거관리위원 확인'];
-    const pages=portrait ? sections.map(()=>null) : items.length ? items : [null];
-    const title={opening:'성원 보고서',decision:'의결 결과 보고서',certificate:'선관위 확인서'}[kind];
+    const pages=roster ? Array.from({length:Math.ceil(roster.length/10)},(_,i)=>roster.slice(i*10,i*10+10)) :
+        portrait ? sections.map(()=>null) : items.length ? items : [null];
+    const title={roster:'성원 보고서 상세 명부 · 내부용',opening:'성원 보고서',decision:'의결 결과 보고서',certificate:'선관위 확인서'}[kind];
     const dialog=useRef(null);
     const [frame,setFrame]=useState(null);
     const [busy,setBusy]=useState(false);
@@ -141,13 +142,17 @@ export default function CommitteePrint({meeting,request,close}) {
             <style>{styles+'@page{size:A4 '+(portrait?'portrait':'landscape')+';margin:12mm}'}</style>
             {pages.map((item,index)=>{
                 const snap=item?.vote_snapshot;
-                const number=snap ? meeting.id+'-'+item.id+'-'+(snap.number||1) : doc.documentNumber || doc.confirmedAt;
+                const number=roster ? (index+1)+' / '+pages.length : snap ? meeting.id+'-'+item.id+'-'+(snap.number||1) : doc.documentNumber || doc.confirmedAt;
                 return <article key={number+'-'+index} className={portrait?'certificate':''} style={{width:portrait?'210mm':'297mm',minHeight:portrait?'297mm':'210mm'}}>
                     <header><span>{doc?.title || doc?.meetingDetails?.title || meeting.title}</span><span>{title} · {number}</span></header>
                     <h1>{portrait?sections[index]:snap?.title || item?.title || title}</h1>
-                    {snap ? <Decision item={item} meeting={meeting}/> : portrait ? <Certificate doc={doc} section={index}/> : <Opening doc={doc}/>}
+                    {roster ? <>
+                        <p>조회 조건에 해당하는 {roster.length}명 · 개인정보 포함 · 외부 배포 금지</p>
+                        <table><thead><tr>{['조합원','일반 안건 참석','대리인 성명','선거 참여','최종 담당','처리 시각'].map(h=><th key={h}>{h}</th>)}</tr></thead>
+                            <tbody>{item.map((row,i)=><tr key={i}>{row.map((value,j)=><td key={j} style={{width:j===0?'21%':undefined}}>{value}</td>)}</tr>)}</tbody></table>
+                    </> : snap ? <Decision item={item} meeting={meeting}/> : portrait ? <Certificate doc={doc} section={index}/> : <Opening doc={doc}/>}
                     <footer><span>선거관리위원회　{snap?.number>1?'정정본 · '+snap.number+'차 확정':''}</span>
-                        <span>확정 {koreanTime(snap?.timestamp || doc?.confirmedAt)}</span></footer>
+                        <span>{roster?'조회':'확정'} {koreanTime(snap?.timestamp || doc?.confirmedAt)}</span></footer>
                 </article>;
             })}
         </>,frame.contentDocument.body)}

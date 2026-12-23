@@ -6,6 +6,8 @@ import { useStore } from '@/lib/store';
 import { getMeetingAdmissionStatus, isWrittenCountingOpen } from '@/lib/storeHelpers';
 import { meetingReportStats, quorumReport } from '@/lib/quorum';
 import { writtenCells, writtenKey, writtenReport } from '@/lib/writtenCounting';
+import { admissionFilters, matchesAdmission, rosterRows } from '@/lib/admissionRoster';
+import AdmissionTable from './AdmissionTable';
 
 const options = [
     ['yes', '찬성', 'bg-emerald-700 text-white'],
@@ -103,7 +105,7 @@ export default function WrittenAdmission({ meetingId, compact = false, onAdmissi
     </section>;
 }
 
-export function WrittenDialog({ meeting, report, view, admission, counting, onClose, inline = false, ref, initialAgenda }) {
+export function WrittenDialog({ meeting, report, view, admission, counting, onClose, inline = false, ref, initialAgenda, canManage, print }) {
     const { state, actions } = useStore();
     const dialog = useRef(null);
     const search = useRef(null);
@@ -217,8 +219,9 @@ export function WrittenDialog({ meeting, report, view, admission, counting, onCl
         id: m.id, label: memberLabel(m), missing: pending.get(m.id),
         detail: pending.get(m.id) ? '미입력 ' + pending.get(m.id) + '건' : '입력 완료'
     }));
-    const matches = rows.filter(r => r.label.includes(query.trim()) && (registering
-        ? filter==='all' || filter===(byMember.get(r.id)?.type || 'none') : !onlyMissing || r.missing));
+    const admissions = registering ? rosterRows(rows,byMember) : [];
+    const matches = registering ? admissions.filter(r=>matchesAdmission(r,filter,query)) :
+        rows.filter(r=>r.label.includes(query.trim()) && (!onlyMissing || r.missing));
 
     if (inline) {
         const change = (next, mode = axis) => {
@@ -244,12 +247,12 @@ export function WrittenDialog({ meeting, report, view, admission, counting, onCl
         return <div className="cm-work">
             <aside className="cm-list">
                 <h2>{registering ? '조합원 명부' : axis === 'member' ? '서면 접수' : '기명 안건'} <b>{rows.length}{axis === 'member' ? '명' : '건'}</b></h2>
-                <input ref={search} type="search" aria-label="목록 검색" placeholder={axis==='member' ? '조합원 번호 · 성명' : '안건 검색'} value={query} onChange={e=>setQuery(e.target.value)}/>
+                <input ref={search} type="search" aria-label="목록 검색" placeholder={registering ? '조합원 번호 · 성명 · 대리인' : axis==='member' ? '조합원 번호 · 성명' : '안건 검색'} value={query} onChange={e=>setQuery(e.target.value)}/>
                 {!registering && <label><input type="checkbox" checked={onlyMissing} onChange={e=>setOnlyMissing(e.target.checked)}/> 미입력·보류만</label>}
                 {registering ? <div className="cm-scroll">
-                    {[['all','전체 명부'],['none','미접수'],['written','서면 제출'],['direct','직접 참석'],['proxy','대리 참석']].map(([key,label])=>
+                    {admissionFilters.map(([key,label])=>
                         <button key={key} aria-pressed={filter===key} onClick={()=>setFilter(key)}>{label}
-                            <small>{key==='all'?roster.length:key==='none'?roster.length-report.stats.total:report.stats[key]}명</small>
+                            <small>{admissions.filter(r=>matchesAdmission(r,key)).length}명</small>
                         </button>)}
                     {quorumReport(meetingReportStats(meeting, meeting.items || items,report.stats,roster.length)).rows.map(row=>
                         <p className="cm-rule" key={row.label}>{row.label}{row.label==='직접 참석'?' (의결 시)':''} {row.count} / {row.target}명
@@ -261,15 +264,8 @@ export function WrittenDialog({ meeting, report, view, admission, counting, onCl
             <main className="cm-pane">
                 {warning && <p role="alert">{warning}</p>}
                 {notice && <p role="status">{notice}</p>}
-                {registering ? <>
-                    <div className="cm-row"><h2>서면결의서 접수</h2><span>{matches.length}명 표시</span></div>
-                    <p>{admission ? '명부에서 제출자를 확인하고 서면 접수를 누르세요. 접수한 뒤 서면 개표에서 응답을 입력합니다.' : '접수가 닫혀 있습니다. 총회관리에서 접수를 시작하거나 재개하세요.'}</p>
-                    {!matches.length && <p>해당 조합원이 없습니다.</p>}
-                    <table><thead><tr><th>조합원</th><th>참석 방식</th><th>접수 처리</th></tr></thead>
-                        <tbody>{matches.map(r=><tr key={r.id}><th>{r.label}</th>
-                            <td>{{direct:'직접',proxy:'대리',written:'서면'}[byMember.get(r.id)?.type] || '미접수'}</td>
-                            <td><button className="cm-btn" disabled={blocked || !admission || r.disabled} onClick={r.select}>{r.detail}</button></td></tr>)}</tbody></table>
-                </> : <>
+                {registering ? <AdmissionTable rows={matches} {...{meeting,report,admission,blocked,canManage,print}}
+                    done={message=>{setError('');setNotice(message);}}/> : <>
                     <div className="cm-row"><h2>{target?.label || '서면 개표'}</h2>
                         <div className="cm-group">{['member','agenda'].map(a=><button key={a} aria-pressed={axis===a} onClick={()=>change(null,a)}>{a==='member'?'조합원별':'안건별'}</button>)}</div>
                     </div>

@@ -2,6 +2,7 @@
 
 import React, { useCallback, useEffect, useState, useMemo } from 'react';
 import { configuredRule, evaluateQuorum } from '@/lib/quorum';
+import { electionMode, proxyKey, proxyOf } from '@/lib/admissionRoster';
 import { useDeskViewport } from './useDeskViewport';
 import Link from 'next/link';
 import { useStore } from '@/lib/store';
@@ -426,7 +427,7 @@ function CheckInSession() {
         const nextMap = new Map();
 
         meetingAttendanceRecords.forEach((record) => {
-            nextMap.set(record.member_id, record.has_election ? 'onsite' : 'none');
+            nextMap.set(record.member_id, electionMode(record));
         });
 
         mailElectionVotes.forEach((vote) => {
@@ -907,10 +908,14 @@ function CheckInSession() {
                                             onKeyDown={event => {
                                                 if (event.key === 'Enter' && !event.nativeEvent.isComposing) event.currentTarget.blur();
                                             }}
-                                            placeholder="대리인 성명 입력 (선택)"
+                                            placeholder="대리인 성명 입력 (선택)" maxLength={100}
                                             value={checkInForm.proxyName}
                                             onChange={(e) => setCheckInForm((prev) => ({ ...prev, proxyName: e.target.value }))}
                                         />
+                                        {!checkInForm.proxyName.trim() ? <p className="text-sm text-red-700">성명을 비워 두면 선관위 명부에 미입력으로 표시됩니다.</p> :
+                                            meetingAttendanceRecords.some(r=>r.member_id!==checkInForm.memberId &&
+                                                proxyKey(proxyOf(r))===proxyKey(checkInForm.proxyName)) &&
+                                            <p className="text-sm text-amber-800">다른 조합원에게도 같은 대리인 이름이 있습니다. 위임장을 확인하세요.</p>}
                                     </section>
                                 )}
 

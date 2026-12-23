@@ -36,6 +36,18 @@
 .cm-pane th:first-child{text-align:left;white-space:normal}
 .cm-pane th button{color:#19479d;text-align:left}
 .cm-pane thead th{position:sticky;top:-20px;z-index:1}
+.cm-admissions td:nth-child(3),.cm-admissions td:nth-child(5){max-width:13em;white-space:normal;overflow-wrap:anywhere}
+.cm-admissions td:last-child button{margin:auto}
+.cm-admissions td small,.cm-admissions td strong{display:block}
+.cm-admissions td small{white-space:nowrap;color:#52657e}
+.cm-admissions tbody tr:hover{background:#f7faff}
+.cm-admission-dialog{margin:auto;border-radius:16px;width:min(94vw,650px);max-height:90dvh;overflow:auto;padding:24px;color:inherit;overflow-wrap:anywhere}
+.cm-admission-dialog::backdrop{background:#0f172a73}
+.cm-admission-dialog[open],.cm-form-fields{display:flex;flex-direction:column;gap:18px}
+.cm-admission-dialog legend{font-weight:700;margin-bottom:8px}
+.cm-admission-dialog .cm-cancel{color:#b91c1c;margin-right:auto}
+.cm-admission-dialog>.cm-row:last-child{justify-content:flex-end}
+.cm-impact{background:#eff6ff;color:#17468b;padding:12px;border-radius:8px}
 .cm-matrix th:first-child{position:sticky;left:-18px;background:white;min-width:155px;z-index:2}
 .cm-matrix thead th:first-child{z-index:3}
 .cm-matrix th button{white-space:normal;width:140px;font-size:13px}

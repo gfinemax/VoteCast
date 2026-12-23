@@ -190,7 +190,8 @@ export default function CommitteeDesk({meeting,work,status,live,online,collapsed
                 </footer>
             </> : <p>왼쪽에서 안건을 선택하세요.</p>}</main>
         </div> : matrix ? <Matrix report={report} open={a=>navigate('count',a)}/> :
-        <WrittenDialog key={tab+':'+column?.id} ref={voteControl} inline view={tab} initialAgenda={column} {...{meeting,report,counting}}
+        <WrittenDialog key={meeting.id+':'+tab+':'+column?.id} ref={voteControl} inline view={tab} initialAgenda={column} {...{meeting,report,counting,print}}
+            canManage={state.role==='admin' || countStatus?.duty==='chair'}
             admission={status==='open' && state.activeMeetingId===meeting.id}/>}
         {request && <CommitteePrint meeting={meeting} request={request} close={()=>print(null)}/>}
     </div>;
