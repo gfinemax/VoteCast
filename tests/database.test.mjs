@@ -730,9 +730,11 @@ test('Supabase migration, role boundaries, atomic check-in, aggregate and frozen
     await db.exec('reset role');
     await db.exec(await readFile(new URL('../supabase/migrations/20261217142508_meeting_reset_restore.sql', import.meta.url), 'utf8'));
     const scopesSql = await readFile(new URL('../supabase/migrations/20261223122929_meeting_reset_scopes.sql', import.meta.url), 'utf8');
+    const tallySql = await readFile(new URL('../supabase/migrations/20261223124308_tally_only_reset.sql', import.meta.url), 'utf8');
     await t.test('selected resets work on installations without committee workflow',async()=>{
         await db.exec(scopesSql.replace(/commit;\s*$/,''));
         try {
+            await db.exec(tallySql.replace(/^begin;$/m,'').replace(/commit;\s*$/,''));
             await db.exec(`insert into agendas(id,order_index,type,title) values
                 (701,8001,'folder','연습'),(702,8002,'majority','안건');
                 insert into attendance(meeting_id,member_id,type) values (701,1,'direct'),(701,2,'written');
@@ -751,10 +753,14 @@ test('Supabase migration, role boundaries, atomic check-in, aggregate and frozen
             assert.equal(next.summary.onsite,0);
             assert.equal((await run('restore',next.token,saved.backup)).status,'saved');
             assert.deepEqual((await run('preview')).summary,first.summary);
+            await db.query("select public.votecast_meeting_maintenance('tally_all',701,$1,'4321','집계 701')",[(await run('preview')).token]);
+            assert.equal((await run('preview')).summary.attendance,0);
+            assert.equal((await run('preview')).summary.written,0);
         } finally { await db.exec('rollback'); }
     });
     await db.exec(await readFile(new URL('../supabase/migrations/20261218103000_committee_workflow.sql', import.meta.url), 'utf8'));
     await db.exec(scopesSql);
+    await db.exec(tallySql);
     await t.test('meeting maintenance protects previews, backs up before each operation and isolates other meetings', async () => {
         const call = async (mode='preview', token=null, backup=null, pin='4321', id=901,
             phrase=(mode==='restore'?'복원 ':'초기화 ')+id) =>
@@ -799,6 +805,9 @@ test('Supabase migration, role boundaries, atomic check-in, aggregate and frozen
         await assert.rejects(call('preview',null,null,null,902),/총회 폴더/);
         const before = await meeting();
         const first = await call();
+        assert.equal(first.tallyOnly,true);
+        assert.match(first.tallyBlock,/확인서/);
+        await assert.rejects(call('tally_all',first.token,null,'4321',901,'집계 901'),/확인서/);
         assert.equal(first.pin,'ready');
         assert.deepEqual(first.summary,{attendance:3,written:1,mail:1,confirmed:1,agendas:2,onsite:1,certificate:true});
         assert.doesNotMatch(JSON.stringify(first),/저장 문구|member_id|private name/);
@@ -866,6 +875,72 @@ test('Supabase migration, role boundaries, atomic check-in, aggregate and frozen
         assert.deepEqual(after.vote_data.electionReviews[901],[1]);
         assert.equal((await call()).backups.length,2);
         assert.equal((await call('reset',preview.token)).status,'stale');
+    });
+
+    await t.test('tally-only resets preserve operations, publication, desk sessions and unrelated data', async () => {
+        await db.exec(`reset role;
+            insert into agendas(id,order_index,type,title,presentation_source) values
+              (951,9500,'folder','연습 총회','test.pdf'),(952,9501,'majority','표결',null),(953,9502,'election','감사 후보',null);
+            insert into desk_private.accounts(meeting,label,expires) values(951,'테스트',now()+interval '1 hour');
+            update system_settings set active_meeting_id=null,current_agenda_id=952,
+              projector_mode='IDLE',projector_data='{"program":{"kind":"notice","agendaId":952,"title":"대기"}}',
+              vote_data=vote_data || '{"meetingAdmissionStatus":{"951":"closed"},"writtenCountingStatus":{"951":"open"},
+              "meetingStartedAt":{"951":123},"electionPositions":{"951":["keep"]},"broadcastCues":{"951":["keep"]},
+              "openingReports":{"951":{"confirmedAt":"keep"}}}';
+            insert into attendance(meeting_id,member_id,type,has_election) values(951,1,'written',true),(951,2,'direct',true);
+            insert into written_votes(meeting_id,member_id,agenda_id,choice) values(951,1,952,'yes');
+            insert into mail_election_votes(meeting_id,member_id,agenda_id,choice) values(951,1,953,'no');
+            select votecast_private.refresh_vote_counts(951,null);
+            update agendas set onsite_yes=1, declaration='문구 보존',ballot_sheet='{"issued":1,"returned":1,"invalid":0}' where id=952;
+            update agendas set vote_snapshot=jsonb_build_object(
+              'stats',s,'totalMembers',s->'totalMembers','fixed',s->'fixed','result','ADJOURNED',
+              'onsite','{"yes":1,"no":0,"abstain":0}'::jsonb,'votes','{"yes":2,"no":0,"abstain":0}'::jsonb)
+              from (select votecast_private.totals(952) as s) x where id=952;
+        `);
+        const run = async (action='preview',token=null,pin='4321',phrase='집계 951',backup=null)=>
+            (await db.query('select public.votecast_meeting_maintenance($1,951,$2,$3,$4,$5) data',
+                [action,token,pin,phrase,backup])).rows[0].data;
+        const protectedState = ()=>row(`select active_meeting_id,current_agenda_id,projector_data,projector_mode,
+            vote_data-array['meetingDataVersions','__syncVersion'] as preserved,
+            (select expires from desk_private.accounts where meeting=951) expires,
+            (select to_jsonb(a) from agendas a where id=901) other,
+            (select declaration from agendas where id=952) declaration from system_settings where id=1`);
+        await assume('commission');
+        await assert.rejects(run('tally_all'),/관리자/);
+        await assume('admin');
+        const before=await run();
+        await assert.rejects(run('tally_all',before.token,'4321','초기화 951'),/확인 문구/);
+        assert.equal((await run('tally_all',before.token,'1111')).status,'incorrect');
+        assert.equal((await run('tally_all','bad-token')).status,'stale');
+        await db.exec(`reset role; update system_settings set projector_mode='RESULT',
+              projector_data='{"agendaId":952}',vote_data=vote_data || '{"resultAgendaId":952}';`);
+        await assume('admin');
+        const live=await run();
+        assert.match(live.tallyBlock,/송출/);
+        await assert.rejects(run('tally_all',live.token),/송출/);
+        assert.deepEqual(await run(),live);
+        await db.exec(`reset role; update system_settings set projector_mode='IDLE',
+            projector_data='{"program":{"kind":"notice","agendaId":952,"title":"대기"}}',vote_data=vote_data-'resultAgendaId';`);
+        for (const action of ['tally_decisions','tally_onsite','tally_all']) {
+            await db.exec(`reset role; update desk_private.accounts set expires=now()+interval '1 hour' where meeting=951;`);
+            const preserved=await protectedState();
+            await assume('admin');
+            const saved=await run(action,(await run()).token);
+            assert.equal(saved.status,'saved');
+            const after=await run();
+            assert.equal(after.backups[0].scope,action);
+            assert.equal(after.summary.confirmed,0);
+            assert.equal(after.summary.onsite,action==='tally_decisions'?1:0);
+            assert.equal(after.summary.attendance,action==='tally_all'?0:2);
+            assert.equal(after.summary.written,action==='tally_all'?0:1);
+            assert.equal(after.summary.mail,action==='tally_all'?0:1);
+            await db.exec('reset role');
+            assert.deepEqual(await protectedState(),preserved);
+            await assume('admin');
+            await run('restore',after.token,'4321','복원 951',saved.backup);
+            assert.deepEqual((await run()).summary,before.summary);
+        }
+        await db.exec('reset role');
     });
 
     await t.test('85 members and 24 agendas round-trip with one uncounted written column', async () => {

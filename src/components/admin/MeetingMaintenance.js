@@ -7,6 +7,9 @@ import { maintainMeeting, requestAgendaDeletion } from '@/lib/votecastRepository
 import { PinInput } from './AgendaDeleteDialog';
 
 const scopes = {
+    tally_all: '정족수 집계와 찬반투표 결과만',
+    tally_onsite: '현장 표수와 의결 확정만',
+    tally_decisions: '의결 확정만',
     reset: '전체 운영 기록',
     reset_votes: '개표 전체 · 의결 결과',
     reset_paper: '서면·우편 응답 · 의결 결과',
@@ -14,6 +17,22 @@ const scopes = {
     reset_results: '의결 결과 · 확인서',
     reset_progress: '진행 상태만',
 };
+
+function TallyScope({ preview, value, change, disabled }) {
+    const { attendance, written, mail, onsite, confirmed } = preview.summary;
+    return <fieldset disabled={disabled} className="space-y-2">
+        <legend className="font-bold">집계 원본 처리 방식</legend>
+        {[
+            ['tally_all', '출석 '+attendance+'건, 서면 '+written+'건, 우편 '+mail+'건을 백업으로 옮기고 현장 '+onsite+'표와 의결 확정을 지웁니다. 현재 정족수와 투표 합계가 0이 됩니다.'],
+            ['tally_onsite', '현장 '+onsite+'표와 의결 확정을 지웁니다. 출석과 서면·우편 응답은 계속 합계에 반영됩니다.'],
+            ['tally_decisions', '의결 확정 '+confirmed+'건을 해제합니다. 출석과 모든 표수는 유지합니다.'],
+        ].map(([key,detail])=><label key={key} className={'flex gap-3 rounded-xl border p-3 '+(value===key?'border-blue-600 bg-blue-50':'border-slate-200')}>
+            <input type="radio" name="tallyScope" value={key} checked={key===value} onChange={()=>change(key)}/>
+            <span><strong>{scopes[key]}</strong><span className="mt-1 block text-xs leading-5 text-slate-600">{detail}</span></span>
+        </label>)}
+        {preview.tallyBlock && <p role="alert" className="font-semibold text-red-700">{preview.tallyBlock}</p>}
+    </fieldset>;
+}
 
 function ResetScope({ value, change, disabled }) {
     const all = value === 'reset';
@@ -77,7 +96,8 @@ function Summary({ data }) {
 function MaintenanceDialog({ meeting, close }) {
     const dialog = useRef(null);
     const [preview, setPreview] = useState(null);
-    const [backupId, setBackupId] = useState('');
+    const [operation, setOperation] = useState('tally');
+    const [tallyScope, setTallyScope] = useState('');
     const [scope, setScope] = useState('reset_progress');
     const [pin, setPin] = useState('');
     const [confirmation, setConfirmation] = useState('');
@@ -86,10 +106,17 @@ function MaintenanceDialog({ meeting, close }) {
     const [error, setError] = useState('');
     const [saved, setSaved] = useState(false);
     const setup = preview?.pin === 'unset';
-    const backup = preview?.backups.find(item => item.id === backupId);
+    const backup = preview?.backups.find(item => item.id === operation);
+    const tally = operation === 'tally';
+    const action = tally ? tallyScope : backup ? 'restore' : scope;
     const label = backup ? '복원' : '초기화';
-    const phrase = label + ' ' + meeting.id;
-    const ready = !busy && !blocked && preview && (!backupId || backup?.compatible) && pin.length === 4 && confirmation === (setup ? pin : phrase);
+    const phrase = (tally ? '집계' : label) + ' ' + meeting.id;
+    const valid = tally ? preview?.tallyOnly && !preview.tallyBlock && tallyScope
+        : operation === 'maintenance' ? preview?.scoped : backup?.compatible;
+    const ready = !busy && !blocked && preview && (setup || valid) && pin.length === 4 && confirmation === (setup ? pin : phrase);
+    function clearInputs() {
+        setPin(''); setConfirmation(''); setError('');
+    }
 
     useEffect(() => {
         const element = dialog.current;
@@ -121,7 +148,7 @@ function MaintenanceDialog({ meeting, close }) {
                 else setBlocked(messages[status] || 'PIN 설정 상태를 다시 확인하려면 창을 닫고 다시 열어 주세요.');
                 return;
             }
-            const result = await maintainMeeting(meeting.id, backup ? 'restore' : scope, {
+            const result = await maintainMeeting(meeting.id, action, {
                 token: preview.token, pin, confirmation, backup: backup?.id,
             });
             if (result.status === 'saved') setSaved(true);
@@ -152,7 +179,7 @@ function MaintenanceDialog({ meeting, close }) {
                 <p className="break-words font-bold text-blue-800"><span className="mr-2 rounded bg-rose-100 px-2 py-1 text-xs text-rose-800">실전 기록</span>{meeting.title} <span className="text-slate-500">#{meeting.id}</span></p>
                 {!preview && !blocked && <p role="status">저장된 기록을 확인하고 있습니다…</p>}
                 {saved ? <>
-                    <p role="status">작업 직전 기록을 백업하고 {backup ? '복원' : scopes[scope]+' 초기화'}했습니다. {backup ? '접수와 서면 개표는 마감 상태입니다.' : '접수는 대기 상태입니다.'} 다른 기기에서도 새로고침해 주세요.</p>
+                    <p role="status">작업 직전 기록을 백업하고 {backup ? '복원' : scopes[action]+' 초기화'}했습니다. {tally ? '접수·개표·송출 상태는 유지했습니다.' : backup ? '접수와 서면 개표는 마감 상태입니다.' : '접수는 대기 상태입니다.'} 다른 기기에서도 새로고침해 주세요.</p>
                     <button type="button" onClick={dismiss} className="w-full rounded-lg bg-blue-700 p-3 font-bold text-white">최신 화면 불러오기</button>
                 </> : setup && !blocked ? <>
                     <p>초기화·복원과 총회·안건 삭제에 사용할 관리자 공용 PIN을 설정하세요. PIN을 저장해도 총회 기록은 바뀌지 않습니다.</p>
@@ -167,21 +194,23 @@ function MaintenanceDialog({ meeting, close }) {
                     </section>
                     <label className="block font-semibold">
                         작업 선택
-                        <select className="mt-1 block w-full rounded-lg border border-slate-300 bg-white p-2" value={backupId}
+                        <select className="mt-1 block w-full rounded-lg border border-slate-300 bg-white p-2" value={operation}
                             disabled={busy || !!blocked} onChange={event => {
-                                setBackupId(event.target.value);
-                                setPin('');
-                                setConfirmation('');
-                                setError('');
+                                setOperation(event.target.value);
+                                setTallyScope(''); setScope('reset_progress'); clearInputs();
                             }}>
-                            <option value="">현재 기록 초기화</option>
+                            <option value="tally">집계·찬반 결과만 초기화 (진행 상태 유지)</option>
+                            <option value="maintenance">운영 기록 초기화 (진행 상태 포함)</option>
                             {preview.backups.map(item => <option key={item.id} value={item.id} disabled={!item.compatible}>
                                 {item.compatible ? '복원' : '구성 변경으로 복원 불가'} · {new Date(item.date).toLocaleString('ko-KR')} ({item.action === 'reset' ? (scopes[item.scope] || '전체')+' 초기화' : '복원'} 전)
                             </option>)}
                         </select>
                     </label>
-                    {!backup && (preview.scoped ? <ResetScope value={scope} disabled={busy || !!blocked} change={next=>{
-                        setScope(next); setPin(''); setConfirmation(''); setError('');
+                    {tally && (preview.tallyOnly ? <TallyScope preview={preview} value={tallyScope}
+                        disabled={busy || !!blocked} change={next=>{setTallyScope(next); clearInputs();}}/>
+                        : <p role="alert" className="text-red-700">집계 전용 초기화 SQL(tally_only_reset)을 먼저 적용하세요.</p>)}
+                    {operation==='maintenance' && (preview.scoped ? <ResetScope value={scope} disabled={busy || !!blocked} change={next=>{
+                        setScope(next); clearInputs();
                     }}/> : <p role="alert" className="text-red-700">선택 초기화 SQL(meeting_reset_scopes)을 먼저 적용하세요.</p>)}
                     {backup && <section className="space-y-2">
                         <h3 className="font-semibold">복원할 백업</h3>
@@ -190,10 +219,10 @@ function MaintenanceDialog({ meeting, close }) {
                     <div className="space-y-1 rounded-xl bg-amber-50 p-3 leading-6 text-amber-950">
                         <p className="font-bold">실행 직전 기록을 서버에 자동 백업합니다.</p>
                         <p>{backup ? '현재 기록을 선택한 백업으로 교체하고 접수와 개표를 마감합니다.' :
-                            '초기화 대상 · '+scopes[scope]}</p>
-                        <p>이 총회의 송출과 임시 접속은 종료합니다. 명부, 안건, 후보자, 자료와 설정은 유지합니다. 구성이 변경되면 이전 백업은 복원할 수 없습니다.</p>
+                            action ? '초기화 대상 · '+scopes[action] : '집계 원본 처리 방식을 선택하세요.'}</p>
+                        <p>{tally ? '접수·개표 상태, 진행 시간, 송출 및 임시 접속을 유지합니다.' : '이 총회의 송출과 임시 접속은 종료합니다.'} 명부, 안건, 후보자, 자료와 설정은 유지합니다. 구성이 변경되면 이전 백업은 복원할 수 없습니다.</p>
                     </div>
-                    {!blocked && (backup || preview.scoped) && <>
+                    {!blocked && !!valid && <>
                         <div className="grid gap-3 sm:grid-cols-2">
                             <PinInput label="관리자 PIN" value={pin} onChange={setPin} disabled={busy}/>
                             <label className="font-semibold">‘{phrase}’ 입력
