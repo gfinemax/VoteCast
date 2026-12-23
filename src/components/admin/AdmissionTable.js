@@ -4,11 +4,12 @@ import { useEffect, useRef, useState } from 'react';
 import { Check, CircleDashed, FilePenLine, List, Mail, UserRoundCheck, UsersRound } from 'lucide-react';
 import { useStore } from '@/lib/store';
 import { supabase } from '@/lib/supabase';
-import { electionMode, generalLabels, electionLabels, projectedStats, proxyOf, proxyKey, rosterFilters } from '@/lib/admissionRoster';
+import { electionMode, generalLabels, electionLabels, initialAdmissionVotes, isNamedApprovalGroup, projectedStats, proxyOf, proxyKey, rosterFilters } from '@/lib/admissionRoster';
 import { isElectionModeAllowedForMeetingType } from '@/lib/voteCalculations';
 import { electionGroups, mailProblem } from '@/lib/electionManagement';
 import { meetingReportStats, quorumReport } from '@/lib/quorum';
 
+const mailLabels = {yes:'찬성',no:'반대',abstain:'기권'};
 const time = t => t ? new Date(t).toLocaleString('ko-KR',{timeZone:'Asia/Seoul',month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit',second:'2-digit'}) : '—';
 const operator = e => e?.desk || ({admin:'관리자',commission:'선관위',checkin:'안내데스크'})[e?.duty] || '—';
 const description = r => r ? [generalLabels[r.type || 'none'],proxyOf(r),electionLabels[electionMode(r)],r.ballot_issued && '용지 교부'].filter(Boolean).join(' · ') : '접수 없음';
@@ -24,13 +25,13 @@ function AdmissionEditor({row,meeting,report,enabled,done,close}) {
     const {state,actions}=useStore();
     const {record,id}=row;
     const elections=meeting.items.filter(a=>a.type==='election');
+    const groups=electionGroups(elections,state.voteData.electionPositions?.[meeting.id]);
     const acceptsWritten=report.items.length>0 || report.hasSecret;
     const [type,setType]=useState(record ? row.type : acceptsWritten ? 'written' : 'none');
     const [mode,setMode]=useState(record ? row.election : elections.length ? 'mail' : 'none');
     const [name,setName]=useState(row.proxy);
     const [issued,setIssued]=useState(!!record?.ballot_issued);
-    const [votes,setVotes]=useState(()=>row.election!=='mail' ? {} : Object.fromEntries(state.mailElectionVotes
-        .filter(v=>v.meeting_id===meeting.id && v.member_id===id).map(v=>[v.agenda_id,v.choice])));
+    const [votes,setVotes]=useState(()=>initialAdmissionVotes(row,meeting.id,groups,state.mailElectionVotes));
     const [busy,setBusy]=useState(false);
     const [error,setError]=useState('');
     const stale=record?.id!==report.byMember.get(id)?.id;
@@ -42,7 +43,7 @@ function AdmissionEditor({row,meeting,report,enabled,done,close}) {
         type==='none' && mode==='none' ? '참석 또는 선거 참여를 선택하세요.' :
         type==='proxy' && !name.trim() ? '대리인 성명을 입력하세요.' :
         !isElectionModeAllowedForMeetingType(type,mode) ? '참석 방식에 맞는 선거 참여를 선택하세요.' :
-        mode==='mail' ? mailProblem(electionGroups(elections,state.voteData.electionPositions?.[meeting.id]),votes) : '';
+        mode==='mail' ? mailProblem(groups,votes) : '';
     const projected=projectedStats(report.stats,record,type,mode);
     const quorum=stats=>quorumReport(meetingReportStats(meeting,meeting.items,stats,report.roster.length)).q;
     const next=quorum(projected);
@@ -56,7 +57,10 @@ function AdmissionEditor({row,meeting,report,enabled,done,close}) {
             cancel?'일반 참석과 선거 참여를 모두 취소합니다.':'저장  '+description({type:payload.meetingType,
                 proxy_name:payload.proxyName,has_election:mode!=='none',ballot_issued:payload.ballotIssued}),
             removingMail && '기존 우편투표 참여와 저장된 응답도 삭제됩니다.',
-            !cancel && mode==='mail' && named.length>0 && '우편투표 응답을 원본과 대조하세요.',
+            !cancel && mode==='mail' && named.length>0 && [
+                '우편투표 원본과 후보별 응답을 대조하세요.',
+                ...named.map(a=>a.title+' · '+mailLabels[votes[a.id]])
+            ].join('\n'),
             record?.ballot_issued && (cancel || !payload.ballotIssued) && '교부한 투표용지의 회수 여부를 확인하세요.',
             '처리할까요?'].filter(Boolean).join('\n');
         if (!window.confirm(warning)) return;
@@ -84,7 +88,8 @@ function AdmissionEditor({row,meeting,report,enabled,done,close}) {
             {mode==='onsite' && <label><input type="checkbox" checked={issued} onChange={e=>setIssued(e.target.checked)}/> 선거 투표용지 교부 완료</label>}
             {mode==='mail' && <>
                 {elections.length>named.length && <p>비밀투표는 참여만 기록하며 개인별 선택을 저장하지 않습니다.</p>}
-                {named.map(a=><Choices key={a.id} label={a.title} options={{yes:'찬성',no:'반대',abstain:'기권'}} value={votes[a.id]}
+                {!record && groups.some(isNamedApprovalGroup) && <p className="cm-help">기명 찬반투표는 ‘찬성’이 기본값입니다. 우편투표 원본과 다른 응답은 수정하세요.</p>}
+                {named.map(a=><Choices key={a.id} label={a.title} options={mailLabels} value={votes[a.id]}
                     select={choice=>setVotes({...votes,[a.id]:choice})}/>)}
             </>}
         </fieldset>

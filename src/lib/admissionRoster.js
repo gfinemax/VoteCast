@@ -13,6 +13,24 @@ export const electionMode = r => !r?.has_election ? 'none' : r.type==='direct' ?
 export const proxyOf = r => r?.type==='proxy' ? r.proxy_name?.trim() || '' : '';
 export const proxyKey = name => name.replace(/\s/g,'').toLowerCase();
 
+export function isNamedApprovalGroup({method,candidates}) {
+    return method==='approval_majority' && candidates.length>0 &&
+        candidates.every(c=>!c.agenda.secret_ballot && c.method===method);
+}
+
+export function initialAdmissionVotes(row,meetingId,groups,savedVotes) {
+    if (row.record) {
+        if (row.election!=='mail') return {};
+        return Object.fromEntries(savedVotes.filter(v=>v.meeting_id===meetingId && v.member_id===row.id)
+            .map(v=>[v.agenda_id,v.choice]));
+    }
+    const votes={};
+    for (const {candidates} of groups.filter(isNamedApprovalGroup)) {
+        for (const {agenda} of candidates) votes[agenda.id]='yes';
+    }
+    return votes;
+}
+
 export function rosterRows(rows, byMember) {
     const names=new Map();
     for (const record of byMember.values()) {
