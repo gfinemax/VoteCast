@@ -128,9 +128,7 @@
 .cs-numbers b,.cs-numbers output,.count-sheet .cs-numbers input:not([type=checkbox]) {display:grid;place-items:center;width:100%;min-width:0;border:1px solid #b9c8dd;background:white;border-radius:9px;color:#13243e;text-align:center;font-size:clamp(21px,3.9cqi,40px);font-weight:750;min-height:clamp(48px,8cqi,80px);padding:4px 2px;line-height:1.2}
 .cs-numbers b,.cs-numbers output {background:#ffffffb5;border-color:transparent}
 .count-sheet .cs-numbers input:focus {outline:3px solid #1859ea;outline-offset:0}
-.cs-three,.cs-four {grid-row:2;grid-column:1/-1;align-items:end}
-.cs-three {grid-template-columns:repeat(3,minmax(0,1fr));width:80%}
-.cs-four {grid-template-columns:repeat(3,minmax(0,1fr)) minmax(0,1.15fr)}
+.cs-four {grid-row:2;grid-column:1/-1;align-items:end;grid-template-columns:repeat(3,minmax(0,1fr)) minmax(0,1.15fr)}
 .cs-breakdown {grid-area:1/2;display:flex;align-items:center;justify-content:flex-end;gap:6px}
 .cs-breakdown button {padding:4px;font-size:clamp(13px,1.95cqi,18px);color:#144fc7;background:transparent;border:0}
 .cs-breakdown .cs-numbers {grid-template-columns:auto}
@@ -159,7 +157,6 @@
     .cs-row {gap:12px}
 }
 @container (max-width:699px) {
-    .cs-three {width:100%}
     .cs-row > .cs-numbers {grid-template-columns:repeat(3,minmax(0,1fr))}
     .cs-state b {order:-1;width:100%}
     .cs-state button:last-child {margin-left:auto}

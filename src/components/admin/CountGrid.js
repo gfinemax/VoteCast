@@ -139,8 +139,11 @@ function CountRow({item,papers,editable,review,busy,change,save,show,decide,disc
         const combined=written ? item.writtenOther : values.abstain;
         const open=!!expanded[key];
         return <div className="cs-regular">
-            <div className={'cs-numbers '+(written?'cs-three':'cs-four')}>
-                {!written && fields({returned:'투표수'},prefix)}
+            <div className="cs-numbers cs-four">
+                {written ? <div className="cs-balance">
+                    <span>투표수{input && <small className="cs-auto">자동</small>}</span>
+                    <output aria-label={row.title+' 서면 투표수'}>{stats.fixedAttendanceCount ?? '—'}</output>
+                </div> : fields({returned:'투표수'},prefix)}
                 {fields(written?{writtenYes:'찬성',writtenNo:'반대'}:{yes:'찬성',no:'반대'},prefix)}
                 <div className="cs-balance">
                     <span>기권·무효{input && <small className="cs-auto">자동</small>}</span>
