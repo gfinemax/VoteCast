@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useRef, useState } from 'react';
-import { Check, CircleDashed, FilePenLine, List, Mail, UserRoundCheck, UsersRound } from 'lucide-react';
+import { Check, CircleAlert, CircleDashed, ClipboardCheck, FilePenLine, List, Mail, TriangleAlert, UserRoundCheck, UsersRound, Vote } from 'lucide-react';
 import { useStore } from '@/lib/store';
 import { supabase } from '@/lib/supabase';
 import { electionMode, generalLabels, electionLabels, initialAdmissionVotes, isNamedApprovalGroup, projectedStats, proxyOf, proxyKey, rosterFilters } from '@/lib/admissionRoster';
@@ -21,7 +21,67 @@ function Choices({label,options,value,select,disabled}) {
     </div></fieldset>;
 }
 
-function AdmissionEditor({row,meeting,report,enabled,done,close}) {
+function AdmissionReview({row,payload,votes,named,secret,cancel,busy,disabled,error,back,submit}) {
+    const mail=!cancel && payload.electionMode==='mail';
+    const removingMail=row.election==='mail' && !mail;
+    const returningBallot=row.record?.ballot_issued && (cancel || !payload.ballotIssued);
+    const type=cancel?row.type:payload.meetingType || 'none';
+    const mode=cancel?row.election:payload.electionMode;
+    const proxy=cancel?row.proxy:payload.proxyName;
+    const issued=cancel?row.record.ballot_issued:payload.ballotIssued;
+    const GeneralIcon=markers[type] || CircleDashed;
+    const ElectionIcon=mode==='mail'?Mail:mode==='onsite'?Vote:CircleDashed;
+    const title=cancel?'접수 취소 확인':row.record?'접수 변경 확인':'신규 접수 확인';
+    const action=cancel?'접수 취소 확정':row.record?'변경 저장':'접수 저장';
+    return <>
+        <div className="cm-review-body">
+            <header>
+                <p>{cancel?<CircleAlert size={18} aria-hidden="true"/>:<ClipboardCheck size={18} aria-hidden="true"/>}{title}</p>
+                <h2 tabIndex={-1}>{row.label}</h2>
+            </header>
+            {row.record && !cancel && <p className="cm-review-before">기존 접수　{description(row.record)}</p>}
+            <dl className="cm-review-summary">
+                <div data-kind={type}>
+                    <dt><GeneralIcon size={18} aria-hidden="true"/>일반 안건 참석</dt>
+                    <dd>{generalLabels[type]}</dd>
+                </div>
+                <div data-kind={mode==='mail'?'electionOnly':mode==='onsite'?'direct':'none'}>
+                    <dt><ElectionIcon size={18} aria-hidden="true"/>선거 참여</dt>
+                    <dd>{electionLabels[mode]}</dd>
+                </div>
+            </dl>
+            {proxy && <p>대리인　<strong>{proxy}</strong></p>}
+            {issued && !cancel && <p>선거 투표용지 교부 완료</p>}
+            {cancel && <strong className="cm-review-danger">이 조합원의 일반 참석과 선거 참여를 모두 취소합니다.</strong>}
+            {mail && secret && <div className="cm-review-notice">
+                <TriangleAlert size={21} aria-hidden="true"/>
+                <div><strong>현장 투표용지를 중복 교부하지 마세요.</strong>
+                    <p>비밀투표이므로 우편투표 참여 여부만 기록합니다.</p></div>
+            </div>}
+            {mail && named.length>0 && <section className="cm-review-votes">
+                <strong>우편투표 원본과 후보별 응답을 대조하세요.</strong>
+                <dl>{named.map(a=><div key={a.id}><dt>{a.title}</dt>
+                    <dd>{mailLabels[votes[a.id]]}</dd></div>)}</dl>
+            </section>}
+            {(removingMail || returningBallot) && <div className="cm-review-notice">
+                <TriangleAlert size={21} aria-hidden="true"/>
+                <div>
+                    {removingMail && <p>{secret?'우편투표 참여를 취소합니다. 원본 회수와 중복 교부 여부를 확인하세요.':'기존 우편투표 참여와 저장된 응답도 삭제됩니다.'}</p>}
+                    {returningBallot && <p>교부한 투표용지의 회수 여부를 확인하세요.</p>}
+                </div>
+            </div>}
+            {error && <p role="alert">{error}</p>}
+        </div>
+        <footer>
+            <button className="cm-btn" disabled={busy} onClick={back}>돌아가기</button>
+            <button className="cm-primary" disabled={disabled} onClick={submit}>
+                {busy?'처리 중…':<><Check size={18} aria-hidden="true"/>{action}</>}
+            </button>
+        </footer>
+    </>;
+}
+
+function AdmissionEditor({row,meeting,report,enabled,done,close,review,setReview,busy,setBusy}) {
     const {state,actions}=useStore();
     const {record,id}=row;
     const elections=meeting.items.filter(a=>a.type==='election');
@@ -32,7 +92,6 @@ function AdmissionEditor({row,meeting,report,enabled,done,close}) {
     const [name,setName]=useState(row.proxy);
     const [issued,setIssued]=useState(!!record?.ballot_issued);
     const [votes,setVotes]=useState(()=>initialAdmissionVotes(row,meeting.id,groups,state.mailElectionVotes));
-    const [busy,setBusy]=useState(false);
     const [error,setError]=useState('');
     const stale=record?.id!==report.byMember.get(id)?.id;
     const locked=!enabled || stale || busy;
@@ -51,21 +110,15 @@ function AdmissionEditor({row,meeting,report,enabled,done,close}) {
     const payload={meetingId:meeting.id,expectedId:record?.id,meetingType:type==='none'?null:type,electionMode:mode,
         proxyName:type==='proxy'?name.trim():null,ballotIssued:mode==='onsite' && issued,
         electionVotes:mode==='mail'?named.map(a=>({agenda_id:a.id,choice:votes[a.id]})):[]};
-    async function save(cancel=false) {
-        if (locked || (!cancel && problem)) return;
-        const removingMail=row.election==='mail' && (cancel || mode!=='mail');
-        const warning=[row.label,record && '기존  '+description(record),
-            cancel?'일반 참석과 선거 참여를 모두 취소합니다.':'저장  '+description({type:payload.meetingType,
-                proxy_name:payload.proxyName,has_election:mode!=='none',ballot_issued:payload.ballotIssued}),
-            removingMail && (secret ? '우편투표 참여를 취소합니다. 원본 회수와 중복 교부 여부를 확인하세요.' : '기존 우편투표 참여와 저장된 응답도 삭제됩니다.'),
-            !cancel && mode==='mail' && secret && '비밀투표 · 우편투표 참여만 기록합니다. 현장 투표용지를 중복 교부하지 마세요.',
-            !cancel && mode==='mail' && named.length>0 && [
-                '우편투표 원본과 후보별 응답을 대조하세요.',
-                ...named.map(a=>a.title+' · '+mailLabels[votes[a.id]])
-            ].join('\n'),
-            record?.ballot_issued && (cancel || !payload.ballotIssued) && '교부한 투표용지의 회수 여부를 확인하세요.',
-            '처리할까요?'].filter(Boolean).join('\n');
-        if (!window.confirm(warning)) return;
+    const cancel=review==='cancel';
+    const disabled=locked || (cancel?counted:!!problem);
+    const unavailable=stale?'접수가 변경되었습니다. 창을 닫고 다시 확인하세요.':!enabled?'현재 접수할 수 없습니다.':'';
+    function reviewAction(action) {
+        setError('');
+        setReview(action);
+    }
+    async function save() {
+        if (!review || disabled) return;
         setBusy(true); setError('');
         try {
             const result=await (cancel ? actions.cancelCheckInMember(id,meeting.id,record.id) :
@@ -75,6 +128,9 @@ function AdmissionEditor({row,meeting,report,enabled,done,close}) {
         } catch(e) { setError(e?.message || '접수를 저장하지 못했습니다.'); }
         finally { setBusy(false); }
     }
+    if (review) return <AdmissionReview {...{row,payload,votes,named,secret,cancel,busy,disabled}}
+        error={unavailable || (cancel && counted?'서면 응답이 개표되어 접수를 취소할 수 없습니다.':!cancel && problem) || error}
+        back={()=>reviewAction(null)} submit={save}/>;
     return <>
         {record && <p>현재 접수　{description(record)}</p>}
         <fieldset disabled={locked} className="cm-form-fields">
@@ -98,29 +154,44 @@ function AdmissionEditor({row,meeting,report,enabled,done,close}) {
         </fieldset>
         {type && mode && <p className="cm-impact">개회 인정 {quorum(report.stats).included} → {next.included}명 / 기준 {next.target}명　선거 참여 {report.stats.election} → {projected.election}명</p>}
         {problem && <p className="cm-warn">{problem}</p>}
-        {(!enabled || stale || error) && <p role="alert">{stale?'접수가 변경되었습니다. 창을 닫고 다시 확인하세요.':!enabled?'현재 접수할 수 없습니다.':error}</p>}
+        {unavailable && <p role="alert">{unavailable}</p>}
         <div className="cm-row">
-            {record && <button className="cm-btn cm-cancel" disabled={locked || counted} onClick={()=>save(true)}>접수 취소</button>}
+            {record && <button className="cm-btn cm-cancel" disabled={locked || counted} data-review="cancel" onClick={()=>reviewAction('cancel')}>접수 취소</button>}
             <button className="cm-btn" disabled={busy} onClick={close}>닫기</button>
-            <button className="cm-primary" disabled={locked || !!problem} onClick={()=>save()}>접수 저장</button>
+            <button className="cm-primary" disabled={locked || !!problem} data-review="save" onClick={()=>reviewAction('save')}>접수 저장</button>
         </div>
     </>;
 }
 
 function AdmissionDialog({row,events,close,...props}) {
     const ref=useRef(null);
+    const [review,setReview]=useState(null);
+    const [busy,setBusy]=useState(false);
+    const previous=useRef(null);
+    useEffect(()=>{
+        const dialog=ref.current;
+        if (review) dialog.querySelector('h2')?.focus();
+        else if (previous.current) dialog.querySelector('[data-review="'+previous.current+'"]')?.focus();
+        previous.current=review;
+    },[review]);
     useEffect(()=>{
         const dialog=ref.current;
         dialog.showModal();
         return ()=>dialog.close();
     },[]);
-    return <dialog ref={ref} aria-label={row.label} className="cm-admission-dialog" onCancel={close}>
-        <div className="cm-row"><h2>{row.label} · {row.history?'접수 이력':row.record?'접수 변경':'신규 접수'}</h2>
-            {row.history && <button className="cm-btn" onClick={close}>닫기</button>}</div>
+    return <dialog ref={ref} aria-label={row.label+(review?' 접수 확인':'')} className="cm-admission-dialog"
+        data-review-step={review} onCancel={event=>{
+            event.preventDefault();
+            if (busy) return;
+            if (review) setReview(null);
+            else close();
+        }}>
+        {!review && <div className="cm-row"><h2>{row.label} · {row.history?'접수 이력':row.record?'접수 변경':'신규 접수'}</h2>
+            {row.history && <button className="cm-btn" onClick={close}>닫기</button>}</div>}
         {row.history ? events.filter(e=>e.member===row.id).map(e=><section key={e.id}>
             <strong>{time(e.at)} · {operator(e)} {e.actor && ' · '+e.actor.slice(0,8)}</strong>
             <p>{description(e.before)} → {description(e.after)}</p>
-        </section>) : <AdmissionEditor {...{row,close,...props}}/>}
+        </section>) : <AdmissionEditor {...{row,close,review,setReview,busy,setBusy,...props}}/>}
     </dialog>;
 }
 
