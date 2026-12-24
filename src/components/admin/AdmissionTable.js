@@ -1,8 +1,8 @@
 'use client';
 
 import { useEffect, useRef, useState } from 'react';
-import { Check, CircleAlert, CircleDashed, ClipboardCheck, FilePenLine, List, Mail, TriangleAlert, UserRoundCheck, UsersRound, Vote } from 'lucide-react';
-import { usesPaperDesk, paperTotals, onsite, electionIssueLabel, issuedLabel, paperCorrection } from '@/lib/paperIssue';
+import { Ban, CircleCheck, CircleHelp, Check, CircleAlert, CircleDashed, ClipboardCheck, FilePenLine, List, Mail, TriangleAlert, UserRoundCheck, UsersRound, Vote } from 'lucide-react';
+import { usesPaperDesk, paperTotals, paperRoster, onsite, issuedLabel, paperCorrection } from '@/lib/paperIssue';
 import { useStore } from '@/lib/store';
 import { supabase } from '@/lib/supabase';
 import { electionMode, generalLabels, electionLabels, initialAdmissionVotes, isNamedApprovalGroup, projectedStats, proxyOf, proxyKey, rosterFilters } from '@/lib/admissionRoster';
@@ -253,6 +253,38 @@ function RosterFilters({admissions,filter,setFilter}) {
     </div>;
 }
 
+const paperIcons={
+    '교부':CircleCheck,'미교부':CircleDashed,'미확인':CircleHelp,
+    '교부 불가':Ban,'우편':Mail,'서면 제출':FilePenLine
+};
+
+function PaperBadge({status}) {
+    const Icon=paperIcons[status];
+    return Icon ? <span className="cm-paper-badge" data-status={status}>
+        <Icon size={16} aria-hidden="true"/>{status}
+    </span> : <span className="cm-paper-empty">—</span>;
+}
+
+function PaperSummary({papers,counts,filter,select}) {
+    return <div className="cm-paper-summary">
+        <div className="cm-paper-totals">
+            <strong>전체 현장 교부</strong>
+            <span>선거용지 <b>{papers.election}부</b></span>
+            <span>제7호 추인용지 <b>{papers.ratification}부</b></span>
+        </div>
+        <div className="cm-paper-filter" role="group" aria-label="조회 결과에서 용지 상태로 필터">
+            {Object.entries(counts).map(([key,n])=><button key={key} type="button"
+                aria-pressed={filter===key} onClick={()=>select(key)}>
+                {key==='전체'?'용지 전체':key} <b>{n}명</b>
+            </button>)}
+        </div>
+        {(papers.electionUnknown>0 || papers.unknown>0) && <small>
+            <CircleHelp size={15} aria-hidden="true"/>전체 미확인　선거 {papers.electionUnknown}명 · 추인 {papers.unknown}명
+            <span>교부 기록이 불분명합니다. 추가 교부 전에 실물과 명부를 대조하세요.</span>
+        </small>}
+    </div>;
+}
+
 function WrittenProgress({report,id}) {
     if (!report.items.length) return null;
     const pending=report.pending.get(id);
@@ -280,6 +312,7 @@ function useNewAdmissions(byMember) {
 export default function AdmissionTable({rows,admissions,filter,setFilter,meeting,report,admission,blocked,canManage,done,print}) {
     const body=useNewAdmissions(report.byMember);
     const [quick,setQuick]=useState(false);
+    const [paperFilter,setPaperFilter]=useState('전체');
     const [selected,setSelected]=useState(null);
     const [log,setLog]=useState(null);
     const revision=Array.from(report.byMember.values(),r=>r.id).join(',');
@@ -298,51 +331,57 @@ export default function AdmissionTable({rows,admissions,filter,setFilter,meeting
     const enabled=canManage && admission && !blocked;
     const secret=isSecretElection(meeting.items.filter(a=>a.type==='election'));
     const papers=usesPaperDesk(meeting.id) && paperTotals(report.byMember.values());
+    const {visible,counts}=papers ? paperRoster(rows,paperFilter) : {visible:rows};
+    const headers=['조합원',papers?'참석 유형':'일반 안건 참석','대리인 성명',...(papers?['선거용지','추인용지']:[]),'선거 참여'];
     const mailCount=admissions.filter(r=>r.election==='mail').length;
     function printDetails() {
-        const roster=rows.map(r=>{
+        const roster=visible.map(r=>{
             const event=latest.get(String(r.record?.id));
             const general=r.record?generalLabels[r.type]:'미접수';
             const election=electionLabels[r.election];
-            return [r.label,papers && onsite(r.type)?general+' · 추인 '+issuedLabel(r.record.ratification_issued):general,
-                r.proxy || (r.type==='proxy'?'성명 미입력':'—'),
-                papers && r.type==='direct'?election+' · 용지 '+electionIssueLabel(r.record):election,operator(event),time(event?.at || r.record?.created_at)];
+            return [r.label,general,r.proxy || (r.type==='proxy'?'성명 미입력':'—'),
+                ...(r.papers || []),election,operator(event),time(event?.at || r.record?.created_at)];
         });
-        print({kind:'roster',doc:{title:meeting.title,confirmedAt:new Date().toISOString()},roster});
+        print({kind:'roster',headers:[...headers,'최종 담당','처리 시각'],doc:{title:meeting.title,confirmedAt:new Date().toISOString()},roster});
     }
     return <>
         <div className="cm-row">
             <div className="cm-group">{['전체 접수 관리','서면 일괄 접수'].map((label,i)=>
-                <button key={label} aria-pressed={quick===!!i} onClick={()=>setQuick(!!i)}>{label}</button>)}</div>
-            <span>{rows.length}명 표시 · 선거 참여 {report.stats.election}명</span>
+                <button key={label} aria-pressed={quick===!!i} onClick={()=>{
+                    if (quick!==!!i) { setQuick(!!i); setPaperFilter('전체'); }
+                }}>{label}</button>)}</div>
+            <span aria-live="polite">{visible.length}명 표시 · {papers && '전체 '}선거 참여 {report.stats.election}명</span>
             {secret && <span>비밀투표 · 우편 {mailCount}명 · 현장 {report.stats.election-mailCount}명</span>}
-            <button className="cm-btn ml-auto" disabled={blocked || !rows.length} onClick={printDetails}>성원 상세 명부 인쇄</button>
+            <button className="cm-btn ml-auto" disabled={blocked || !visible.length} onClick={printDetails}>성원 상세 명부 인쇄</button>
         </div>
-        {papers && <p className="cm-help">현장 교부　선거 {papers.election}부 · 제7호 추인 {papers.ratification}부
-            {!!papers.electionUnknown && ' · 선거 교부 확인 필요 '+papers.electionUnknown+'명'}
-            {!!papers.unknown && ' · 추인 미확인 '+papers.unknown+'명'}　기존 접수는 실물을 확인한 후 변경하세요.</p>}
         <RosterFilters {...{admissions,filter,setFilter}}/>
+        {papers && <PaperSummary papers={papers} counts={counts} filter={paperFilter} select={setPaperFilter}/>}
         {!admission ? <p className="cm-help">접수가 닫혀 있습니다. 총회관리에서 접수를 시작하거나 재개하세요.</p> :
             quick ? <p>제출자를 확인하고 서면 접수를 누르세요. 기존 우편투표는 유지됩니다.</p> :
             !canManage && <p className="cm-help">관리자와 이 총회에 배정된 위원장이 접수를 변경할 수 있습니다. 서면 제출은 ‘서면 일괄 접수’에서 처리하세요.</p>}
         {log===false && <p role="alert">접수 이력을 불러오지 못했습니다. 접수 시각과 담당자를 확인할 수 없습니다.</p>}
-        {!rows.length ? <p>해당 조합원이 없습니다.</p> :
-        <table className="cm-admissions"><thead><tr><th>조합원</th><th>일반 안건 참석</th><th>대리인 성명</th><th>선거 참여</th><th>최종 처리</th><th>접수 처리</th></tr></thead>
-            <tbody ref={body}>{rows.map(r=>{
+        {!visible.length ? <p>해당 조합원이 없습니다.</p> :
+        <table className={papers?'cm-admissions cm-paper-roster':'cm-admissions'} aria-label="조합원 접수 명부">
+            <thead><tr>{[...headers,'최종 처리','접수 처리'].map(h=><th key={h} scope="col">{h}</th>)}</tr></thead>
+            <tbody ref={body}>{visible.map(r=>{
                 const e=latest.get(String(r.record?.id));
                 const Icon=markers[r.category];
                 return <tr key={r.id} data-kind={r.category} data-member={r.id}>
                     <th scope="row"><span className="cm-member-name">
                         {r.category!=='unregistered' && <Icon size={17} aria-hidden="true"/>}{r.label}
                     </span></th>
-                    <td>{r.type==='none' ? (r.record?'미참석':'미접수') : <span className="cm-type-badge">{generalLabels[r.type]}</span>}
-                        {papers && onsite(r.type) && <small>추인용지 {issuedLabel(r.record.ratification_issued)}</small>}
+                    <td data-column="참석 유형">{r.type==='none' ? (r.record?'미참석':'미접수') : <span className="cm-type-badge">{generalLabels[r.type]}</span>}
                         {r.type==='written' && <WrittenProgress report={report} id={r.id}/>}</td>
-                    <td>{r.proxy || (!r.issue && '—')}{r.issue && <strong className="text-red-700">{r.issue}</strong>}</td>
-                    <td>{r.category==='electionOnly'?<span className="cm-type-badge">{electionLabels[r.election]}</span>:electionLabels[r.election]}
-                        {papers && r.type==='direct' && <small>선거용지 {electionIssueLabel(r.record)}</small>}
+                    <td data-column="대리인 성명">{r.proxy || (!r.issue && '—')}{r.issue && <strong className="text-red-700">{r.issue}</strong>}</td>
+                    {r.papers && <>
+                        <td data-column="선거용지"><PaperBadge status={r.papers[0]}/>
+                            {r.type==='proxy' && r.election==='mail' && <small>대리인 교부 불가</small>}
+                        </td>
+                        <td data-column="추인용지"><PaperBadge status={r.papers[1]}/></td>
+                    </>}
+                    <td data-column="선거 참여">{r.category==='electionOnly'?<span className="cm-type-badge">{electionLabels[r.election]}</span>:electionLabels[r.election]}
                         {secret && r.election==='mail' && <small>비밀 · 접수 완료</small>}</td>
-                    <td>{operator(e)}<small>{time(e?.at || r.record?.created_at)}</small>
+                    <td className="cm-operator">{operator(e)}<small>{time(e?.at || r.record?.created_at)}</small>
                         {members.has(r.id) && <button className="text-blue-700 underline" onClick={()=>setSelected({...r,history:true})}>이력 보기</button>}</td>
                     <td>{quick ? <button className="cm-btn" disabled={blocked || !admission || r.disabled} onClick={r.select}>{r.detail}</button> :
                         canManage ? <button className="cm-btn" disabled={!enabled} onClick={()=>setSelected(r)}>{r.record?'변경':'접수하기'}</button> : '조회 전용'}</td></tr>;

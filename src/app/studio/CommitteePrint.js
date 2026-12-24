@@ -32,6 +32,8 @@ td:first-child{text-align:left;width:37%}
 tr,.sign{break-inside:avoid}
 .sign{padding:3mm 0;text-align:right}
 .sign p{margin:10mm 0}
+.roster th{white-space:nowrap}
+.roster td:last-child{white-space:nowrap}
 .results{font-size:9pt;line-height:1.25}
 .results small{font-size:8pt}
 .results th,.results td{padding:1mm}
@@ -148,7 +150,7 @@ export default function CommitteePrint({meeting,request,close}) {
                     <h1>{portrait?sections[index]:snap?.title || item?.title || title}</h1>
                     {roster ? <>
                         <p>조회 조건에 해당하는 {roster.length}명 · 개인정보 포함 · 외부 배포 금지</p>
-                        <table><thead><tr>{['조합원','일반 안건 참석','대리인 성명','선거 참여','최종 담당','처리 시각'].map(h=><th key={h}>{h}</th>)}</tr></thead>
+                        <table className="roster"><thead><tr>{request.headers.map(h=><th key={h}>{h}</th>)}</tr></thead>
                             <tbody>{item.map((row,i)=><tr key={i}>{row.map((value,j)=><td key={j} style={{width:j===0?'21%':undefined}}>{value}</td>)}</tr>)}</tbody></table>
                     </> : snap ? <Decision item={item} meeting={meeting}/> : portrait ? <Certificate doc={doc} section={index}/> : <Opening doc={doc}/>}
                     <footer><span>선거관리위원회　{snap?.number>1?'정정본 · '+snap.number+'차 확정':''}</span>

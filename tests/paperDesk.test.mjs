@@ -3,7 +3,34 @@ import { pgcrypto } from '@electric-sql/pglite/contrib/pgcrypto';
 import { readdir, readFile } from 'node:fs/promises';
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { usesPaperDesk, paperCorrection, paperTotals, paperReference, fieldPayload, electionIssueLabel } from '../src/lib/paperIssue.js';
+import { paperStatuses, paperRoster, usesPaperDesk, paperCorrection, paperTotals, paperReference, fieldPayload, electionIssueLabel } from '../src/lib/paperIssue.js';
+
+test('committee roster separates in-person delivery, remote submissions and missing records',()=>{
+    const cases=[
+        [undefined,'—','—'],
+        [{type:'direct',has_election:true,ballot_issued:true,ratification_issued:true},'교부','교부'],
+        [{type:'proxy',has_election:false,ratification_issued:true},'교부 불가','교부'],
+        [{type:'written',has_election:true},'우편','서면 제출'],
+        [{type:'written',has_election:false},'—','서면 제출'],
+        [{type:null,has_election:true},'우편','—'],
+        [{type:'proxy',has_election:true,ratification_issued:false},'우편','미교부'],
+        [{type:'direct',has_election:false,ballot_issued:false,ratification_issued:true},'미교부','교부'],
+        [{type:'direct',has_election:true,ballot_issued:false,ratification_issued:null},'미확인','미확인'],
+        [{type:'direct',has_election:false,ballot_issued:false,ratification_issued:null},'미교부','미확인'],
+        [{type:'direct',has_election:false,ballot_issued:false,ratification_issued:false},'미교부','미교부']
+    ];
+    const rows=cases.map(([record,election,ratification],id)=>{
+        assert.deepEqual(paperStatuses(record),[election,ratification]);
+        return {id,record};
+    });
+    const all=paperRoster(rows,'전체');
+    assert.deepEqual(all.counts,{'전체':11,'미확인':2,'미교부':4});
+    assert.equal(all.visible.length,11);
+    assert.deepEqual(paperRoster(rows,'미확인').visible.map(r=>r.id),[8,9]);
+    assert.deepEqual(paperRoster(rows,'미교부').visible.map(r=>r.id),[6,7,9,10]);
+    assert.deepEqual(paperRoster(rows.slice(8,9),'미확인').visible[0].papers,['미확인','미확인']);
+    assert.ok(rows.every(r=>!('papers' in r)));
+});
 
 test('one packet per person, with separate paper counts and no candidate multiplication',()=>{
     assert.equal(usesPaperDesk(5),false);

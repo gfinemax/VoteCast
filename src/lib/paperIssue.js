@@ -9,6 +9,34 @@ export const issuedLabel = value => value==null?'미확인':value?'교부':'미�
 export const electionIssueLabel = record => record.has_election && !record.ballot_issued
     ? '교부 확인 필요' : issuedLabel(record.ballot_issued);
 
+// A proxy can represent a member who already voted by mail. The mail
+// receipt belongs to the member, never to the proxy.
+export function paperStatuses(record) {
+    const {type,has_election,ballot_issued,ratification_issued}=record || {};
+    let election='—';
+    if (type==='direct') {
+        election=has_election && !ballot_issued ? '미확인' : issuedLabel(ballot_issued);
+    } else if (has_election) {
+        election='우편';
+    } else if (type==='proxy') {
+        election='교부 불가';
+    }
+    const ratification=onsite(type) ? issuedLabel(ratification_issued) : type==='written' ? '서면 제출' : '—';
+    return [election,ratification];
+}
+
+export function paperRoster(rows,filter) {
+    const counts={'전체':rows.length,'미확인':0,'미교부':0};
+    const visible=[];
+    for (const row of rows) {
+        const papers=paperStatuses(row.record);
+        if (papers.includes('미확인')) counts['미확인']++;
+        if (papers.includes('미교부')) counts['미교부']++;
+        if (filter==='전체' || papers.includes(filter)) visible.push({...row,papers});
+    }
+    return {counts,visible};
+}
+
 export function paperTotals(records) {
     const result={election:0,electionUnknown:0,ratification:0,unknown:0,mail:0};
     for (const r of records) {
