@@ -68,7 +68,7 @@ export default function WrittenAdmission({ meetingId, compact = false, onAdmissi
     const { roster, stats, items, complete, remaining } = report;
     const { rows, message } = quorumReport(meetingReportStats(meeting, meeting.items || items, stats, roster.length));
     const admin = state.role === 'admin';
-    const reason = dataConnectionError || (!items.length && !report.hasSecret ? '서면결의 대상 안건이 없습니다.' : '');
+    const reason = dataConnectionError || (!report.acceptsWritten ? '서면결의 대상 안건이 없습니다.' : '');
     const toggleCount = async () => {
         const question = counting ? '서면 개표를 마감할까요?' : '서면 개표를 시작할까요?';
         if (!window.confirm(meeting.title + '\n' + question + ' 접수 상태는 유지됩니다.' +
@@ -87,7 +87,7 @@ export default function WrittenAdmission({ meetingId, compact = false, onAdmissi
     return <section className="space-y-3 rounded-xl border border-slate-200 bg-white p-3 text-sm text-slate-800 shadow-sm">
         {compact && <button className="flex w-full items-center justify-between font-semibold" aria-expanded={expanded}
             onClick={() => setExpanded(!expanded)}>
-            <span>서면 개표 · {complete}/{stats.written}명 완료</span>
+            <span>{report.aggregate?'무기명 서면 접수 · '+stats.written+'명':'서면 개표 · '+complete+'/'+stats.written+'명 완료'}</span>
             <span className="text-blue-700">{expanded ? '접기' : '열기'}</span>
         </button>}
         {(!compact || expanded) && <>
@@ -111,6 +111,7 @@ export default function WrittenAdmission({ meetingId, compact = false, onAdmissi
                     {admission ? '접수 마감' : status === 'closed' ? '접수 재개' : '총회 접수 시작'}
                 </button> : <span className="text-slate-600">{admission ? '접수 중' : '접수 마감'}</span>}
             </div>
+            {report.aggregate ? <p>무기명 서면결의는 개표 집계 입력에서 안건별 합계로 입력합니다.</p> :
             <div className="space-y-2 border-t border-slate-200 pt-3">
                 <div className="flex items-center justify-between gap-2">
                     <b>서면 개표 {counting ? '진행 중' : status === 'idle' ? '대기' : '마감'}</b>
@@ -126,10 +127,10 @@ export default function WrittenAdmission({ meetingId, compact = false, onAdmissi
                     <FilePenLine size={16}/>{counting ? '서면 개표 입력' : '개표 내역 보기'}
                 </button>
                 {!stats.written && !reason && <p className="text-slate-500">{admission ? '먼저 서면 참석자를 접수하세요.' : '접수된 서면 참석자가 없습니다.'}</p>}
-            </div>
+            </div>}
             {(reason || error) && <p role="alert" className="text-rose-700">{reason || error}</p>}
         </>}
-        {view && <WrittenDialog {...{ meeting, report, view, admission, counting }} onClose={() => setView(null)}/>}
+        {view && !(view==='count' && report.aggregate) && <WrittenDialog {...{ meeting, report, view, admission, counting }} onClose={() => setView(null)}/>}
     </section>;
 }
 
@@ -347,7 +348,7 @@ export function WrittenDialog({ meeting, report, view, admission, counting, onCl
             {warning && <p role="alert" className="px-5 py-2 text-rose-700">{warning}</p>}
             {!target ? <>
                 <div className="space-y-3 p-4">
-                    {registering ? <p>{admission ? '접수 후 안건별 응답은 서면 개표에서 입력하세요.' : '접수가 마감되었습니다.'}</p> :
+                    {registering ? <p>{admission ? report.aggregate ? '서면 제출자만 접수합니다.' : '접수 후 안건별 응답은 서면 개표에서 입력하세요.' : '접수가 마감되었습니다.'}</p> :
                         <div className="flex flex-wrap items-center gap-2">
                             {['agenda','member'].map(key => <button key={key} aria-pressed={axis === key}
                                 className={axis === key ? primary : secondary}

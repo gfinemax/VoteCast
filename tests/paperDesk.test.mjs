@@ -109,7 +109,7 @@ test('paper desk enforces both QR and signed-in admission rules and preserves le
 
     const dir = new URL('../supabase/migrations/', import.meta.url);
     await db.exec(await readFile(new URL('../create_written_votes_and_rpc.sql',import.meta.url),'utf8'));
-    for (const file of (await readdir(dir)).filter(f=>f.endsWith('.sql') && f<='20261224102500_committee_paper_returns.sql').sort()) {
+    for (const file of (await readdir(dir)).filter(f=>f.endsWith('.sql') && f<='20261224121758_aggregate_written_counts.sql').sort()) {
         if (file.startsWith('20261224095000')) {
             await db.exec(`
                 set test.role='admin';

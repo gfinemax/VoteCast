@@ -30,7 +30,7 @@ export default async function RehearsalPage({ searchParams }) {
         return read(columns);
     }
     const [agendas, members, settings] = await Promise.all([
-        rows('agendas','id,title,order_index,type,quorum_rules',['meeting_date','election_method','secret_ballot'],'order_index'),
+        rows('agendas','id,title,order_index,type,quorum_rules',['meeting_date','election_method','secret_ballot','aggregate_written'],'order_index'),
         rows('members','id,name,unit',['is_active'],'id'),
         client.from('system_settings').select('inactiveMemberIds:vote_data->inactiveMemberIds,inactiveMemberIdsByMeeting:vote_data->inactiveMemberIdsByMeeting,memberJoinedMeetingId:vote_data->memberJoinedMeetingId,electionPositions:vote_data->electionPositions').eq('id',1).single()
     ]);

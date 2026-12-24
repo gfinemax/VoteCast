@@ -93,6 +93,8 @@ function Decision({item,meeting}) {
     return <>
         <Figures values={{'총 참석':s.stats.total,[item.type==='election'?'득표·찬성':'찬성']:s.votes.yes,
             [item.type==='election'?'미선택·반대':'반대']:s.votes.no,'기권 / 무효':s.votes.abstain}}/>
+        {s.stats.aggregateWritten && <p>무기명 서면결의　찬성 {s.fixed.yes} · 반대 {s.fixed.no} · 무효 {s.writtenInvalid} · 기권 {s.fixed.abstain-s.writtenInvalid}
+            <br/>현장　찬성 {s.onsite.yes} · 반대 {s.onsite.no} · 무효 {s.sheet.invalid} · 기권 {s.onsite.abstain-s.sheet.invalid}</p>}
         <p>{['ADJOURNED','WITHDRAWN'].includes(s.result)?'처리 결과':rule}　<b>{s.resultLabel}</b></p>
         <h2>의장 선포문</h2><blockquote style={{fontSize:(s.declaration || '').length>240?'15pt':(s.declaration || '').length>140?'19pt':'23pt'}}>{s.declaration}</blockquote>
     </>;

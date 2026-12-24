@@ -95,7 +95,7 @@ function AdmissionEditor({row,meeting,report,enabled,done,close,review,setReview
     const {record,id}=row;
     const elections=meeting.items.filter(a=>a.type==='election');
     const groups=electionGroups(elections,state.voteData.electionPositions?.[meeting.id]);
-    const acceptsWritten=report.items.length>0 || report.hasSecret;
+    const acceptsWritten=report.acceptsWritten;
     const [type,setType]=useState(record ? row.type : acceptsWritten ? 'written' : 'none');
     const [mode,setMode]=useState(record ? row.election : elections.length ? 'mail' : 'none');
     const [name,setName]=useState(row.proxy);

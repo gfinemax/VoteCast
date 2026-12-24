@@ -17,6 +17,18 @@ const writtenVotes=[[1,26,'yes'],[1,27,'invalid'],[2,26,'abstain'],[3,26,'hold']
 const state={attendance,writtenVotes,agendas:[meeting,...meeting.items],members:attendance.map(r=>({id:r.id})),voteData:{}};
 const report=writtenReport(state,25);
 
+test('aggregate mode keeps the roster but skips the individual count and its warnings',()=>{
+    const folder={...meeting,aggregate_written:true};
+    const report=writtenReport({...state,agendas:[folder,...folder.items],writtenVotes:[]},25);
+    assert.equal(report.acceptsWritten,true);
+    assert.equal(report.registered.length,4);
+    assert.equal(report.stats.written,4);
+    assert.equal(report.remaining,0);
+    assert.equal(report.items.length,0);
+    assert.equal(writtenProgress(report,1),null);
+    assert.equal(stageProgress(folder,report,'open').count,'무기명 생략');
+});
+
 test('member progress separates held, untouched, partial and complete ballots',()=>{
     assert.deepEqual([1,2,3,4].map(id=>writtenProgress(report,id).kind),['complete','partial','hold','empty']);
     assert.equal(writtenProgress(report,5),null);

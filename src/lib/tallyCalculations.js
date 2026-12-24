@@ -268,7 +268,7 @@ export const buildTallyAudit = ({
         const standardVotes = standardAgendas.map((agenda) => ({
             agendaId: agenda.id,
             agenda,
-            choice: writtenVoteLookup.get(`${member.id}:${agenda.id}`) || null
+            choice: meeting?.aggregate_written && record?.type==='written' ? 'secret' : writtenVoteLookup.get(`${member.id}:${agenda.id}`) || null
         }));
         const electionVotes = electionAgendas.map((agenda) => ({
             agendaId: agenda.id,
@@ -282,7 +282,7 @@ export const buildTallyAudit = ({
         }
 
         if (record?.type === 'written') {
-            const missingWrittenAgendaCount = standardVotes.filter(vote => !vote.agenda.secret_ballot && !vote.agenda.vote_snapshot && (!vote.choice || vote.choice === 'hold')).length;
+            const missingWrittenAgendaCount = meeting?.aggregate_written ? 0 : standardVotes.filter(vote => !vote.agenda.secret_ballot && !vote.agenda.vote_snapshot && (!vote.choice || vote.choice === 'hold')).length;
             if (standardAgendas.length > 0 && missingWrittenAgendaCount > 0) {
                 issues.push(`서면 안건 ${missingWrittenAgendaCount}건 미기재`);
             }

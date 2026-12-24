@@ -60,7 +60,7 @@ export function stageProgress(meeting,report,status,board,opening,certificate,re
     const written=report.registered.length-report.complete;
     return {
         register:status==='closed'?'접수 마감':status==='open'?'접수 중':'준비 중',
-        count:!report.items.length || !report.registered.length?'대상 없음':written?written+'명 남음':'입력 완료',
+        count:report.aggregate?'무기명 생략':!report.items.length || !report.registered.length?'대상 없음':written?written+'명 남음':'입력 완료',
         entry:!items.length?'안건 없음':board?.unavailable?'조회 필요':!board?'확인 중':left?left+'건 남음':'입력 확인 완료',
         verify:!items.length?'안건 없음':pending.length?pending.length+'건 남음':'확정 완료',
         certificate:done?'발급 완료':certificate?'재확인 필요':!opening?'성원 보고 대기':'미발급'

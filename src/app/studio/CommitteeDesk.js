@@ -10,8 +10,8 @@ import { meetingReportStats, quorumReport } from '@/lib/quorum';
 import { currentCertificate, decisionKey } from '@/lib/committee';
 import { rankElection, electionGroups } from '@/lib/electionManagement';
 import VoteControl from '@/components/admin/VoteControl';
-import CountSheet, { useCountStatus } from '@/components/admin/CountSheet';
-import { canDecide } from '@/lib/countSheet';
+import CountSheet, { changeWrittenMode, useCountStatus } from '@/components/admin/CountSheet';
+import { canDecide, canEnter, countStorageKey, inspectCount, readCountDrafts } from '@/lib/countSheet';
 import { WrittenDialog } from '@/components/admin/WrittenAdmission';
 import CommitteePrint, { koreanTime } from './CommitteePrint';
 import { stageProgress } from '@/lib/committeeProgress';
@@ -36,6 +36,33 @@ function Matrix({report,open}) {
                     return <td key={a.id} className={!c || c==='hold'?'cm-warn':''}>{VOTE_CHOICE_LABELS[c] || '미입력'}</td>;
                 })}</tr>)}</tbody></table>
     </div>;
+}
+
+function WrittenSummary({meeting,board,open,errors}) {
+    const drafts=canEnter(board) ? readCountDrafts(countStorageKey(meeting.id,board)) : {};
+    const show = v => v ? [v.yes,v.no,v.abstain].join(' / ') : '—';
+    return <section>
+        <h2>무기명 서면결의 · 안건별 검산</h2>
+        <p className="text-sm text-slate-600">찬성 / 반대 / 기권·무효 순서입니다. 안건명을 누르면 해당 입력란으로 이동합니다.</p>
+        <div className="overflow-auto"><table>
+            <thead><tr>{['안건','서면','현장','최종','결과','검산'].map(label=><th key={label}>{label}</th>)}</tr></thead>
+            <tbody>{meeting.items.filter(a=>a.type!=='election' && !a.secret_ballot).map(a=>{
+                const s=a.vote_snapshot;
+                const server=board?.rows?.[a.id];
+                const item=server && inspectCount({id:a.id,type:a.type,agenda:a,frozen:!!s,fixed:s?.fixed,
+                    onsite:s?.onsite,final:s?.votes,attendanceCount:s?.stats.total,result:s?.resultLabel},
+                    server,s?null:drafts[a.id],[],errors[a.id]);
+                const status=board?.unavailable?'조회 필요':item?.issue || item?.status || '조회 중';
+                return <tr key={a.id}>
+                    <th><button onClick={()=>open(a)}>{a.title}</button></th>
+                    <td>{show(item?.fixed)}{item?.fixed && <small className="block">중 무효 {item.values.writtenInvalid}</small>}</td>
+                    <td>{show(s?.onsite || (item?.onsiteDiff!=null ? item.values : null))}</td>
+                    <td>{show(item?.issue?null:item?.votes)}</td><td>{item?.resultLabel || '—'}</td>
+                    <td className={item?.issue || status==='검산 불일치'?'cm-warn':''}>{status}</td>
+                </tr>;
+            })}</tbody>
+        </table></div>
+    </section>;
 }
 
 function Closing({meeting,report,opening,certificate,print,save,busy,go}) {
@@ -107,7 +134,8 @@ export default function CommitteeDesk({meeting,work,status,live,online,collapsed
     const countStatus=useCountStatus(meeting?.id,chosenTab || 'start',true);
     const [liveBoard,setLiveBoard]=useState(null);
     const [member,setMember]=useState(null);
-    const tab=chosenTab || (countStatus?.duty==='chair'?'entry':'register');
+    const tab=chosenTab==='count' && meeting?.aggregate_written ? 'entry' :
+        chosenTab || (countStatus?.duty==='chair'?'entry':'register');
     const [column,setColumn]=useState(null);
     const [matrix,setMatrix]=useState(false);
     const [picked,setPicked]=useState([]);
@@ -128,11 +156,28 @@ export default function CommitteeDesk({meeting,work,status,live,online,collapsed
     const busy=saving || !!dataConnectionError;
     const selected=meeting.items.filter(a=>a.vote_snapshot && picked.includes(decisionKey(a)));
     const stages=stageProgress(meeting,report,status,tab==='entry' && liveBoard ? liveBoard : countStatus,opening,certificate,voteData.electionReviews?.[meeting.id]);
+    const targets=meeting.items.filter(a=>a.type!=='election' && !a.secret_ballot);
+    const drafts=canEnter(countStatus) ? readCountDrafts(countStorageKey(meeting.id,countStatus)) : {};
+    const modeLocked=targets.some(a=>drafts[a.id] || a.vote_snapshot || a.ballot_sheet || a.onsite_yes || a.onsite_no || a.onsite_abstain ||
+        countStatus?.rows?.[a.id]?.chairSubmitted || countStatus?.rows?.[a.id]?.first || countStatus?.rows?.[a.id]?.second)
+        || writtenVotes.some(v=>v.meeting_id===meeting.id);
+    async function setMode(aggregate) {
+        if (busy || voteControl.current?.canLeave()===false) return;
+        if (!confirm(aggregate?'서면 제출 명부는 유지하고 개인별 개표를 생략할까요? 일반 안건의 서면 합계는 현장과 따로 입력합니다.':
+            '기명 방식으로 돌아가 조합원별 서면 응답을 입력할까요?')) return;
+        setSaving(true);setError('');setNotice('');
+        try {
+            await changeWrittenMode(meeting,countStatus,aggregate);
+            if (!await actions.refreshAgendas()) throw new Error('저장 후 조회하지 못했습니다. 새로고침하세요.');
+        } catch(e) { setError(e.message); }
+        finally { setSaving(false); }
+    }
     function openWritten(row) {
         navigate('count',null,false,{id:row.id,label:row.label});
     }
     function navigate(next,agenda=null,showMatrix=false,person=null) {
         if (saving || voteControl.current?.canLeave()===false) return;
+        if (next==='count' && report.aggregate) next='entry';
         setTab(next); setMember(person); setColumn(agenda); setMatrix(showMatrix); setNotice(''); setError('');
     }
     async function save(action,data) {
@@ -149,7 +194,7 @@ export default function CommitteeDesk({meeting,work,status,live,online,collapsed
     const versionReady=Object.hasOwn(meeting,'secret_ballot');
     return <div className={'cm-desk'+(collapsed?' cm-collapse':'')}>
         <nav className="cm-tabs" aria-label="선관위 업무">
-            {tabs.map(([key,title,Icon],i)=><button key={key} aria-pressed={key===tab} onClick={()=>{if (tab!==key) navigate(key);}}>
+            {tabs.map(([key,title,Icon],i)=><button key={key} disabled={key==='count' && report.aggregate} aria-pressed={key===tab} onClick={()=>{if (tab!==key) navigate(key);}}>
                 <Icon size={18}/><span>{title}<span className="cm-stage">{i?i+'단계 · '+stages[key]:'성원 · 용지 대조'}</span></span>
             </button>)}
             <small title={live.title}>{online?'송출 중 · '+(live.title || '대기'):'송출 연결 대기'}</small>
@@ -165,10 +210,22 @@ export default function CommitteeDesk({meeting,work,status,live,online,collapsed
             {tab==='count' && <button className="cm-btn" onClick={()=>navigate('count',null,!matrix)}>{matrix?'입력으로':'전체 검산표'}</button>}
             {tab==='verify' && <button className="cm-btn" disabled={!selected.length || busy} onClick={()=>print({kind:'decision',items:selected})}>선택 인쇄 ({selected.length})</button>}
         </div>
+        {tab==='register' && targets.length>0 && <div className="cm-mode">
+            <strong>서면 개표 방식</strong>
+            {Object.hasOwn(meeting,'aggregate_written') ?
+                <div role="group" aria-label="서면 개표 방식">{['기명 · 개인별 입력','무기명 · 합계 입력'].map((label,index)=>
+                    <button key={label} aria-pressed={report.aggregate===!!index} onClick={()=>setMode(!!index)}
+                        disabled={busy || modeLocked || !countStatus?.enabled || countStatus.unavailable ||
+                            !['chair','admin'].includes(countStatus.duty) || report.aggregate===!!index}>{label}</button>)}</div> :
+                <span>무기명 합계 입력은 DB 업데이트 후 사용할 수 있습니다.</span>}
+            <small>{modeLocked?'개표 기록이 있어 방식이 잠겼습니다.':!countStatus?.enabled?'개표 집계 입력에서 담당자를 먼저 배정하세요.':
+                report.aggregate?'제출자만 접수하고 안건별 합계를 입력합니다.':'관리자 또는 위원장이 개표 전 변경할 수 있습니다.'}</small>
+            {report.aggregate && <button className="cm-primary" onClick={()=>navigate('entry')}>개표 집계 입력 <ChevronRight size={16}/></button>}
+        </div>}
         {error && <p role="alert">{error}</p>}
         {notice && <p role="status">{notice}</p>}
         {tab==='overview' ? <CommitteeOverview {...{meeting,report,state,status,navigate,openWritten}} control={voteControl}/> :
-        tab==='entry' ? <CountSheet mid={meeting.id} onBoard={setLiveBoard}/> :
+        tab==='entry' ? <CountSheet mid={meeting.id} focusId={column?.id} onBoard={setLiveBoard}/> :
         !versionReady ? <p role="alert">선관위 데이터베이스 업데이트가 필요합니다. 20261218103000 마이그레이션 적용 후 새로고침하세요.</p> :
         tab==='certificate' && countStatus?.enabled && !canDecide(countStatus) ?
             <p className="cm-help">이 총회의 확인서 발급은 {countStatus.mode==='solo'?'배정된 위원장이':'위원장과 관리자가'} 담당합니다.</p> :
@@ -188,11 +245,13 @@ export default function CommitteeDesk({meeting,work,status,live,online,collapsed
                 })}</div>
             </aside>
             <main className="cm-pane" key={work?.id}>{work ? <>
-                {issue && !work.secret_ballot && work.type!=='election' && <button className="cm-btn" onClick={()=>navigate('count',work)}>서면 원본 확인 <ChevronRight size={16}/></button>}
+                {report.aggregate && countStatus?.enabled && <WrittenSummary meeting={meeting} board={countStatus}
+                    errors={ballotErrors} open={a=>navigate('entry',a)}/>}
+                {issue && !report.aggregate && !work.secret_ballot && work.type!=='election' && <button className="cm-btn" onClick={()=>navigate('count',work)}>서면 원본 확인 <ChevronRight size={16}/></button>}
                 {countStatus?.enabled ?
                     <>
                         {work.vote_snapshot && <p className="cm-help">{work.vote_snapshot.declaration}</p>}
-                        <button className="cm-primary" onClick={()=>navigate('entry')}>{countStatus.mode==='solo'?'위원장 단독 입력':'이중 검산'} · 개표 집계 입력으로 이동</button>
+                        <button className="cm-primary" onClick={()=>navigate('entry',work)}>{countStatus.mode==='solo'?'위원장 단독 입력':'이중 검산'} · 개표 집계 입력으로 이동</button>
                     </> :
                     <VoteControl committeeMode ref={voteControl} compact agendaId={work.id} live={live} onStep={step}/>}
                 <footer className="cm-actions">

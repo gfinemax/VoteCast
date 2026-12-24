@@ -24,7 +24,7 @@ export function deriveBallots({ agendas, members, attendance, writtenVotes, mail
             const active = new Set(members.filter(m => m.is_active !== false && !excluded.has(m.id)).map(m => m.id));
             const records = getUniqueAttendanceRecords(attendanceByMeeting.get(meetingId), meetingId, active);
             eligible.set(meetingId, {
-                active, elections: [],
+                active, elections: [], aggregate:!!agenda.aggregate_written,
                 written: new Set(records.filter(r => r.type === 'written').map(r => r.member_id)),
                 mail: new Set(records.filter(r => r.has_election && r.type !== 'direct').map(r => r.member_id))
             });
@@ -85,6 +85,13 @@ export function deriveBallots({ agendas, members, attendance, writtenVotes, mail
         if (target.secret) {
             if (!roster) errors[agenda.id] = '총회 명부를 확인하세요.';
             return withLegacyVoteTotals({ ...agenda, written_yes: 0, written_no: 0, written_abstain: 0 });
+        }
+        if (!target.election && roster?.aggregate) {
+            if (votes.size) errors[agenda.id] = '무기명 안건에 개인별 서면 응답이 있습니다.';
+            const snap=agenda.vote_snapshot;
+            const fixed=snap?.fixed;
+            return withLegacyVoteTotals({...agenda,written_yes:fixed?.yes ?? 0,written_no:fixed?.no ?? 0,
+                written_abstain:fixed?.abstain ?? 0,written_invalid:snap?.writtenInvalid ?? 0});
         }
         if (!target.election && roster && votes.size < roster.written.size && !agenda.vote_snapshot) {
             errors[agenda.id] ??= '이 안건의 서면 응답 ' + (roster.written.size - votes.size) + '건이 미입력 상태입니다. 서면 개표에서 입력하세요.';

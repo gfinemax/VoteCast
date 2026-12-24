@@ -275,7 +275,7 @@ export default function StudioPage() {
         </Modal>}
         {panel?.kind==='finish' && <Modal title="출석 접수 마감" onClose={close}>
             <div className="space-y-4 p-5 text-sm">
-                <p>{meeting?.title} 접수를 마감했습니다. 서면 개표는 성원 보고에서 별도로 마감할 수 있습니다.</p>
+                <p>{meeting?.title} 접수를 마감했습니다. {meeting?.aggregate_written?'무기명 서면결의는 개표 집계 입력에서 합계로 입력하세요.':'서면 개표는 성원 보고에서 별도로 마감할 수 있습니다.'}</p>
                 <button className="vc-small" onClick={()=>{setNext(meeting.id+':quorum');close();}}>성원 보고 · 서면 개표 관리</button>
                 <button className="vc-small" onClick={()=>{setNext(meeting.id+':end');close();}}>폐회 안내 준비</button>
                 <Link target="_blank" className="vc-tally" href={tallyUrl}>선거 검산 및 확인서 →</Link>

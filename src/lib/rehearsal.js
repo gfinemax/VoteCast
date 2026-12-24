@@ -14,7 +14,8 @@ export function rehearsalConfig(id, agendas, members, data) {
     const excluded = new Set(getExcludedMemberIds(data,id,agendas));
     return {
         meeting: { id, title:folder.title, type:'folder', order_index:folder.order_index,
-            meeting_date:folder.meeting_date, quorum_rules:folder.quorum_rules },
+            meeting_date:folder.meeting_date, quorum_rules:folder.quorum_rules,
+            ...(folder.aggregate_written && {aggregate_written:true}) },
         items: getMeetingAgendas(agendas,id).map(({id,title,type,order_index,election_method,secret_ballot}) =>
             ({id,title,type,order_index,election_method,secret_ballot:!!secret_ballot})),
         members: members.filter(m => m.is_active !== false && !excluded.has(m.id))
@@ -40,7 +41,7 @@ export function practiceAudit(config, practice) {
             proxy_name:entry.type==='proxy'?(practice.deskAt ? entry.proxyName || '' : '연습 대리인'):'',has_election:entry.election});
         for (const item of items) {
             const choice = practice.papers[item.id]?.[id];
-            if (!choice || item.secret_ballot) continue;
+            if (!choice || item.secret_ballot || (meeting.aggregate_written && item.type!=='election')) continue;
             const election = item.type === 'election';
             if (election ? (!entry.election || entry.type==='direct') : entry.type!=='written') continue;
             (election ? mailElectionVotes : writtenVotes).push({meeting_id:meetingId,member_id:id,agenda_id:item.id,choice});
@@ -132,7 +133,7 @@ export function samplePapers(config,practice) {
     const contests=contestOrder(config);
     const papers={...practice.papers};
     for (const [index,item] of config.items.entries()) {
-        if (item.secret_ballot || practice.confirmed[item.id]) continue;
+        if (item.secret_ballot || (config.meeting.aggregate_written && item.type!=='election') || practice.confirmed[item.id]) continue;
         const contest=contests.get(item.id);
         const responses={...papers[item.id]};
         let ballot=0;
@@ -153,7 +154,9 @@ export function sampleOnsite(row,stats) {
     const contest=stats.contest;
     const yes=contest ? Math.floor(n/contest.size)+Number(n%contest.size>contest.index) : Math.round(n*0.8);
     const abstain=!contest && n>=10 ? 1 : 0;
-    return {issued:n,returned:n,yes,no:n-yes-abstain,abstain,invalid:0};
+    const writtenYes=Math.round(stats.fixedAttendanceCount*0.8);
+    return {issued:n,returned:n,yes,no:n-yes-abstain,abstain,invalid:0,
+        ...(stats.aggregateWritten && {writtenYes,writtenNo:stats.fixedAttendanceCount-writtenYes,writtenInvalid:0,writtenAbstain:0})};
 }
 
 // Adapt the rehearsal's local data to the same grid used by the live chair.
@@ -171,6 +174,7 @@ export function practiceBoard(config,practice,audit) {
         const stats={total,direct,onsite,totalMembers:config.members.length,fixed:row.fixed,complete:!audit.errors[id],
             proxy:isElection?0:attendance.proxy,fixedAttendanceCount:isElection?total-direct:attendance.written,
             quorumRule:configuredRule(config.meeting,agenda),contest:contests.get(id)};
+        if (config.meeting.aggregate_written && !isElection && !agenda.secret_ballot) stats.aggregateWritten=true;
         const basis=JSON.stringify([id,stats,practice.revisions?.[id] || 0]);
         const submitted=practice.submissions?.[id];
         const valid=submitted?.basis===basis && !row.frozen;

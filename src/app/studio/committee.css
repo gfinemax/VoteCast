@@ -3,6 +3,14 @@
 .cm-tabs{border-bottom:1px solid var(--line);padding:0 var(--space);gap:clamp(12px,2vw,40px);overflow-x:auto;flex:none}
 .cm-tabs button{padding:16px 8px;border-bottom:3px solid transparent;font-size:16px;font-weight:700;white-space:nowrap}
 .cm-tabs button[aria-pressed=true]{color:var(--blue);border-color:currentColor}
+.cm-tabs button:disabled,.cm-tabs button:disabled .cm-stage{color:#758196;cursor:default}
+.cm-mode{display:flex;align-items:center;flex-wrap:wrap;gap:8px 14px;padding:9px 22px;border-bottom:1px solid var(--line)}
+.cm-mode [role=group]{display:flex;border:1px solid #cbd6e6;border-radius:8px;overflow:hidden}
+.cm-mode [aria-pressed]{padding:8px 12px;font-size:14px;font-weight:600}
+.cm-mode [aria-pressed=true]{background:#e8f1ff;color:#134db5;opacity:1}
+.cm-mode [aria-pressed=false]:disabled{color:#758196}
+.cm-mode small{color:#52657e}
+.cm-mode .cm-primary{margin-left:auto}
 .cm-tabs small{margin-left:auto;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:25vw;color:#52667e}
 .cm-tabs .cm-stage{display:block;margin-top:3px;font-size:12px;font-weight:500;color:#52657e;text-align:left}
 .cm-tabs [aria-pressed=true] .cm-stage{color:#1649ac}
@@ -246,4 +254,4 @@
     .cm-desk .vc-inspector .vc-declaration{padding:16px;line-height:1.8}
 }
 @media(max-width:1120px){.cm-entry{grid-template-columns:1fr auto auto}.cm-entry .cm-group{grid-row:2;grid-column:1/-1}.cm-bar{gap:10px}}
-@media(max-width:920px){.cm-desk{height:80dvh;flex:none}.cm-work{display:flex;flex-direction:column}.cm-list{max-height:30vh;border-bottom:1px solid var(--line);padding:8px;gap:6px}.cm-scroll{min-height:70px}.cm-tabs button{font-size:14px}.cm-pane{padding:12px}.cm-entry .cm-group button{padding:8px 3px;font-size:12px}.cm-bar{padding:8px;font-size:13px}.cm-tabs small{display:none}}
+@media(max-width:920px){.cm-desk{height:80dvh;flex:none}.cm-work{display:flex;flex-direction:column}.cm-list{max-height:30vh;border-bottom:1px solid var(--line);padding:8px;gap:6px}.cm-scroll{min-height:70px}.cm-tabs button{font-size:14px}.cm-pane{padding:12px}.cm-entry .cm-group button{padding:8px 3px;font-size:12px}.cm-bar{padding:8px;font-size:13px}.cm-mode{padding:8px;gap:6px}.cm-tabs small{display:none}}

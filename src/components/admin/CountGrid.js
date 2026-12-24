@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from 'react';
 import { usesPaperDesk, paperTotals, paperReference } from '@/lib/paperIssue';
-import { canDecide, canEnter, columns, countAttendance, displacedCounts, duties, inspectCount } from '@/lib/countSheet';
+import { canDecide, canEnter, columns, writtenColumns, countDifference, readCountDrafts, countAttendance, displacedCounts, duties, inspectCount } from '@/lib/countSheet';
 import './countSheet.css';
 
 const triple = v => v ? [v.yes,v.no,v.abstain].join(' / ') : '—';
@@ -22,6 +22,7 @@ function History({history,close}) {
             const v=e.details.votes || e.details;
             return <p key={e.id}>{new Date(e.at).toLocaleString('ko-KR')} · {duties[e.duty]} · {e.actor || '이전 계정'}
                 {' · '}{triple(v)}{v.issued!=null && ' (교부 '+v.issued+' · 회수 '+v.returned+' · 중 무효 '+v.invalid+')'}
+                {v.writtenYes!=null && ' · 서면 찬성 '+v.writtenYes+' / 반대 '+v.writtenNo+' / 무효 '+v.writtenInvalid+' / 기권 '+v.writtenAbstain}
                 {e.details.review?.witnessed && ' · 원본 대조 및 현장 검산 확인'}
                 {e.details.reason && ' · '+e.details.reason}</p>;
         })}
@@ -45,6 +46,7 @@ function FieldReview({item,close,approve,disabled}) {
         <dl>
             {row.isElection && row.agenda.secret_ballot && <><dt>비밀투표</dt><dd>{combinedLabel(item.stats)}</dd></>}
             {!row.agenda.secret_ballot && <><dt>{row.isElection?'우편':'서면'}</dt><dd>{triple(fixed)}</dd></>}
+            {item.aggregate && <><dt>서면 기권 / 무효</dt><dd>{values.writtenAbstain} / {values.writtenInvalid}</dd></>}
             <dt>{row.agenda.secret_ballot?'통합 개표':'현장'}</dt><dd>{triple(values)}</dd>
             <dt>교부 / 회수 / 중 무효</dt><dd>{values.issued} / {values.returned} / {values.invalid}</dd>
             <dt>최종 집계</dt><dd>{triple(votes)}</dd>
@@ -95,11 +97,31 @@ function CountRow({item,papers,editable,review,busy,change,save,show,decide,disc
     const hasDraft=status==='입력 중';
     const [reviewing,setReviewing]=useState(false);
     const input=editable && !frozen;
-    return <article className="cs-row" data-color={issue || mismatch?'warn':frozen || server.matched && !hasDraft?'ok':''}>
+    function fields(group,prefix='') {
+        return Object.entries(group).map(([key,label])=><label key={key}>
+            {contest && key==='yes'?'득표':contest && key==='no'?'미선택':label}
+            {input ? <input aria-label={row.title+' '+prefix+label} inputMode="numeric" autoComplete="off" enterKeyHint="next"
+                disabled={!!stale || busy} value={values[key] ?? ''} maxLength={8}
+                onFocus={e=>e.target.select()}
+                onChange={e=>{if (/^\d*$/.test(e.target.value)) change(item,{...values,[key]:e.target.value});}}
+                onKeyDown={e=>{
+                    if (e.key!=='Enter') return;
+                    e.preventDefault();
+                    const fields=[...e.currentTarget.closest('.cs-grid').querySelectorAll('input:enabled')];
+                    fields[fields.indexOf(e.currentTarget)+1]?.focus();
+                }}/> : <b>{values[key] ?? '—'}</b>}
+        </label>);
+    }
+    function subtotal(label,target,difference) {
+        return <div className="cs-subtotal"><strong>{label} · {target}표</strong>
+            <span data-match={difference===0}>{difference!=null && (target+difference)+'표 · '}{countDifference(difference)}</span>
+        </div>;
+    }
+    return <article id={'count-row-'+row.id} tabIndex={-1} className="cs-row" data-color={issue || mismatch?'warn':frozen || server.matched && !hasDraft?'ok':''}>
         <div className="cs-heading">
             <strong>{row.title}</strong>
             <small>{frozen && '확정 당시 기준 · '}{row.thresholdLabel}</small>
-            <small>{row.agenda.secret_ballot ? '무기명 통합 · '+(row.isElection ? combinedLabel(stats) : total+'표') :
+            <small>{item.aggregate ? '무기명 서면결의 · 현장 분리 집계' : row.agenda.secret_ballot ? '무기명 통합 · '+(row.isElection ? combinedLabel(stats) : total+'표') :
                 (row.isElection?'우편':'서면')+' '+triple(fixed)+' · 현장 기준 '+(stats.onsite ?? total-fixed.yes-fixed.no-fixed.abstain)+'표'}</small>
             {reference && <small>교부 대조　{reference.label} {reference.issued}부
                 {row.isElection && row.agenda.secret_ballot && ' (우편 포함)'}
@@ -107,23 +129,20 @@ function CountRow({item,papers,editable,review,busy,change,save,show,decide,disc
                 {values.issued!=null && values.issued!=='' && Number(values.issued)!==reference.issued &&
                     <b className="text-amber-800"> · 교부 기록 확인</b>}</small>}
         </div>
-        <div className="cs-numbers">
-            {Object.entries(columns).map(([key,label])=><label key={key}>
-                {contest && key==='yes'?'득표':contest && key==='no'?'미선택':label}
-                {input ? <input aria-label={row.title+' '+label} inputMode="numeric" autoComplete="off" enterKeyHint="next"
-                    disabled={!!stale || busy} value={values[key] ?? ''} maxLength={8}
-                    onFocus={e=>e.target.select()}
-                    onChange={e=>{if (/^\d*$/.test(e.target.value)) change(item,{...values,[key]:e.target.value});}}
-                    onKeyDown={e=>{
-                        if (e.key!=='Enter') return;
-                        e.preventDefault();
-                        const fields=[...e.currentTarget.closest('.cs-grid').querySelectorAll('input:enabled')];
-                        fields[fields.indexOf(e.currentTarget)+1]?.focus();
-                    }}/> : <b>{values[key] ?? '—'}</b>}
-            </label>)}
-        </div>
+        {item.aggregate ? <div className="cs-separated">
+            <div className="cs-written">
+                {subtotal('서면결의',stats.fixedAttendanceCount,item.writtenDiff)}
+                <div className="cs-numbers">{fields(writtenColumns,'서면 ')}</div>
+            </div>
+            <div className="cs-onsite">
+                {subtotal('현장',stats.onsite,item.onsiteDiff)}
+                <div className="cs-numbers">{fields(columns,'현장 ')}</div>
+            </div>
+        </div> : <div className="cs-numbers">{fields(columns)}</div>}
         <div className="cs-sum">
+            {item.aggregate && <small>최종 찬 / 반 / 기권·무효</small>}
             <strong>{triple(votes)}</strong>
+            {item.aggregate && votes && <small>기권 {votes.abstain-Number(values.writtenInvalid)-Number(values.invalid)} · 무효 {Number(values.writtenInvalid)+Number(values.invalid)}</small>}
             {row.isElection && row.agenda.secret_ballot && votes && values.invalid!=null &&
                 <small>기권 {votes.abstain-values.invalid} · 무효 {values.invalid}</small>}
             <small>합계 {diff==null?'—':total+diff} / {total}표 {diff ? '('+(diff>0?'+':'')+diff+')':''}</small>
@@ -154,10 +173,14 @@ function CountRow({item,papers,editable,review,busy,change,save,show,decide,disc
     </article>;
 }
 
-export default function CountGrid({board,audit,ballotErrors,getHistory,save,busy,storageKey,decide,disconnected,sampleCounts,attendanceMode}) {
-    const [drafts,setDrafts]=useState(()=>{
-        try { return JSON.parse(sessionStorage.getItem(storageKey)) || {}; } catch { return {}; }
-    });
+export default function CountGrid({board,audit,ballotErrors,getHistory,save,busy,storageKey,decide,disconnected,sampleCounts,attendanceMode,focusId}) {
+    useEffect(()=>{
+        if (focusId==null) return;
+        const node=document.getElementById('count-row-'+focusId);
+        node?.scrollIntoView({block:'center'});
+        (node?.querySelector('input:enabled') || node)?.focus({preventScroll:true});
+    },[focusId]);
+    const [drafts,setDrafts]=useState(()=>readCountDrafts(storageKey));
     const [previous,setPrevious]=useState(board);
     if (previous!==board) {
         setPrevious(board);
@@ -234,7 +257,8 @@ export default function CountGrid({board,audit,ballotErrors,getHistory,save,busy
                 onClick={()=>submit('submit',toSend)}>{filter==='secret'?'비밀선거':'전체'} 중 입력 완료 {count}건 제출</button>}
         </div>
         {!board.active && <p role="alert">권한이 변경된 담당자가 있습니다. 관리자가 계정을 다시 배정해 주세요.</p>}
-        {editable && <p>{solo?'위원장이 표수를 입력하고 제출한 뒤, 옆 위원과 원본을 대조해 현장 검산을 진행하세요.':'두 위원이 각자 원본을 보고 입력합니다.'} Enter로 다음 칸에 이동하세요. 무효는 기권·무효 합계에 포함합니다. 표가 없는 칸에는 0을 입력하세요.
+        {items.some(i=>i.aggregate) && <p><b>무기명 서면결의</b>는 찬성·반대·무효를 입력하고, 기권이 있으면 기본값 0을 수정하세요. 현장에는 서면표를 제외합니다.</p>}
+        {editable && <p>{solo?'위원장이 표수를 입력하고 제출한 뒤, 옆 위원과 원본을 대조해 현장 검산을 진행하세요.':'두 위원이 각자 원본을 보고 입력합니다.'} Enter로 다음 칸에 이동하세요. 현장 무효는 기권·무효 합계에 포함합니다. 표가 없는 칸에는 0을 입력하세요.
             {Object.keys(drafts).length>0 && <b> 이 탭에 임시 저장 {Object.keys(drafts).length}건{!sampleCounts && ' · 제출 전까지 다른 기기에 반영되지 않습니다.'}</b>}</p>}
         {review && !solo && <p>두 위원의 제출값이 일치하면 확정할 수 있습니다. 결과 송출은 관리자가 진행합니다.</p>}
         {solo && board.admin && <p>배정된 위원장이 입력하고 현장 검산 후 확정합니다. 확정한 결과는 총회 운영 화면에서 송출하세요.</p>}

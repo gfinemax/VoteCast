@@ -3,6 +3,7 @@ import { pgcrypto } from '@electric-sql/pglite/contrib/pgcrypto';
 import { readFile } from 'node:fs/promises';
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { inspectCount } from '../src/lib/countSheet.js';
 import { defaultRule, quorumReport } from '../src/lib/quorum.js';
 import { makeRundown, materialCueId, prepareProgram } from '../src/lib/broadcast.js';
 import { getAgendaAttendanceDisplayStats, getMeetingAttendanceStats } from '../src/lib/voteCalculations.js';
@@ -53,7 +54,7 @@ test('Supabase migration, role boundaries, atomic check-in, aggregate and frozen
         'supabase/migrations/20261216101934_commission_written_admission.sql']) {
         await db.exec(await readFile(new URL('../' + file, import.meta.url), 'utf8'));
     }
-    const row = async sql => (await db.query(sql)).rows[0];
+    const row = async (sql,params) => (await db.query(sql,params)).rows[0];
     const assume = role => db.exec("set role authenticated; set test.role = '" + role + "'");
     await t.test('only admins manage the shared seal and reprints keep their saved versions', async () => {
         const png = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=';
@@ -794,6 +795,7 @@ test('Supabase migration, role boundaries, atomic check-in, aggregate and frozen
     await db.exec(countSql);
     await db.exec(await readFile(new URL('../supabase/migrations/20261223145601_prepare_desk_qr.sql',import.meta.url),'utf8'));
     await db.exec(await readFile(new URL('../supabase/migrations/20261224001000_admission_history.sql',import.meta.url),'utf8'));
+    await db.exec(await readFile(new URL('../supabase/migrations/20261224121758_aggregate_written_counts.sql',import.meta.url),'utf8'));
     await t.test('closed desks can prepare new QR devices without access until their own meeting opens',async()=>{
         const manage=async(action,account)=> (await db.query(
             'select public.votecast_desks($1,5,$2,$3,$4) as result',
@@ -1454,6 +1456,104 @@ test('Supabase migration, role boundaries, atomic check-in, aggregate and frozen
         assert.notEqual(reassigned.rows[4001].basis,afterCancel.basis);
         await login('second');
         await assert.rejects(rpc('submit',{4001:{basis:afterCancel.basis,counts}}),/변경/);
+        await db.exec("reset role; reset test.identity");
+    });
+
+    await t.test('aggregate written totals stay separate, blind and bound to the reviewed result',async()=>{
+        await db.exec(`
+            reset role; reset test.identity;
+            insert into agendas(id,order_index,type,title,secret_ballot) values
+              (4200,42000,'folder','서면 합계',false),(4201,42001,'majority','추인',false),
+              (4202,42002,'election','후보',true),(4203,42003,'majority','통합',true);
+            insert into attendance(meeting_id,member_id,type,has_election)
+              select 4200,id,case when id<=40 then 'direct' when id<=45 then 'proxy' else 'written' end,(id<=40 or id>45)
+              from members where id<=60;
+        `);
+        const rpc=async(action='read',data={})=>(await db.query(
+            'select public.votecast_count_sheet(4200,$1,$2) board',[action,JSON.stringify(data)])).rows[0].board;
+        const login=async id=>{
+            await assume(id==='admin'?'admin':'commission');
+            await db.exec("set test.identity='"+id+"'");
+        };
+        await login('admin');
+        const ids=await row("select md5('chair')::uuid as chair,md5('first')::uuid as first,md5('second')::uuid as second");
+        const before=await rpc('assign',{mode:'solo',chair:ids.chair});
+        const revision=async()=> (await row('select vote_revision from agendas where id=4200')).vote_revision;
+        const mode={generation:before.generation,version:before.version,revision:await revision(),aggregate:true};
+        await assert.rejects(db.exec('update agendas set aggregate_written=true where id=4200'),/접수·성원/);
+        await login('first');
+        await assert.rejects(rpc('written_mode',mode),/위원장/);
+        await login('chair');
+        const board=await rpc('written_mode',mode);
+        const entry=board.rows[4201];
+        assert.equal(entry.stats.aggregateWritten,true);
+        assert.equal(entry.stats.onsite,45);
+        assert.equal(entry.stats.fixedAttendanceCount,15);
+        assert.equal(entry.stats.complete,true);
+        assert.equal(board.rows[4202].stats.aggregateWritten,undefined);
+        assert.equal(board.rows[4202].stats.onsite,55);
+        assert.equal(board.rows[4202].stats.fixedAttendanceCount,15);
+        assert.equal(board.rows[4203].stats.onsite,60);
+        await db.exec('reset role');
+        await assert.rejects(db.exec("insert into written_votes(meeting_id,member_id,agenda_id,choice) values(4200,46,4201,'yes')"),/무기명/);
+        await login('chair');
+        const onsite={yes:34,no:10,abstain:1,invalid:1,issued:45,returned:45};
+        const counts={...onsite,writtenYes:10,writtenNo:2,writtenInvalid:2,writtenAbstain:1};
+        const submit=(values,basis=entry.basis,seq=null)=>rpc('submit',{4201:{basis,seq,counts:values}});
+        await assert.rejects(submit(onsite),/서면/);
+        await assert.rejects(submit({...counts,writtenNo:1,yes:35}),/서면/);
+        await assert.rejects(submit({...counts,writtenInvalid:3}),/서면/);
+        await assert.rejects(submit({...counts,writtenNo:-1,writtenYes:13}),/서면/);
+        await assert.rejects(submit({...counts,no:9}),/현장/);
+        const submitted=(await submit(counts)).rows[4201];
+        await assert.rejects(rpc('written_mode',{...mode,aggregate:false,revision:await revision()}),/집계/);
+        const agenda=await row('select * from agendas where id=4201');
+        const {decision}=inspectCount({agenda,id:4201,type:'majority'},submitted,null,[]);
+        const snapshot={...decision.vote_snapshot,countReview:{original:true,witnessed:true,sequence:submitted.seq}};
+        const confirm=overrides=>db.query(`update agendas set onsite_yes=34,onsite_no=10,onsite_abstain=1,
+            ballot_sheet=$1,vote_snapshot=$2 where id=4201`,[JSON.stringify(decision.ballot_sheet),JSON.stringify({...snapshot,...overrides})]);
+        await assert.rejects(confirm({writtenInvalid:1}),/서면/);
+        await assert.rejects(confirm({fixed:{yes:11,no:1,abstain:3}}),/서면/);
+        await confirm({});
+        await db.exec("reset role; select votecast_private.refresh_vote_counts(4200,null)");
+        const saved=await row('select * from agendas where id=4201');
+        assert.deepEqual(saved.vote_snapshot.votes,{yes:44,no:12,abstain:4});
+        assert.equal(saved.written_yes,10);
+        assert.equal(saved.votes_yes,44);
+        assert.equal(saved.vote_snapshot.writtenInvalid,2);
+        assert.equal((await row('select count(*)::int n from written_votes where meeting_id=4200')).n,0);
+        await login('chair');
+        const results={4201:{snapshot:saved.vote_snapshot}};
+        for(const id of [4202,4203]){
+            const {basis,stats}=board.rows[id];
+            const n=stats.onsite;
+            const sheet={issued:n,returned:n,invalid:0};
+            const all={yes:n,no:0,abstain:0};
+            const submitted=(await rpc('submit',{[id]:{basis,counts:{...sheet,...all}}})).rows[id];
+            const snap={countBasis:basis,stats,totalMembers:stats.totalMembers,fixed:stats.fixed,onsite:all,sheet,
+                votes:all,committeeMode:true,result:'PASSED',resultLabel:'가결',declaration:'가결합니다.',
+                countReview:{original:true,witnessed:true,sequence:submitted.seq}};
+            results[id]=await row('update agendas set onsite_yes=$1,ballot_sheet=$2,vote_snapshot=$3 where id=$4 returning vote_snapshot as snapshot',
+                [n,JSON.stringify(sheet),JSON.stringify(snap),id]);
+        }
+        const document=async(action,data)=>(await db.query('select public.votecast_committee_document(4200,$1,$2) doc',
+            [action,JSON.stringify(data)])).rows[0].doc;
+        const opening=await document('opening',{counts:[entry.stats.totalMembers,40,5,15],rule:null});
+        const certificate=await document('certificate',{opening:opening.confirmedAt,results,reviews:[],committeeMembers:[{name:'위원장'}]});
+        assert.deepEqual(certificate.finalResults[0].final,{yes:44,no:12,abstain:4});
+        assert.equal(certificate.finalResults[0].snapshot.writtenInvalid,2);
+        await db.exec("update agendas set vote_snapshot=null,correction_reason='재검산' where id=4201");
+        assert.equal((await row('select written_yes from agendas where id=4201')).written_yes,0);
+        await login('admin');
+        const dual=await rpc('assign',{...ids,generation:board.generation,mode:'dual'});
+        const basis=dual.rows[4201].basis;
+        await login('first');
+        await submit(counts,basis);
+        await login('second');
+        assert.equal((await rpc()).rows[4201].counts,null);
+        const different=(await submit({...counts,writtenAbstain:2,writtenInvalid:1},basis)).rows[4201];
+        assert.equal(different.matched,false);
+        assert.equal((await submit(counts,basis,different.seq)).rows[4201].matched,true);
         await db.exec("reset role; reset test.identity");
     });
 

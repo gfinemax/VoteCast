@@ -78,6 +78,19 @@
     text-align: center; font-size: 17px; font-weight: 600; min-height: 44px; padding: 6px 2px;
 }
 .cs-numbers input:focus {background: #f1f7ff; outline: 2px solid #2465e7}
+.cs-separated {display:grid;gap:6px;min-width:0}
+.cs-written,.cs-onsite {padding:9px 10px;border-radius:8px}
+.cs-written {background:#edf4ff;color:#154da2}
+.cs-onsite {background:#eaf8f3;color:#046347}
+.cs-written .cs-numbers {grid-template-columns:repeat(4,minmax(0,1fr))}
+.cs-subtotal {display:flex;justify-content:space-between;flex-wrap:wrap;gap:5px;margin-bottom:5px;font-size:14px}
+.cs-subtotal span {color:#943908;font-weight:650}
+.cs-subtotal [data-match=true] {color:#056144}
+.cs-separated input {background:white}
+@container (max-width: 980px) {
+    .cs-separated {grid-column:1/-1;grid-row:2}
+    .cs-separated .cs-numbers {grid-row:auto}
+}
 .cs-state {display: flex; flex-wrap: wrap; align-items: center; gap: 3px; color: var(--accent)}
 .cs-state span {width: 100%; font-weight: 600}
 .cs-state button {padding: 6px 9px}

@@ -18,6 +18,34 @@ const data = {inactiveMemberIdsByMeeting:{25:[6]},memberJoinedMeetingId:{5:60},
     electionPositions:{25:[{position:'감사',seats:1,method:'approval_majority'}]}, tallyConfirmations:{25:{}}};
 const config = rehearsalConfig(25,agendas,members,data);
 
+test('anonymous written counts rehearse through the chair without generating individual votes',()=>{
+    const c=rehearsalConfig(25,[{...agendas[0],aggregate_written:true},...agendas.slice(1)],members,data);
+    let p=emptyPractice();
+    for (const [i,type] of ['direct','direct','proxy','written'].entries()) {
+        p=changeAttendance(p,i+1,{type,election:type!=='proxy'});
+    }
+    p.papers=samplePapers(c,p);
+    p.open=false;
+    assert.equal(p.papers[26],undefined);
+    assert.ok(p.papers[50][4]);
+    let audit=practiceAudit(c,p),board=practiceBoard(c,p,audit);
+    assert.equal(audit.errors[26],undefined);
+    assert.equal(board.rows[51].stats.aggregateWritten,undefined);
+    assert.equal(board.rows[50].stats.aggregateWritten,undefined);
+    assert.equal(board.rows[26].stats.aggregateWritten,true);
+    const entry=board.rows[26];
+    const counts=sampleOnsite(audit.agendaResults[0],entry.stats);
+    p={...p,...submitPractice(p,audit,board,{26:{basis:entry.basis,seq:null,counts}})};
+    audit=practiceAudit(c,p);
+    board=practiceBoard(c,p,audit);
+    p={...p,...decidePractice(p,audit,board,26,{original:true,witnessed:true,sequence:board.rows[26].seq})};
+    const result=practiceAudit(c,p).agendaResults[0];
+    assert.equal(result.fixed.yes,1);
+    assert.equal(result.final.yes,3);
+    assert.equal(result.changedSinceConfirmation,false);
+    assert.equal(result.mismatch,false);
+});
+
 test('rehearsal uses only the selected roster and agenda definitions',()=>{
     assert.deepEqual(config.members.map(m=>m.id),[1,2,3,4]);
     assert.deepEqual(config.items.map(a=>a.id),[26,50,51]);

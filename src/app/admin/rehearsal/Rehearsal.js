@@ -312,7 +312,10 @@ function Practice({ config, storageKey, version, startAsChair }) {
                             onChange={e=>save({current:Number(e.target.value)})}>
                             {agendaResults.map(r=><option value={r.id} key={r.id}>{practice.confirmed[r.id]?'✓ ':''}{r.title}</option>)}
                         </select>
-                        <CountPanel disabled={locking || unavailable} key={row.id} {...{row,practice,save,audit,decide}} error={errors[row.id]} preview={()=>setPreview(true)}/>
+                        {board.rows[row.id].stats.aggregateWritten ?
+                            <button className={button} disabled={locking} onClick={()=>switchRole(true)}>위원장 화면에서 무기명 서면·현장 합계 입력</button> :
+                            <CountPanel disabled={locking || unavailable} key={row.id} {...{row,practice,save,audit,decide}} error={errors[row.id]} preview={()=>setPreview(true)}/>}
+
                     </> : <p>등록된 안건이 없습니다.</p>}
                 </section>
             </div>}

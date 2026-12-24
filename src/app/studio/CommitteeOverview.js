@@ -125,7 +125,12 @@ export default function CommitteeOverview({meeting,report,state,status,control,n
                     <p>자동 점검 {issues}건 확인 필요 · 서면 {report.registered.length}명의 원본은 별도로 대조하세요.</p>
                 </section>
             </div>
-            <section className="cm-over-card">
+            {report.aggregate ? <section className="cm-over-card">
+                <div className="cm-row"><h2>무기명 서면결의</h2>
+                    <button className="cm-btn" onClick={()=>navigate('entry')}>개표 집계 입력 <ArrowRight size={16}/></button></div>
+                <strong>서면 접수 {report.registered.length}명</strong>
+                <p>개인별 개표를 생략합니다. 일반 안건마다 서면 합계를 접수 인원과 대조하세요.</p>
+            </section> : <section className="cm-over-card">
                 <div className="cm-row"><h2>서면 개표 진행률</h2>
                     <button className="cm-btn" onClick={()=>navigate('count')}>서면 개표 <ArrowRight size={16}/></button></div>
                 {total ? <>
@@ -138,7 +143,7 @@ export default function CommitteeOverview({meeting,report,state,status,control,n
                         <span className="cm-written-state" data-progress={m.progress.kind}>{m.progress.label} {m.progress.pending}건</span><ArrowRight size={15}/>
                     </button>)}
                 </>:<p>현재 입력할 기명 서면결의서가 없습니다.</p>}
-            </section>
+            </section>}
         </div>
     </main>;
 }

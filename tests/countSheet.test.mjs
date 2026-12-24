@@ -9,6 +9,26 @@ const server={revision:2,seq:3,basis:'current',stats,quorum:true,first:true,seco
 const draft={seq:3,basis:'current',values:counts};
 const inspect=(change={},draft,issue)=>inspectCount(row,{...server,...change},draft,[],issue);
 
+test('independent written and onsite checks never offset each other or turn blanks into votes',()=>{
+    const change={stats:{...stats,aggregateWritten:true,fixedAttendanceCount:37,fixed:{yes:0,no:0,abstain:0}}};
+    const values={...counts,writtenYes:'30',writtenNo:'5',writtenInvalid:'2'};
+    const check=overrides=>inspect(change,{...draft,values:{...values,...overrides}});
+    assert.equal(check().submission.counts.writtenAbstain,0);
+    assert.deepEqual(check().votes,{yes:56,no:13,abstain:2});
+    assert.equal(check({writtenInvalid:''}).submission,false);
+    assert.equal(check({writtenAbstain:''}).submission,false);
+    assert.equal(check({writtenInvalid:'0',writtenAbstain:2}).writtenDiff,0);
+    assert.equal(check({writtenNo:4,no:9}).diff,0);
+    assert.match(check({writtenNo:4,no:9}).issue,/서면 1표 부족/);
+    assert.match(check({writtenNo:6}).issue,/서면 1표 초과/);
+    assert.equal(check({writtenNo:4,no:9}).submission,false);
+    assert.equal(check({writtenNo:'-1'}).submission,false);
+    const saved=inspect({...change,counts:check().submission.counts});
+    assert.deepEqual(saved.decision.vote_snapshot.onsite,{yes:26,no:8,abstain:0});
+    assert.equal(saved.decision.vote_snapshot.writtenInvalid,2);
+    assert.match(saved.decision.vote_snapshot.declaration,/기권·무효 2표/);
+});
+
 test('count entry distinguishes the two clerks from decision makers',()=>{
     for (const duty of ['first','second','chair','admin','observer']) {
         assert.equal(canEnter({active:true,duty}),['first','second'].includes(duty));

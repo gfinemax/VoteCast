@@ -6,7 +6,7 @@ import { getExcludedMemberIds, useStore } from '@/lib/store';
 import { buildTallyAudit } from '@/lib/tallyCalculations';
 import { createCountSync } from '@/lib/attendanceSignals';
 import { getMeetingAdmissionStatus } from '@/lib/storeHelpers';
-import { attendanceMatches, duties, modes } from '@/lib/countSheet';
+import { attendanceMatches, countStorageKey, duties, modes } from '@/lib/countSheet';
 import { usesPaperDesk, paperTotals } from '@/lib/paperIssue';
 import CountGrid from './CountGrid';
 import ChairAccountButton from './ChairAccountButton';
@@ -16,6 +16,11 @@ async function request(mid, action='read', data={}) {
     if (result.error) throw new Error(result.error.code==='PGRST202'
         ? '개표 집계 입력용 DB 업데이트가 필요합니다. (20261223133203)' : result.error.message);
     return result.data;
+}
+
+export function changeWrittenMode(meeting,board,aggregate) {
+    return request(meeting.id,'written_mode',{aggregate,revision:meeting.vote_revision,
+        generation:board.generation,version:board.version});
 }
 
 export function useCountStatus(mid,tab,progress=false) {
@@ -112,11 +117,11 @@ function Assignment({board,names,save,busy,directoryVersion,reloadDirectory}) {
     </details>;
 }
 
-export default function CountSheet({mid,onBoard}) {
-    return <MeetingCountSheet key={mid} mid={mid} onBoard={onBoard}/>;
+export default function CountSheet({mid,onBoard,focusId}) {
+    return <MeetingCountSheet key={mid} mid={mid} onBoard={onBoard} focusId={focusId}/>;
 }
 
-function MeetingCountSheet({mid,onBoard}) {
+function MeetingCountSheet({mid,onBoard,focusId}) {
     const {state,actions}=useStore();
     const {agendas,members,attendance,writtenVotes,mailElectionVotes,voteData,dataConnectionError}=state;
     const audit=useMemo(()=>buildTallyAudit({meetingId:mid,agendas,members,attendance,writtenVotes,mailElectionVotes,
@@ -174,9 +179,14 @@ function MeetingCountSheet({mid,onBoard}) {
     // Allow the parallel RPC to finish first, then repair a lingering mismatch.
     useEffect(()=>{
         if (!mismatch || busy) return;
-        const timer=setTimeout(synchronize,350);
+        const modeChanged=board && audit.agendaResults.some(row=>!row.isElection && !row.frozen && !row.agenda.secret_ballot &&
+            !!board.rows[row.id]?.stats.aggregateWritten!==!!audit.meeting?.aggregate_written);
+        const timer=setTimeout(()=>{
+            if (modeChanged) void actions.refreshAgendas();
+            void synchronize();
+        },350);
         return ()=>clearTimeout(timer);
-    },[mismatch,busy,synchronize]);
+    },[mismatch,busy,synchronize,board,audit,actions]);
     async function save(action,data) {
         if (busy || (action==='submit' && disconnected)) return false;
         serial.current++;
@@ -215,7 +225,7 @@ function MeetingCountSheet({mid,onBoard}) {
     }
     const stats=audit.meetingStats;
     const papers=!board?.enabled && usesPaperDesk(mid) && paperTotals(audit.memberRows.map(r=>r.record));
-    const storageKey=board?.enabled && ['count-sheet',mid,board.generation,board.version,board.user].join(':');
+    const storageKey=countStorageKey(mid,board);
     return <section className="count-sheet" aria-label="개표 집계 입력">
         <div className="cs-line">
             <h2>개표 집계 입력</h2>
@@ -240,7 +250,7 @@ function MeetingCountSheet({mid,onBoard}) {
         {!board && !sync && <p>검산 기록을 불러오는 중입니다.</p>}
         {board?.admin && <Assignment key={board.generation || 'new'} names={voteData.certificateDefaults?.[mid]?.committeeMembers} {...{board,save,directoryVersion,reloadDirectory}} busy={busy || !!sync || !!dataConnectionError}/>}
         {board && !board.admin && !board.enabled && <p>관리자가 선거 관리 → 개표 집계 입력에서 집계 방식과 담당자를 배정하면 시작됩니다.</p>}
-        {board?.enabled && <CountGrid key={storageKey} {...{storageKey,board,audit,save,decide}} busy={busy}
+        {board?.enabled && <CountGrid focusId={focusId} key={storageKey} {...{storageKey,board,audit,save,decide}} busy={busy}
             ballotErrors={state.ballotErrors} getHistory={id=>request(mid,'history',{id})}
             attendanceMode={admissionStatus} disconnected={disconnected}/>}
     </section>;
