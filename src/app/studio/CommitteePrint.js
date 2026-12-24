@@ -8,7 +8,6 @@ import { getThresholdLabel } from '@/lib/tallyCalculations';
 import { meetingGroups } from '@/lib/broadcast';
 import { fetchAgendas, fetchSystemSettings } from '@/lib/votecastRepository';
 import { approvalReportRows } from '@/lib/jointApproval';
-import { ApprovalTable } from '@/components/admin/ApprovalPanel';
 
 export const koreanTime = value => value ? new Date(value).toLocaleString('ko-KR',{timeZone:'Asia/Seoul'}) : '기록 없음';
 
@@ -28,6 +27,13 @@ section div{flex:1;padding:2mm;border-right:1px solid #94a3b8}
 section div:last-child{border:0}
 section b{display:block;font-size:19pt}
 blockquote{text-wrap:balance;white-space:pre-line;font-size:23pt;font-weight:600;line-height:1.55;margin:6mm 0}
+.chair-script{border:1px solid #94a3b8;border-radius:3mm;padding:5mm 6mm;text-align:center;break-inside:avoid}
+.chair-script h2{margin:0 0 4mm;font-size:14pt;color:#334155}
+.chair-script blockquote{margin:0;font-size:19pt;line-height:1.5;font-weight:500}
+.chair-script p{margin:0;text-wrap:balance}
+.chair-script p span{display:inline-block;max-width:100%}
+.chair-script p+p{margin-top:3mm}
+.chair-script p:last-child{font-weight:700;font-size:20pt}
 table{border-collapse:collapse;width:100%;font-size:10pt}
 th,td{border:1px solid #64748b;padding:2mm;text-align:center}
 td:first-child{text-align:left;width:37%}
@@ -91,11 +97,12 @@ function Certificate({doc,section}) {
 
 function Decision({item,meeting}) {
     const s=item.vote_snapshot;
-    if (s.result==='JOINT_APPROVAL') return <>
-        <p>출석 {s.stats.total}명 · 당선 기준 {Math.floor(s.stats.total/2)+1}표 이상　|　서면·현장 각 칸은 찬성 / 반대 / 기권·무효 순</p>
-        <ApprovalTable votes={s.votes} counts={s.approvalCounts}/>
-        <h2>의장 선포문</h2><blockquote style={{fontSize:'14pt',lineHeight:1.4}}>{s.declaration}</blockquote>
-    </>;
+    if (s.result==='JOINT_APPROVAL') return <div className="chair-script">
+        <h2>의장 선포문</h2>
+        <blockquote>{s.declaration.split(/\r?\n/).map((line,i)=><p key={i}>
+            {line.split(/(?<=\.) /).map((sentence,j)=><span key={j}>{j>0?' ':''}{sentence}</span>)}
+        </p>)}</blockquote>
+    </div>;
     const rule=getThresholdLabel(item,s.stats.total,meeting.items.filter(a=>a.type==='election'));
     return <>
         <Figures values={{'총 참석':s.stats.total,[item.type==='election'?'득표·찬성':'찬성']:s.votes.yes,
@@ -155,7 +162,7 @@ export default function CommitteePrint({meeting,request,close}) {
                 const snap=item?.vote_snapshot;
                 const number=roster ? (index+1)+' / '+pages.length : snap ? meeting.id+'-'+item.id+'-'+(snap.number||1) : doc.documentNumber || doc.confirmedAt;
                 return <article key={number+'-'+index} className={portrait?'certificate':''} style={{width:portrait?'210mm':'297mm',minHeight:portrait?'297mm':'210mm'}}>
-                    <header><span>{doc?.title || doc?.meetingDetails?.title || meeting.title}</span><span>{title} · {number}</span></header>
+                    <header><span>{doc?.title || doc?.meetingDetails?.title || meeting.title}</span><span>{snap?.result==='JOINT_APPROVAL'?'투표 결과 보고 · 의장용':title} · {number}</span></header>
                     <h1>{portrait?sections[index]:snap?.title || item?.title || title}</h1>
                     {roster ? <>
                         <p>조회 조건에 해당하는 {roster.length}명 · 개인정보 포함 · 외부 배포 금지</p>
