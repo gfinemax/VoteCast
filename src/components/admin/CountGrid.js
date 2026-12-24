@@ -2,7 +2,7 @@
 
 import { useEffect, useImperativeHandle, useRef, useState } from 'react';
 import Image from 'next/image';
-import { ArrowLeft, ArrowRight, CheckCircle2, ChevronRight, Circle, LockKeyhole, Pencil, Search, TriangleAlert } from 'lucide-react';
+import { ArrowLeft, ArrowRight, CheckCircle2, ChevronRight, Circle, LockKeyhole, Move, Pencil, Search, TriangleAlert } from 'lucide-react';
 import { usesPaperDesk, paperTotals } from '@/lib/paperIssue';
 import { canDecide, canEnter, columns, editCountField, countDifference, readCountDrafts, countAttendance, displacedCounts, duties, inspectCount } from '@/lib/countSheet';
 import './countSheet.css';
@@ -31,6 +31,68 @@ function History({history,close}) {
     </dialog>;
 }
 
+function ReviewHandle({rehearsal,title}) {
+    const handle=useRef(null);
+    const drag=useRef(null);
+    const offset=useRef({x:0,y:0});
+
+    // Keep the native dialog centered by default and constrain its translation.
+    function move(x,y) {
+        const element=handle.current?.closest('dialog');
+        if (!element?.open) return;
+        const bounds=element.getBoundingClientRect();
+        const clamp=(value,space)=>{
+            const limit=Math.max(0,space/2-8);
+            return Math.min(limit,Math.max(-limit,value));
+        };
+        x=clamp(x,document.documentElement.clientWidth-bounds.width);
+        y=clamp(y,document.documentElement.clientHeight-bounds.height);
+        offset.current={x,y};
+        element.style.translate=`${x}px ${y}px`;
+    }
+    useEffect(()=>{
+        const fit=()=>move(offset.current.x,offset.current.y);
+        const observer=new ResizeObserver(fit);
+        observer.observe(handle.current.closest('dialog'));
+        window.addEventListener('resize',fit);
+        return ()=>{
+            observer.disconnect();
+            window.removeEventListener('resize',fit);
+        };
+    },[]);
+
+    function start(event) {
+        if (!event.isPrimary || event.button!==0 || drag.current) return;
+        event.currentTarget.setPointerCapture(event.pointerId);
+        drag.current={id:event.pointerId,x:event.clientX-offset.current.x,y:event.clientY-offset.current.y};
+    }
+    function slide(event) {
+        const origin=drag.current;
+        if (origin?.id===event.pointerId) move(event.clientX-origin.x,event.clientY-origin.y);
+    }
+    function stop(event) {
+        if (drag.current?.id===event.pointerId) drag.current=null;
+    }
+    function keyDown(event) {
+        const {x,y}=offset.current;
+        const step=event.shiftKey?48:12;
+        const directions={ArrowLeft:[x-step,y],ArrowRight:[x+step,y],ArrowUp:[x,y-step],ArrowDown:[x,y+step],Home:[0,0]};
+        if (!Object.hasOwn(directions,event.key)) return;
+        event.preventDefault();
+        event.stopPropagation();
+        move(...directions[event.key]);
+    }
+    return <div ref={handle} className="cs-review-handle" tabIndex={0} role="group"
+        aria-label="검산 창 이동. 방향키로 이동하고 Home 키로 가운데로 되돌립니다."
+        title="드래그 또는 방향키로 이동 · 더블 클릭 또는 Home 키로 가운데 정렬"
+        onPointerDown={start} onPointerMove={slide} onPointerUp={stop} onPointerCancel={stop}
+        onLostPointerCapture={stop} onDoubleClick={()=>move(0,0)} onKeyDown={keyDown}>
+        <small>{rehearsal && '리허설 · '}현장 검산 · 최종 확정</small>
+        <span aria-hidden="true"><Move size={15}/>이동</span>
+        <h2 id="cs-review-title">{title}</h2>
+    </div>;
+}
+
 function FieldReview({item,close,approve,disabled}) {
     const dialog=useRef(null);
     const [original,setOriginal]=useState(false);
@@ -42,8 +104,7 @@ function FieldReview({item,close,approve,disabled}) {
         return ()=>element.close();
     },[]);
     return <dialog ref={dialog} className="cs-review" aria-labelledby="cs-review-title" onCancel={close}>
-        <small>{server.rehearsal && '리허설 · '}현장 검산 · 최종 확정</small>
-        <h2 id="cs-review-title">{row.title}</h2>
+        <ReviewHandle rehearsal={server.rehearsal} title={row.title}/>
         <p>{item.contest?'득표 / 미선택':'찬성 / 반대'} / 기권·무효 순서로 원본과 대조하세요.</p>
         <dl>
             {row.isElection && row.agenda.secret_ballot && <><dt>비밀투표</dt><dd>{combinedLabel(item.stats)}</dd></>}
