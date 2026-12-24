@@ -44,7 +44,7 @@ export function copyReports(reports) {
 // The projector RPC recognises this existing PDF cue format. The published
 // agendaId, not the "report" token, selects the meeting or decision quorum.
 export function materialCueId(anchor, kind, previousId) {
-    const folderSlide = kind === 'slides' && (anchor.report || (anchor.agenda && anchor.kind === 'slides'));
+    const folderSlide = kind === 'slides' && (anchor.report || anchor.ratificationIntro || (anchor.agenda && anchor.kind === 'slides'));
     const wasFolderSlide = previousId?.includes(':report:') && previousId.endsWith(':pdf');
     if (folderSlide) {
         if (wasFolderSlide) return previousId;
@@ -96,7 +96,7 @@ export function groupDecisionRows(meetingId, rows) {
     const folder = { id:'ratification', label:'제7호 안건', children:[], count:0 };
     const entries = [];
     for (const row of rows) {
-        if (!anchors.has(row.custom ? row.after : row.id)) {
+        if (!row.ratificationIntro && !anchors.has(row.custom ? row.after : row.id)) {
             entries.push(row);
             continue;
         }
@@ -111,12 +111,12 @@ export function makeRundown(meeting, additions = []) {
     if (!meeting) return [];
     const rows = [];
     let section = 'opening';
-    const push = (key, label, kind, title, body = '', agenda = null, report = null) => {
+    const push = (key, label, kind, title, body = '', agenda = null, report = null, context = {}) => {
         const id = meeting.id + ':' + key;
-        rows.push({ id, label, kind, title, body, agenda, section, report });
+        rows.push({ id, label, kind, title, body, agenda, section, report, ...context });
         for (const cue of additions.filter(item => item.after === id)) {
             const parent = agenda && isDecisionMaterial(cue) ? {agenda} : {};
-            rows.push({ ...cue, ...parent, label: cue.title, custom: true, section, report });
+            rows.push({ ...cue, ...parent, label: cue.title, custom: true, section, report, ...context });
         }
     };
     push('intro', '개회 전 안내', 'notice', '잠시 후 총회를 시작합니다', '휴대전화를 진동으로 전환해 주세요.');
@@ -137,7 +137,14 @@ export function makeRundown(meeting, additions = []) {
     section = 'decisions';
     if (reports.length && meeting.items.length) push('deliberation', '안건 심의 시작', 'notice', '안건 심의');
     let generalShown = false;
+    const firstRatification = usesPaperDesk(meeting.id) && meeting.items.find(item=>ratificationAgenda(item.id));
     for (const item of meeting.items) {
+        if (item===firstRatification) {
+            // Use the meeting's own ID for the shared title and quorum, without a voting agenda.
+            push(meeting.id + ':slides', '제7호 안건 설명', 'notice',
+                '제7호 안건: 정기총회 제4호 안건(당연퇴직 및 직무행위 추인) 보완 재의결의 건',
+                '안건 설명', null, null, {ratificationIntro:true});
+        }
         push(item.id + ':slides', '안건 설명', 'slides', item.title, '', item);
         const general = ['majority','general'].includes(item.type);
         if (!general || !generalShown) {

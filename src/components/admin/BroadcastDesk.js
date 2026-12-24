@@ -84,13 +84,14 @@ export default function BroadcastDesk({ meeting, rows, selected, work, live, fee
     const slides = selected?.section==='reports'
         ? selected.kind==='slides' ? selected : rows.find(row=>row.kind==='slides' && row.report && row.report.id===selected.report?.id)
         : selected && isDecisionMaterial(selected) ? selected
-        : rows.find(row=>isDecisionMaterial(row) && row.agenda?.id===work?.id)
+        : selected?.ratificationIntro ? rows.find(row=>row.ratificationIntro && isDecisionMaterial(row))
+        : rows.find(row=>isDecisionMaterial(row) && row.agenda && row.agenda.id===work?.id)
             || rows.find(row=>row.kind==='slides' && row.agenda && row.agenda.id===work?.id);
     const quorum = rows.find(row=>row.kind==='quorum' && row.agenda?.id===work?.id)
         || rows.find(row=>row.kind==='quorum' && row.agenda?.type===work?.type)
         || rows.find(row=>row.kind==='quorum');
     const pause = rows.find(row=>row.id.endsWith(':break'));
-    const workingResult = rows.find(row=>row.kind==='result' && row.agenda?.id===work?.id);
+    const workingResult = !selected?.ratificationIntro && rows.find(row=>row.kind==='result' && row.agenda?.id===work?.id);
     const correctedResult = isCorrectionFor(live,work?.id) ? prepareProgram(workingResult,meeting) : null;
     const currentAgenda = state.agendas.find(item=>item.id===live.agendaId);
     const outdated = live.kind==='result' && live.sentAt && (!currentAgenda?.vote_snapshot || currentAgenda.vote_snapshot.declaration!==live.body || currentAgenda.title!==live.title ||

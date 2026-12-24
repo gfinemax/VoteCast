@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { copyReports, groupDecisionRows, isCorrectionFor, liveSlides, makeRundown, materialCueId, meetingGroups, moveMaterial, normalizeMaterials, pageAllowed, pastReportIds, prepareProgram, presentationChoices, programSettings, publishedProgram, showsQuorumFooter } from '../src/lib/broadcast.js';
+import { copyReports, groupDecisionRows, isCorrectionFor, isDecisionMaterial, liveSlides, makeRundown, materialCueId, meetingGroups, moveMaterial, normalizeMaterials, pageAllowed, pastReportIds, prepareProgram, presentationChoices, programSettings, publishedProgram, showsQuorumFooter } from '../src/lib/broadcast.js';
 
 const meetings = () => meetingGroups([
     { id:1, type:'folder', title:'A', presentation_source:'master.pdf' },
@@ -36,13 +36,46 @@ test('agenda 7 groups fourteen decisions and their attachments in the sidebar on
     assert.equal(entries[index+1].id,'25:46:slides');
     assert.equal(folder.label,'제7호 안건');
     assert.equal(folder.count,14);
-    assert.equal(folder.children[0].id,'25:32:slides');
-    assert.equal(folder.children[1].id,'pdf');
+    assert.equal(folder.children[0].label,'제7호 안건 설명');
+    assert.equal(folder.children[1].id,'25:32:slides');
+    assert.equal(folder.children[2].id,'pdf');
     assert.equal(folder.children.at(-1).id,'extra');
     assert.deepEqual(entries.flatMap(entry=>entry.children || entry).map(row=>row.id),ids);
     assert.deepEqual(rows.map(row=>row.id),ids);
     assert.equal(groupDecisionRows(26,rows),rows);
     assert.deepEqual(groupDecisionRows(25,[rows[0]]),[rows[0]]);
+});
+
+test('the shared agenda 7 title and materials use meeting quorum without adding a vote', () => {
+    const items = [31,32,33].map(id=>({id,type:'majority',title:'안건 '+id}));
+    const meeting = {id:25,items,title:'총회',presentation_source:'master.pdf'};
+    const rows = makeRundown(meeting);
+    const intro = rows.find(row=>row.ratificationIntro);
+    assert.equal(rows[rows.indexOf(intro)-1].id,'25:31:result');
+    assert.equal(rows[rows.indexOf(intro)+1].id,'25:32:slides');
+    assert.equal(intro.agenda,null);
+    const program = prepareProgram(intro,meeting);
+    assert.equal(program.kind,'notice');
+    assert.match(program.title,/^제7호 안건: 정기총회 제4호 안건.*보완 재의결의 건$/);
+    assert.equal(program.agendaId,meeting.id);
+    assert.ok(showsQuorumFooter(program));
+    assert.equal(rows.filter(row=>row.kind==='result').length,items.length);
+    assert.equal(rows.filter(row=>row.id.endsWith(':vote')).length,items.length);
+    const files = [7,9].map(page=>({id:materialCueId(intro,'slides'),after:intro.id,kind:'slides',
+        title:'공통 자료',src:'https://example.org/shared.pdf',page,endPage:page+1}));
+    const ordered = moveMaterial(files,files[1].id,-1);
+    const decisions = makeRundown(meeting,ordered).filter(row=>row.section==='decisions');
+    const folder = groupDecisionRows(25,decisions).find(entry=>entry.children);
+    assert.equal(folder.count,2);
+    const [title,first,second,child] = folder.children;
+    assert.deepEqual([title.id,first.id,second.id,child.id],[intro.id,files[1].id,files[0].id,'25:32:slides']);
+    assert.ok(first.ratificationIntro && isDecisionMaterial(first));
+    const pdf = prepareProgram(first,meeting);
+    assert.equal(pdf.src,files[1].src);
+    assert.deepEqual([pdf.agendaId,pdf.page,pdf.endPage],[25,9,10]);
+    assert.ok(showsQuorumFooter(pdf));
+    assert.equal(makeRundown({...meeting,id:26}).some(row=>row.ratificationIntro),false);
+    assert.equal(makeRundown({...meeting,items:[items[0]]},files).some(row=>row.ratificationIntro || row.custom),false);
 });
 
 test('only opening, agenda slides and voting/counting notices show live quorum', () => {

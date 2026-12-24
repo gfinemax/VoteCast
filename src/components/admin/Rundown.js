@@ -23,7 +23,7 @@ export default function Rundown({ meeting, rows, selected, work, live, connected
             node.scrollTop += box.top - bounds.top - bounds.height / 2;
         }
     },[live?.id,meeting?.id]);
-    const current = selected?.agenda?.id ?? rows.find(r=>r.id===selected?.after)?.agenda?.id ?? work?.id;
+    const current = selected?.ratificationIntro ? null : selected?.agenda?.id ?? rows.find(r=>r.id===selected?.after)?.agenda?.id ?? work?.id;
     const liveRow = rows.find(row=>row.id===live?.id);
     const past = pastReportIds(rows,live?.id);
     const materials = new Map();
@@ -85,10 +85,11 @@ export default function Rundown({ meeting, rows, selected, work, live, connected
     function renderRow(row) {
         const item = row.agenda;
         const reportTitle = row.report && !row.custom && row.kind==='notice';
+        const intro = row.ratificationIntro && !row.custom;
         const isGroup = item && !row.custom && row.kind==='slides';
-        const files = materials.get(isGroup ? row.id : row.after);
+        const files = materials.get(isGroup || intro ? row.id : row.after);
         const material = isDecisionMaterial(row);
-        const addAfter = isGroup && !files ? row : material && row===files.at(-1) ? rows.find(r=>r.id===row.after) : null;
+        const addAfter = (isGroup || intro) && !files ? row : material && row===files.at(-1) ? rows.find(r=>r.id===row.after) : null;
         const isChild = item || (row.custom && rows.find(r=>r.id===row.after)?.agenda);
         const key = row.custom || row.report ? row.kind : row.id.split(':').at(-1);
         const Icon = material ? FileText : icons[key] || Megaphone;
@@ -112,7 +113,7 @@ export default function Rundown({ meeting, rows, selected, work, live, connected
                     {open?<ChevronDown size={15}/>:<ChevronRight size={15}/>}
                 </button>
             </div>}
-            {(!isChild || open) && <div className={'vc-cue '+(material?'vc-material ':'')+(isChild || row.report?'vc-child ':'')+(active?'vc-current':prepared?'vc-selected':past.has(row.report?.id)?'vc-past':'')}>
+            {(!isChild || open) && <div className={'vc-cue '+(material?'vc-material ':'')+(isChild || row.report || row.ratificationIntro?'vc-child ':'')+(active?'vc-current':prepared?'vc-selected':past.has(row.report?.id)?'vc-past':'')}>
                 <button className={'flex min-w-0 flex-1 text-left '+(attachment?'flex-col gap-1':'items-center gap-2.5')} onClick={()=>choose(row)} aria-pressed={prepared} title={row.label}>
                     {attachment ? <>
                         <span className="line-clamp-2 break-keep [overflow-wrap:anywhere]">{row.label}</span>
@@ -122,7 +123,7 @@ export default function Rundown({ meeting, rows, selected, work, live, connected
                         </span>
                     </> : <>
                         {row.kind==='result' && !item?.vote_snapshot ? <Lock size={15}/> : <Icon size={16}/>}
-                        <span className={row.report?'break-keep [overflow-wrap:anywhere]':'truncate'}>{reportTitle?'보고 제목':row.label}</span>
+                        <span className={row.report?'break-keep [overflow-wrap:anywhere]':'truncate'}>{reportTitle?'보고 제목':intro?'안건 설명':row.label}</span>
                         {status}
                     </>}
                 </button>
@@ -134,7 +135,7 @@ export default function Rundown({ meeting, rows, selected, work, live, connected
                         onClick={()=>reorder(row.id,1)}><ChevronDown size={16}/></button>
                 </div>}
             </div>}
-            {open && addAfter && addButton(addAfter)}
+            {(open || row.ratificationIntro) && addAfter && addButton(addAfter)}
         </div>;
     }
     return <aside className="vc-rundown">
