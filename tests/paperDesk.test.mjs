@@ -109,7 +109,7 @@ test('paper desk enforces both QR and signed-in admission rules and preserves le
 
     const dir = new URL('../supabase/migrations/', import.meta.url);
     await db.exec(await readFile(new URL('../create_written_votes_and_rpc.sql',import.meta.url),'utf8'));
-    for (const file of (await readdir(dir)).filter(f=>f.endsWith('.sql') && f<='20261224123950_delegate_aggregate_entry.sql').sort()) {
+    for (const file of (await readdir(dir)).filter(f=>f.endsWith('.sql') && f<='20261224124611_meeting_co_chair.sql').sort()) {
         if (file.startsWith('20261224095000')) {
             await db.exec(`
                 set test.role='admin';
@@ -209,7 +209,14 @@ test('paper desk enforces both QR and signed-in admission rules and preserves le
     await assert.rejects(returns(data),{code:'42501'});
     await db.exec("reset role; insert into votecast_private.count_panels(mid,mode,chair) values(25,'solo',md5('commission')::uuid)");
     await assume('commission');
+    assert.equal((await returns()).writable,true);
+    await db.exec(`reset role;
+        insert into auth.users(id,email,raw_app_meta_data) values(md5('additional')::uuid,'co@example.com','{"votecast_role":"commission"}');
+        update votecast_private.count_panels set co_chair=md5('additional')::uuid where mid=25;`);
+    await assume('commission');
+    await db.exec("set test.identity='additional'");
     const savedCheck=await returns(data);
+    await db.exec("reset test.identity");
     assert.deepEqual(savedCheck.received,data.received);
     assert.equal(savedCheck.stale,false);
     await assume('admin');

@@ -797,6 +797,7 @@ test('Supabase migration, role boundaries, atomic check-in, aggregate and frozen
     await db.exec(await readFile(new URL('../supabase/migrations/20261224001000_admission_history.sql',import.meta.url),'utf8'));
     await db.exec(await readFile(new URL('../supabase/migrations/20261224121758_aggregate_written_counts.sql',import.meta.url),'utf8'));
     await db.exec(await readFile(new URL('../supabase/migrations/20261224123950_delegate_aggregate_entry.sql',import.meta.url),'utf8'));
+    await db.exec(await readFile(new URL('../supabase/migrations/20261224124611_meeting_co_chair.sql',import.meta.url),'utf8'));
     await t.test('closed desks can prepare new QR devices without access until their own meeting opens',async()=>{
         const manage=async(action,account)=> (await db.query(
             'select public.votecast_desks($1,5,$2,$3,$4) as result',
@@ -1613,7 +1614,20 @@ test('Supabase migration, role boundaries, atomic check-in, aggregate and frozen
         assert.equal(first.chairSubmitted,true);
         assert.equal(first.matched,false);
         const check={original:true,witnessed:true,sequence:first.seq};
+        // An extra appointment keeps the primary chair's ledger, but confers no cross-meeting rights.
+        await db.exec("reset role; update votecast_private.count_panels set co_chair=md5('first')::uuid where mid=4100");
+        await assume('commission');
+        await db.exec("set test.identity='first'");
+        assert.equal((await rpc()).duty,'chair');
+        assert.equal((await rpc('status')).duty,'chair');
+        assert.equal((await rpc()).rows[4101].seq,first.seq);
+        assert.equal((await row("select public.votecast_count_sheet(4000,'status','{}') as b")).b.duty,'second');
+        await assert.rejects(submit(),/변경/);
         const corrected=(await submit(first.seq)).rows[4101];
+        await db.exec('reset test.identity');
+        assert.equal((await rpc()).duty,'chair');
+        assert.equal((await rpc()).rows[4101].seq,corrected.seq);
+        await assert.rejects(submit(first.seq),/변경/);
         await assert.rejects(decide(check),/현장 검산/);
         check.sequence=corrected.seq;
         await assert.rejects(decide(),/현장 검산/);
@@ -1623,7 +1637,9 @@ test('Supabase migration, role boundaries, atomic check-in, aggregate and frozen
         assert.equal((await rpc()).rows[4101].counts,null);
         await assert.rejects(decide(check),/위원장/);
         await assume('commission');
+        await db.exec("set test.identity='first'");
         await decide(check);
+        await db.exec('reset test.identity');
         const live=await row('select * from agendas where id=4101');
         assert.deepEqual(live.vote_snapshot.countReview,check);
         assert.equal(live.vote_snapshot.countMode,'solo');
@@ -1636,6 +1652,7 @@ test('Supabase migration, role boundaries, atomic check-in, aggregate and frozen
         await assert.rejects(document('certificate',paper),/위원장/);
         await assert.rejects(db.exec("update agendas set vote_snapshot=null,correction_reason='오류' where id=4101"),/위원장/);
         await assume('commission');
+        await db.exec("set test.identity='first'");
         assert.equal((await document('certificate',paper)).finalResults[0].final.yes,48);
         await assert.rejects(db.exec("update agendas set vote_snapshot=null where id=4101"),/사유/);
         await db.exec("update agendas set vote_snapshot=null,correction_reason='다시 검산' where id=4101");
@@ -1643,12 +1660,17 @@ test('Supabase migration, role boundaries, atomic check-in, aggregate and frozen
         assert.deepEqual(events.map(e=>e.duty),['cancel','confirm','chair','chair']);
         assert.deepEqual(events[1].details.review,check);
         assert.equal(events[0].details.reason,'다시 검산');
+        assert.equal(events[0].actor,'first@example.com');
+        assert.equal(events[1].actor,'first@example.com');
+        assert.equal(events[3].actor,'commission@example.com');
+        await db.exec('reset test.identity');
         const fresh=(await rpc()).rows[4101];
         assert.equal(fresh.chairSubmitted,false);
         await rpc('submit',{4101:{basis:fresh.basis,counts:{...onsite,...sheet}}});
         await assume('admin');
         const dual=await rpc('assign',{...ids,mode:'dual',generation:assignment.generation});
         assert.equal(dual.mode,'dual');
+        assert.equal(dual.assignment.coChair,null);
         assert.equal(dual.rows[4101].chairSubmitted,false);
         await assume('commission');
         await assert.rejects(submit(),/입력 위원/);
