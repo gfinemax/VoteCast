@@ -45,9 +45,9 @@ test('independent written and onsite checks never offset each other or turn blan
 });
 
 const separated={counts:null,stats:{...stats,aggregateWritten:true,fixedAttendanceCount:30,onsite:22,total:52}};
-function enter(item,key,value) {
+function enter(item,key,value,papers=false) {
     const next={basis:item.server.basis,seq:item.server.seq,...editCountField(item,key,value)};
-    return inspectCount(item.row,item.server,JSON.parse(JSON.stringify(next)),[]);
+    return inspectCount(item.row,item.server,JSON.parse(JSON.stringify(next)),[],null,papers);
 }
 
 test('regular ballots require both yes and no and calculate independent combined remainders',()=>{
@@ -65,10 +65,17 @@ test('regular ballots require both yes and no and calculate independent combined
     item=enter(item,'yes','15');
     assert.equal(item.values.abstain,3);
     assert.equal(item.values.invalid,0);
-    assert.equal(item.values.issued,undefined);
-    assert.equal(item.values.returned,undefined);
+    assert.equal(item.basisLabel,'현장 참석자');
+    assert.equal(item.values.issued,22);
+    assert.equal(item.values.returned,22);
+    assert.ok(item.submission);
+    item=enter(item,'returned','21');
+    assert.equal(item.values.abstain,2);
+    assert.equal(item.writtenOther,2);
+    assert.match(item.issue,/현장 참석자 대비 투표수 1표 부족/);
     assert.ok(!item.submission);
-    item=enter(enter(item,'issued','22'),'returned','21');
+    item=enter(item,'returned','');
+    assert.equal(item.values.abstain,'');
     assert.ok(!item.submission);
     item=enter(item,'returned','22');
     assert.deepEqual(item.submission.counts,{writtenYes:25,writtenNo:3,writtenInvalid:0,writtenAbstain:2,
@@ -89,6 +96,65 @@ test('regular ballots require both yes and no and calculate independent combined
     assert.equal(corrected.submission.counts.invalid,2);
     assert.equal(corrected.submission.counts.writtenInvalid,1);
     assert.equal(corrected.submission.counts.writtenAbstain,2);
+});
+
+test('only election and ratification rows use packet counts, with mail included once in a secret election',()=>{
+    const papers={ratification:20,unknown:1,election:17,electionUnknown:0,mail:5};
+    const source={...server,...separated};
+    const entry=(r,totals=papers)=>inspectCount(r,source,null,[r.agenda],null,totals);
+    for (const id of [26,27,28,29,30,46]) {
+        const item=entry({...row,id});
+        assert.equal(item.basisLabel,'현장 참석자');
+        assert.equal(item.values.issued,22);
+        assert.equal(item.values.returned,22);
+        assert.equal(item.reference,null);
+    }
+    for (let id=32;id<=45;id++) {
+        const item=entry({...row,id});
+        assert.equal(item.basisLabel,'배부');
+        assert.equal(item.values.issued,20);
+        assert.equal(item.values.returned,20);
+        assert.equal(item.reference.unknown,1);
+        assert.match(item.issue,/배부 20표/);
+    }
+    assert.equal(entry({...row,id:32},false).basisLabel,'현장 참석자');
+    const election={...row,isElection:true,id:50,type:'election'};
+    assert.equal(entry(election).values.issued,17);
+    const combined=entry({...election,agenda:{...row.agenda,secret_ballot:true}});
+    assert.equal(combined.basisLabel,'배부+우편');
+    assert.equal(combined.values.issued,22);
+    assert.equal(combined.values.returned,22);
+});
+
+test('live packet corrections update defaults, preserve manual votes and leave submitted and stale sheets alone',()=>{
+    const r={...row,id:32};
+    const source={...server,...separated};
+    const original={ratification:20,unknown:0};
+    const corrected={ratification:22,unknown:0};
+    const item=inspectCount(r,source,null,[],null,original);
+    let entry=enter(enter(item,'yes','15',original),'no','3',original);
+    assert.equal(entry.values.abstain,2);
+    assert.ok(!entry.submission);
+    const update=changes=>inspectCount(r,source,{...draft,...changes},[],null,corrected);
+    const changed=update({values:entry.values,autoReturned:entry.autoReturned});
+    assert.equal(changed.values.returned,22);
+    assert.equal(changed.values.abstain,4);
+    entry=enter(entry,'returned','19',original);
+    const manual=update({values:entry.values,autoReturned:entry.autoReturned});
+    assert.equal(manual.values.issued,22);
+    assert.equal(manual.values.returned,'19');
+    assert.equal(manual.values.abstain,1);
+    assert.ok(!manual.submission);
+    const stale=update({values:entry.values,autoReturned:true,basis:'stale'});
+    assert.equal(stale.values.issued,20);
+    assert.ok(!stale.submission);
+    const saved={...counts,issued:22,returned:22,yes:18,no:4,writtenYes:25,writtenNo:3,writtenInvalid:0,writtenAbstain:2};
+    const stored=inspectCount(r,{...source,counts:saved},null,[],null,original);
+    assert.equal(stored.values.issued,22);
+    assert.equal(stored.values.returned,22);
+    assert.equal(stored.decision,null);
+    const missing=inspectCount(r,source,{...draft,values:{...saved,issued:undefined}},[]);
+    assert.ok(!missing.submission);
 });
 
 test('excess invalid votes, blank choices and totals above attendance block submission',()=>{

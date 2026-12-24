@@ -4,6 +4,7 @@ import { useMemo, useState } from 'react';
 import { LayoutDashboard, Users, FilePenLine, ListChecks, FileCheck2, Printer, ChevronRight, LockKeyhole } from 'lucide-react';
 import { useStore } from '@/lib/store';
 import { isWrittenCountingOpen } from '@/lib/storeHelpers';
+import { usesPaperDesk, paperTotals } from '@/lib/paperIssue';
 import { writtenReport, writtenKey } from '@/lib/writtenCounting';
 import { buildTallyAudit, VOTE_CHOICE_LABELS } from '@/lib/tallyCalculations';
 import { meetingReportStats, quorumReport } from '@/lib/quorum';
@@ -38,7 +39,8 @@ function Matrix({report,open}) {
     </div>;
 }
 
-function WrittenSummary({meeting,board,open,errors}) {
+function WrittenSummary({meeting,board,open,errors,report}) {
+    const papers=usesPaperDesk(meeting.id) && paperTotals(report.byMember.values());
     const drafts=canEnter(board) ? readCountDrafts(countStorageKey(meeting.id,board)) : {};
     const show = v => v ? [v.yes,v.no,v.abstain].join(' / ') : '—';
     return <section>
@@ -51,7 +53,7 @@ function WrittenSummary({meeting,board,open,errors}) {
                 const server=board?.rows?.[a.id];
                 const item=server && inspectCount({id:a.id,type:a.type,agenda:a,frozen:!!s,fixed:s?.fixed,
                     onsite:s?.onsite,final:s?.votes,attendanceCount:s?.stats.total,result:s?.resultLabel},
-                    server,s?null:drafts[a.id],[],errors[a.id]);
+                    server,s?null:drafts[a.id],[],errors[a.id],papers);
                 const status=board?.unavailable?'조회 필요':item?.issue || item?.status || '조회 중';
                 return <tr key={a.id}>
                     <th><button onClick={()=>open(a)}>{a.title}</button></th>
@@ -249,7 +251,7 @@ export default function CommitteeDesk({meeting,work,status,live,online,collapsed
                 })}</div>
             </aside>
             <main className="cm-pane" key={work?.id}>{work ? <>
-                {report.aggregate && countStatus?.enabled && <WrittenSummary meeting={meeting} board={countStatus}
+                {report.aggregate && countStatus?.enabled && <WrittenSummary meeting={meeting} report={report} board={countStatus}
                     errors={ballotErrors} open={a=>navigate('entry',a)}/>}
                 {issue && !report.aggregate && !work.secret_ballot && work.type!=='election' && <button className="cm-btn" onClick={()=>navigate('count',work)}>서면 원본 확인 <ChevronRight size={16}/></button>}
                 {countStatus?.enabled ?

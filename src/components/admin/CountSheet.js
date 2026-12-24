@@ -233,8 +233,8 @@ function MeetingCountSheet({mid,onBoard,focusId}) {
             {!board?.enabled && <>
                 <span>직접 {stats.direct} · 대리 {stats.proxy} · 서면 {stats.written}</span>
                 <b>일반 출석 {stats.total}명　선거 참여 {stats.election}명</b>
-                {papers && <span>현장 교부　선거 {papers.election}부 · 제7호 추인 {papers.ratification}부
-                    {!!papers.electionUnknown && ' · 선거 교부 확인 필요 '+papers.electionUnknown+'명'}
+                {papers && <span>현장 배부　제6호 선거 {papers.election}부 · 제7호 추인 {papers.ratification}부
+                    {!!papers.electionUnknown && ' · 선거 배부 확인 필요 '+papers.electionUnknown+'명'}
                     {!!papers.unknown && ' · 추인 미확인 '+papers.unknown+'명'}</span>}
             </>}
             {state.role==='admin' && <a className="inline-flex items-center gap-2 rounded-lg border border-amber-400 bg-amber-50 px-3 py-2 font-bold text-amber-950 hover:bg-amber-100"

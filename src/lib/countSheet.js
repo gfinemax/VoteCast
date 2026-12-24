@@ -1,8 +1,9 @@
 import { buildDefaultDeclaration, calculateAgendaPass } from './voteCalculations.js';
 import { getElectionResultLabel, getElectionRule } from './electionRules.js';
+import { paperReference, ratificationAgenda } from './paperIssue.js';
 import { configuredRule, evaluateQuorum } from './quorum.js';
 
-export const columns = { issued:'교부', returned:'회수', yes:'찬성', no:'반대', abstain:'기권·무효', invalid:'중 무효' };
+export const columns = { issued:'기준', returned:'투표수', yes:'찬성', no:'반대', abstain:'기권·무효', invalid:'중 무효' };
 export const writtenColumns = {writtenYes:'찬성',writtenNo:'반대',writtenInvalid:'무효',writtenAbstain:'기권'};
 export const duties = { first:'1차 입력', second:'독립 검산', chair:'위원장', admin:'관리자', observer:'참관',
     assign:'담당자 배정', confirm:'최종 확정', cancel:'확정 취소', broadcast:'결과 송출' };
@@ -73,6 +74,10 @@ function remainder(target,yes,no) {
         ? Math.max(0,target-Number(yes)-Number(no)) : null;
 }
 
+function onsiteRemainder(values) {
+    return numeric(values.returned) ? remainder(Number(values.returned),values.yes,values.no) ?? '' : '';
+}
+
 // Written abstentions exclude invalid votes in the RPC. Onsite abstentions
 // include them. Keep both formats intact and never infer the opposition count.
 export function editCountField(item,key,value) {
@@ -84,11 +89,11 @@ export function editCountField(item,key,value) {
         values.writtenAbstain=rest==null || !numeric(values.writtenInvalid)
             ? '' : Math.max(0,rest-Number(values.writtenInvalid));
     }
-    if (regular && ['yes','no','invalid'].includes(key)) {
+    if (regular && ['returned','yes','no','invalid'].includes(key)) {
         values.invalid ??= 0;
-        values.abstain=remainder(stats.onsite,values.yes,values.no) ?? '';
+        values.abstain=onsiteRemainder(values);
     }
-    return {values};
+    return {values,autoReturned:key!=='returned' && item.autoReturned};
 }
 
 export function writtenBreakdown(snapshot) {
@@ -101,7 +106,9 @@ export function countDifference(diff) {
     return diff==null?'입력 필요':diff===0?'일치':Math.abs(diff)+'표 '+(diff<0?'부족':'초과');
 }
 
-export function inspectCount(row, server, draft, elections, sourceError) {
+// Only the entry grid supplies paper totals (false for meetings without a
+// paper desk). Raw submissions and snapshots must be checked as recorded.
+export function inspectCount(row, server, draft, elections, sourceError, papers) {
     const { agenda, frozen, isElection } = row;
     const stats = frozen ? agenda.vote_snapshot.stats : server.stats;
     const regular = !isElection && !agenda.secret_ballot;
@@ -109,7 +116,13 @@ export function inspectCount(row, server, draft, elections, sourceError) {
     const stale = !frozen && draft && (draft.basis !== server.basis || draft.seq !== server.seq);
     const raw = frozen ? { ...row.onsite, ...agenda.vote_snapshot.sheet, ...writtenBreakdown(agenda.vote_snapshot) }
         : draft?.values || server.counts || {};
-    const values = regular ? {...raw} : raw;
+    const reference=paperReference(row,papers);
+    const paperBased=papers && (isElection || ratificationAgenda(row.id));
+    const basisLabel=paperBased ? (isElection && agenda.secret_ballot ? '배부+우편' : '배부')
+        : agenda.secret_ballot ? '통합 대상' : isElection ? '현장 선거인' : '현장 참석자';
+    const liveEntry=!frozen && !stale && (draft ? papers!==undefined : !server.counts);
+    const values = regular || liveEntry ? {...raw} : raw;
+    const autoReturned=draft?.autoReturned ?? (raw.returned==null || raw.returned==='');
     // Recover the old four-field draft without treating an auto-filled
     // opposition count as an explicit entry in the new form.
     if (regular && !frozen && draft) {
@@ -123,6 +136,14 @@ export function inspectCount(row, server, draft, elections, sourceError) {
             values.abstain='';
         }
         if (aggregate && draft.autoKeys?.includes('writtenNo')) values.writtenNo='';
+    }
+    if (liveEntry) {
+        values.issued=reference?.issued ?? stats.onsite;
+        if (autoReturned) {
+            values.returned=values.issued;
+            if (regular && raw.returned!==values.returned && numeric(values.yes) && numeric(values.no))
+                values.abstain=onsiteRemainder(values);
+        }
     }
     if (aggregate && numeric(raw.writtenInvalid) && raw.writtenAbstain==null) values.writtenAbstain=0;
     const writtenOther=aggregate ? remainder(stats.fixedAttendanceCount,values.writtenYes,values.writtenNo) : null;
@@ -144,17 +165,20 @@ export function inspectCount(row, server, draft, elections, sourceError) {
         choices.some(k=>fixed[k]!==0) || !stats.complete || sourceError);
     const votes = frozen ? row.final : counts && !invalidOverflow && !inconsistent && Object.fromEntries(choices.map(k => [k,counts[k]+fixed[k]]));
     const diff = votes && choices.reduce((sum,k)=>sum+votes[k],0)-total;
+    const countWarning = reference && reference.issued!==stats.onsite
+        ? basisLabel+' '+reference.issued+'표 · 대상 '+stats.onsite+'표 불일치'
+        : numeric(values.issued) && numeric(values.returned) && Number(values.issued)!==Number(values.returned)
+            ? basisLabel+' 대비 투표수 '+countDifference(Number(values.returned)-Number(values.issued)) : '';
     const formatError = invalidOverflow ? '서면 무효표 수 초과'
         : aggregate && writtenDiff!==0 ? '서면 '+countDifference(writtenDiff)
         : aggregate && onsiteDiff!==null && onsiteDiff!==0 ? '현장 '+countDifference(onsiteDiff)
         : !counts ? '입력 필요' : counts.invalid>counts.abstain ? '무효 수 초과'
-        : counts.issued!==counts.returned ? '교부·회수 불일치'
         : counts.returned!==stats.onsite || counts.yes+counts.no+counts.abstain!==counts.returned ?
             (agenda.secret_ballot?'통합 개표 합계 불일치':'현장 합계 불일치') : '';
     const sourceIssue = inconsistent ? '비밀투표 참여 인원과 기명 응답 유무를 확인하세요.' :
         !stats.complete || sourceError ? (isElection?'우편':'서면')+' 원본 확인' : '';
     const outdated = server.revision!==agenda.vote_revision;
-    const issue = frozen ? '' : outdated ? '동기화 대기' : stale || (!draft && server.needsRecheck) ? '변경된 자료 확인' : sourceIssue ||
+    const issue = frozen ? '' : outdated ? '동기화 대기' : stale || (!draft && server.needsRecheck) ? '변경된 자료 확인' : sourceIssue || countWarning ||
         (!server.quorum ? '정족수 미달' : (counts || draft) && formatError) || (diff ? '합계 불일치' : '');
     const status = frozen ? server.published ? '송출 완료' : '최종 확정'
         : draft ? '입력 중' : server.chairSubmitted ? '현장 검산 대기' : server.matched ? '검산 완료'
@@ -165,7 +189,7 @@ export function inspectCount(row, server, draft, elections, sourceError) {
     const passed = votes && calculateAgendaPass(votes.yes,total,special);
     const resultLabel = frozen ? row.result : !votes || issue ? '' : isElection
         ? getElectionResultLabel(agenda,votes.yes,total,elections) : passed ? '가결' : '부결';
-    const submission = draft && !stale && !outdated && !inconsistent && !formatError && !frozen &&
+    const submission = draft && !stale && !outdated && !inconsistent && !countWarning && !formatError && !frozen &&
         (!aggregate || (!sourceIssue && stats.onsite+stats.fixedAttendanceCount===total)) &&
         {basis:server.basis,seq:server.seq,counts:aggregate?{...counts,...written}:counts};
     let decision = null;
@@ -182,5 +206,5 @@ export function inspectCount(row, server, draft, elections, sourceError) {
                 totalMembers:stats.totalMembers, writtenInvalid, declaration,
                 result:contest?'PENDING':passed?'PASSED':'FAILED',resultLabel,resultReason:'',timestamp:new Date().toISOString() } };
     }
-    return {row,server,stats,fixed,total,values,writtenOther,regular,aggregate,writtenDiff,onsiteDiff,votes,diff,status,issue,stale,submission,decision,resultLabel,contest};
+    return {row,server,stats,fixed,total,values,autoReturned,basisLabel,reference,countWarning,writtenOther,regular,aggregate,writtenDiff,onsiteDiff,votes,diff,status,issue,stale,submission,decision,resultLabel,contest};
 }

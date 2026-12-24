@@ -85,8 +85,9 @@
 .cs-onsite {background:#eaf8f3;color:#046347}
 .cs-regular {min-width:0}
 .cs-regular .cs-three {grid-template-columns:repeat(3,minmax(0,1fr))}
-.cs-regular .cs-five {grid-template-columns:repeat(4,minmax(0,1fr)) minmax(96px,1.25fr)}
+.cs-regular .cs-five {grid-template-columns:minmax(72px,1.2fr) repeat(3,minmax(0,1fr)) minmax(96px,1.25fr)}
 .cs-balance output {display:grid; place-items:center; min-height:44px; border-radius:7px; background:#ffffff90; color:#164788; font-size:17px; font-weight:700}
+.cs-basis output {background:#f1f5f9; color:#334969}
 .cs-onsite .cs-balance output {color:#046347}
 .cs-breakdown {display:flex; align-items:center; justify-content:flex-end; gap:6px; margin-top:5px}
 .cs-breakdown button {padding:4px 7px; font-size:13px; background:transparent; border-color:transparent}
@@ -95,7 +96,7 @@
 @container (max-width:510px) {
     .cs-regular .cs-five {grid-template-columns:repeat(6,minmax(0,1fr))}
     .cs-five > * {grid-column:span 2}
-    .cs-five > label:nth-child(-n+2) {grid-column:span 3}
+    .cs-five > :nth-child(-n+2) {grid-column:span 3}
 }
 .cs-subtotal {display:flex;justify-content:space-between;flex-wrap:wrap;gap:5px;margin-bottom:5px;font-size:14px}
 .cs-subtotal span {color:#943908;font-weight:650}
