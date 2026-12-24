@@ -710,6 +710,12 @@ function AgendaGroup({
                                                 <button
                                                     onClick={(e) => {
                                                         e.stopPropagation();
+                                                        if (admissionStatus === 'open') {
+                                                            actions.setMeetingAdmissionStatus(group.folder.id, 'closed').then(result => {
+                                                                if (result === false) alert('접수 상태를 확인하지 못했습니다. 새로고침 후 다시 시도하세요.');
+                                                            });
+                                                            return;
+                                                        }
                                                         setConfirmModal({
                                                             isOpen: true,
                                                             title: "접수 마감",

@@ -1,0 +1,50 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { admissionReview, compareReturn, stageProgress, writtenProgress } from '../src/lib/committeeProgress.js';
+import { writtenReport } from '../src/lib/writtenCounting.js';
+
+const meeting={id:25,title:'총회',type:'folder',order_index:1,items:[
+    {id:26,type:'majority',title:'일반',order_index:2},
+    {id:27,type:'twoThirds',title:'제1호 조합규약 변경의 건',order_index:3},
+    {id:50,type:'election',title:'선거',order_index:4,secret_ballot:true}
+]};
+const attendance=['written','written','written','written','direct','proxy',null].map((type,i)=>({
+    id:i+1,meeting_id:25,member_id:i+1,type,has_election:i===4 || i===6,ballot_issued:false,ratification_issued:i===5?false:null
+}));
+const writtenVotes=[[1,26,'yes'],[1,27,'invalid'],[2,26,'abstain'],[3,26,'hold']].map(([member_id,agenda_id,choice],i)=>({
+    id:i+1,member_id,agenda_id,choice,meeting_id:25
+}));
+const state={attendance,writtenVotes,agendas:[meeting,...meeting.items],members:attendance.map(r=>({id:r.id})),voteData:{}};
+const report=writtenReport(state,25);
+
+test('member progress separates held, untouched, partial and complete ballots',()=>{
+    assert.deepEqual([1,2,3,4].map(id=>writtenProgress(report,id).kind),['complete','partial','hold','empty']);
+    assert.equal(writtenProgress(report,5),null);
+    assert.equal(report.remaining,5);
+    const states=stageProgress(meeting,report,'open',{enabled:true,rows:{26:{chairSubmitted:true}},mode:'solo'});
+    assert.equal(states.count,'3명 남음');
+    assert.equal(states.entry,'2건 남음');
+    assert.equal(states.verify,'3건 남음');
+    assert.equal(states.certificate,'성원 보고 대기');
+});
+
+test('review counts conflicted members once and excludes unrelated mail, meetings and remote-only attendance',()=>{
+    const other={member_id:5,agenda_id:50,meeting_id:1};
+    const {quorum,checks,papers}=admissionReview(meeting,report,attendance,[other]);
+    assert.equal(quorum.q.included,6);
+    assert.equal(quorum.rows[2].label,'규약 변경');
+    assert.equal(papers.mail,1);
+    assert.deepEqual(checks.map(c=>c[2]),[true,false,true,false,false]);
+    const conflict={...other,meeting_id:25};
+    const combined=admissionReview(meeting,report,[...attendance,attendance[4]],[conflict,conflict]);
+    assert.equal(combined.checks[2][1],'1명');
+});
+
+test('a blank or unverified amount never becomes an exact match, and excess has a sign',()=>{
+    assert.equal(compareReturn(0,0,'').matched,false);
+    assert.equal(compareReturn(0,0,'0').matched,true);
+    assert.equal(compareReturn(0,1,0).diff,null);
+    assert.equal(compareReturn(5,0,'2').diff,-3);
+    assert.equal(compareReturn(2,0,5).diff,3);
+    assert.equal(compareReturn(1,0,'-1').matched,false);
+});

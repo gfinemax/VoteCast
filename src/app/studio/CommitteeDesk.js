@@ -1,7 +1,7 @@
 'use client';
 
 import { useMemo, useState } from 'react';
-import { Users, FilePenLine, ListChecks, FileCheck2, Printer, ChevronRight, LockKeyhole } from 'lucide-react';
+import { LayoutDashboard, Users, FilePenLine, ListChecks, FileCheck2, Printer, ChevronRight, LockKeyhole } from 'lucide-react';
 import { useStore } from '@/lib/store';
 import { isWrittenCountingOpen } from '@/lib/storeHelpers';
 import { writtenReport, writtenKey } from '@/lib/writtenCounting';
@@ -14,9 +14,12 @@ import CountSheet, { useCountStatus } from '@/components/admin/CountSheet';
 import { canDecide } from '@/lib/countSheet';
 import { WrittenDialog } from '@/components/admin/WrittenAdmission';
 import CommitteePrint, { koreanTime } from './CommitteePrint';
+import { stageProgress } from '@/lib/committeeProgress';
+import CommitteeOverview from './CommitteeOverview';
 import './committee.css';
 
 const tabs = [
+    ['overview','종합 현황',LayoutDashboard],
     ['register','접수·성원',Users],['count','서면 개표',FilePenLine],
     ['entry','개표 집계 입력',ListChecks],
     ['verify','안건 검산·확정',ListChecks],['certificate','선관위 확인서',FileCheck2]
@@ -101,7 +104,9 @@ export default function CommitteeDesk({meeting,work,status,live,online,collapsed
     const {state,actions}=useStore();
     const {agendas,attendance,members,writtenVotes,voteData,ballotErrors,dataConnectionError}=state;
     const [chosenTab,setTab]=useState(null);
-    const countStatus=useCountStatus(meeting?.id,chosenTab || 'start');
+    const countStatus=useCountStatus(meeting?.id,chosenTab || 'start',true);
+    const [liveBoard,setLiveBoard]=useState(null);
+    const [member,setMember]=useState(null);
     const tab=chosenTab || (countStatus?.duty==='chair'?'entry':'register');
     const [column,setColumn]=useState(null);
     const [matrix,setMatrix]=useState(false);
@@ -122,9 +127,13 @@ export default function CommitteeDesk({meeting,work,status,live,online,collapsed
     const counting=isWrittenCountingOpen(voteData,meeting.id,state.activeMeetingId);
     const busy=saving || !!dataConnectionError;
     const selected=meeting.items.filter(a=>a.vote_snapshot && picked.includes(decisionKey(a)));
-    function navigate(next,agenda=null,showMatrix=false) {
+    const stages=stageProgress(meeting,report,status,tab==='entry' && liveBoard ? liveBoard : countStatus,opening,certificate,voteData.electionReviews?.[meeting.id]);
+    function openWritten(row) {
+        navigate('count',null,false,{id:row.id,label:row.label});
+    }
+    function navigate(next,agenda=null,showMatrix=false,person=null) {
         if (saving || voteControl.current?.canLeave()===false) return;
-        setTab(next); setColumn(agenda); setMatrix(showMatrix); setNotice(''); setError('');
+        setTab(next); setMember(person); setColumn(agenda); setMatrix(showMatrix); setNotice(''); setError('');
     }
     async function save(action,data) {
         if (busy || (data.previous && !confirm('저장된 문서를 새 확정본으로 교체할까요?'))) return;
@@ -140,7 +149,9 @@ export default function CommitteeDesk({meeting,work,status,live,online,collapsed
     const versionReady=Object.hasOwn(meeting,'secret_ballot');
     return <div className={'cm-desk'+(collapsed?' cm-collapse':'')}>
         <nav className="cm-tabs" aria-label="선관위 업무">
-            {tabs.map(([key,title,Icon])=><button key={key} aria-pressed={key===tab} onClick={()=>{if (tab!==key) navigate(key);}}><Icon size={19}/>{title}</button>)}
+            {tabs.map(([key,title,Icon],i)=><button key={key} aria-pressed={key===tab} onClick={()=>{if (tab!==key) navigate(key);}}>
+                <Icon size={18}/><span>{title}<span className="cm-stage">{i?i+'단계 · '+stages[key]:'성원 · 용지 대조'}</span></span>
+            </button>)}
             <small title={live.title}>{online?'송출 중 · '+(live.title || '대기'):'송출 연결 대기'}</small>
         </nav>
         <div className="cm-bar">
@@ -156,7 +167,8 @@ export default function CommitteeDesk({meeting,work,status,live,online,collapsed
         </div>
         {error && <p role="alert">{error}</p>}
         {notice && <p role="status">{notice}</p>}
-        {tab==='entry' ? <CountSheet mid={meeting.id}/> :
+        {tab==='overview' ? <CommitteeOverview {...{meeting,report,state,status,navigate,openWritten}} control={voteControl}/> :
+        tab==='entry' ? <CountSheet mid={meeting.id} onBoard={setLiveBoard}/> :
         !versionReady ? <p role="alert">선관위 데이터베이스 업데이트가 필요합니다. 20261218103000 마이그레이션 적용 후 새로고침하세요.</p> :
         tab==='certificate' && countStatus?.enabled && !canDecide(countStatus) ?
             <p className="cm-help">이 총회의 확인서 발급은 {countStatus.mode==='solo'?'배정된 위원장이':'위원장과 관리자가'} 담당합니다.</p> :
@@ -190,7 +202,7 @@ export default function CommitteeDesk({meeting,work,status,live,online,collapsed
                 </footer>
             </> : <p>왼쪽에서 안건을 선택하세요.</p>}</main>
         </div> : matrix ? <Matrix report={report} open={a=>navigate('count',a)}/> :
-        <WrittenDialog key={meeting.id+':'+tab+':'+column?.id} ref={voteControl} inline view={tab} initialAgenda={column} {...{meeting,report,counting,print}}
+        <WrittenDialog key={meeting.id+':'+tab+':'+column?.id} ref={voteControl} inline view={tab} initialAgenda={column} initialMember={member} {...{meeting,report,counting,print,openWritten}}
             canManage={state.role==='admin' || countStatus?.duty==='chair'}
             admission={status==='open' && state.activeMeetingId===meeting.id}/>}
         {request && <CommitteePrint meeting={meeting} request={request} close={()=>print(null)}/>}

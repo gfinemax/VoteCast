@@ -18,18 +18,24 @@ async function request(mid, action='read', data={}) {
     return result.data;
 }
 
-export function useCountStatus(mid,tab) {
+export function useCountStatus(mid,tab,progress=false) {
     const [status,setStatus]=useState(null);
     useEffect(()=>{
-        if (!mid || !['start','register','verify','certificate','manual'].includes(tab)) return;
-        let cancelled=false;
-        request(mid,'status').then(data=>{
-            if (!cancelled) setStatus({mid,...data});
-        }).catch(()=>{
-            if (!cancelled) setStatus({mid,enabled:false});
-        });
-        return ()=>{ cancelled=true; };
-    },[mid,tab]);
+        if (!mid || (progress ? tab==='entry' : !['start','register','verify','certificate','manual'].includes(tab))) return;
+        let cancelled=false,timer;
+        async function load() {
+            try {
+                const data=await request(mid,progress?'read':'status');
+                if (!cancelled) setStatus({mid,...data});
+            } catch {
+                if (!cancelled) setStatus(prev=>({...((prev?.mid===mid && prev) || {mid,enabled:false}),unavailable:true}));
+            } finally {
+                if (progress && !cancelled) timer=setTimeout(load,15000);
+            }
+        }
+        load();
+        return ()=>{ cancelled=true; clearTimeout(timer); };
+    },[mid,tab,progress]);
     return status?.mid===mid ? status : null;
 }
 
@@ -106,11 +112,11 @@ function Assignment({board,names,save,busy,directoryVersion,reloadDirectory}) {
     </details>;
 }
 
-export default function CountSheet({mid}) {
-    return <MeetingCountSheet key={mid} mid={mid}/>;
+export default function CountSheet({mid,onBoard}) {
+    return <MeetingCountSheet key={mid} mid={mid} onBoard={onBoard}/>;
 }
 
-function MeetingCountSheet({mid}) {
+function MeetingCountSheet({mid,onBoard}) {
     const {state,actions}=useStore();
     const {agendas,members,attendance,writtenVotes,mailElectionVotes,voteData,dataConnectionError}=state;
     const audit=useMemo(()=>buildTallyAudit({meetingId:mid,agendas,members,attendance,writtenVotes,mailElectionVotes,
@@ -118,6 +124,7 @@ function MeetingCountSheet({mid}) {
     [mid,agendas,members,attendance,writtenVotes,mailElectionVotes,voteData]);
     const admissionStatus=getMeetingAdmissionStatus(voteData,mid);
     const [board,setBoard]=useState(null);
+    useEffect(()=>{if (board) onBoard?.(board);},[board,onBoard]);
     const [directoryVersion,setDirectoryVersion]=useState(0);
     const reloadDirectory=useCallback(()=>setDirectoryVersion(v=>v+1),[]);
     const [error,setError]=useState('');

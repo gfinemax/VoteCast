@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useState, useEffect, useRef, createContext, useContext } from 'react';
+import AdmissionCloseReview from '@/components/admin/AdmissionCloseReview';
 import { programSettings } from './broadcast';
 import { announceAttendance } from './attendanceSignals';
 import { configuredRule, evaluateQuorum } from './quorum';
@@ -115,6 +116,8 @@ export function DeskSessionProvider({ value, children }) {
 // Provider Component
 export function StoreProvider({ children, role }) {
     const [state, setState] = useState(INITIAL_DATA);
+    const [closeReview,setCloseReview]=useState(null);
+    const reviewing=useRef(false);
     const [isInitialized, setIsInitialized] = useState(false);
     const isReorderingAgendasRef = useRef(false);
     const stateRef = useRef(state);
@@ -422,8 +425,20 @@ export function StoreProvider({ children, role }) {
 
         // Global Admission Control (Admin Only)
         setMeetingAdmissionStatus: async (meetingId, status) => {
-            // status: 'idle' | 'open' | 'closed'
-            if (!meetingId) return;
+            // Include the implicit close when opening a different meeting.
+            if (!meetingId || reviewing.current) return null;
+            const before=stateRef.current;
+            const closing=status==='open' ? before.activeMeetingId : meetingId;
+            if (closing && (status!=='open' || closing!==meetingId)
+                && before.voteData.meetingAdmissionStatus?.[closing]==='open') {
+                reviewing.current=true;
+                try {
+                    if (!await refreshBallots()) return false;
+                    const approved=await new Promise(resolve=>setCloseReview({mid:closing,resolve}));
+                    if (!approved || stateRef.current.activeMeetingId!==before.activeMeetingId ||
+                        stateRef.current.voteData.meetingAdmissionStatus?.[closing]!=='open') return null;
+                } finally { setCloseReview(null); reviewing.current=false; }
+            }
 
             const currentVoteData = stateRef.current.voteData || {};
             if (status === 'open') {
@@ -1119,6 +1134,7 @@ export function StoreProvider({ children, role }) {
     if (!isInitialized) return <div className="p-8 text-center">{state.dataConnectionError || '총회 자료를 확인하고 있습니다…'}</div>;
     return (
         <StoreContext.Provider value={{ state: { ...state, ...resolved, role, dataConnectionError: syncNotice || state.dataConnectionError }, actions }}>
+            {closeReview && <AdmissionCloseReview {...closeReview} state={state} disconnected={syncNotice || state.dataConnectionError}/>}
             {state.saveWarning && <button className="fixed top-0 inset-x-0 z-[200] bg-rose-700 text-white p-3" onClick={() => setState(prev => ({ ...prev, saveWarning: null }))}>{state.saveWarning} ×</button>}
             {children}
         </StoreContext.Provider>

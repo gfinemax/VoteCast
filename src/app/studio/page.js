@@ -129,12 +129,13 @@ export default function StudioPage() {
     const changeAdmission = async () => {
         const opening = status !== 'open';
         const other=groups.find(g=>g.id===activeMeetingId && g.id!==meeting.id);
-        const message = opening ? '총회 접수를 시작할까요?' + (other ? ' 기존 접수가 마감됩니다. '+other.title:'')
-            : '출석 접수를 마감할까요? 서면 개표와 송출 상태는 유지됩니다.';
-        if (!confirm(meeting.title+'\n'+message)) return;
+        const message = '총회 접수를 시작할까요?' + (other ? ' 기존 접수가 마감됩니다. '+other.title:'');
+        if (opening && !confirm(meeting.title+'\n'+message)) return;
         setSaving(true);
         try {
-            if (!await actions.setMeetingAdmissionStatus(meeting.id,opening?'open':'closed')) {
+            const saved=await actions.setMeetingAdmissionStatus(meeting.id,opening?'open':'closed');
+            if (saved===null) return;
+            if (!saved) {
                 setError('접수 상태를 저장하지 못했습니다. 연결을 확인하세요.');
                 return;
             }

@@ -109,7 +109,7 @@ test('paper desk enforces both QR and signed-in admission rules and preserves le
 
     const dir = new URL('../supabase/migrations/', import.meta.url);
     await db.exec(await readFile(new URL('../create_written_votes_and_rpc.sql',import.meta.url),'utf8'));
-    for (const file of (await readdir(dir)).filter(f=>f.endsWith('.sql') && f<='20261224095000_desk_paper_issue.sql').sort()) {
+    for (const file of (await readdir(dir)).filter(f=>f.endsWith('.sql') && f<='20261224102500_committee_paper_returns.sql').sort()) {
         if (file.startsWith('20261224095000')) {
             await db.exec(`
                 set test.role='admin';
@@ -188,6 +188,42 @@ test('paper desk enforces both QR and signed-in admission rules and preserves le
     await admit(5,null,false,null,{mode:'cancel',id:saved.id,reason:'returned'});
     assert.equal(await lookup(5),undefined);
     assert.equal((await lookup(4)).has_election,true);
+    const returns=async(save=null,mid=25)=>(await row('select public.votecast_paper_check($1,$2) as result',
+        [mid,save?JSON.stringify(save):null])).result;
+    const prior=(await db.query('select * from attendance order by id')).rows;
+    const original=await returns();
+    assert.equal(original.writable,true);
+    assert.deepEqual(original.totals,paperTotals(prior));
+    assert.equal(original.received,null);
+    const data={seq:original.seq,basis:original.basis,received:{election:0,mail:1,ratification:2}};
+    await assert.rejects(returns(null,1),{code:'42501'});
+    await assert.rejects(returns({...data,received:{mail:1}}),/정수/);
+    await assert.rejects(returns({...data,received:{...data.received,election:-1}}),/정수/);
+    await assert.rejects(returns({...data,received:{...data.received,other:1}}),/종류/);
+    await assume('checkin');
+    await assert.rejects(returns(),{code:'42501'});
+    await db.exec('set role anon');
+    await assert.rejects(returns(),{code:'42501'});
+    await assume('commission');
+    assert.equal((await returns()).writable,false);
+    await assert.rejects(returns(data),{code:'42501'});
+    await db.exec("reset role; insert into votecast_private.count_panels(mid,mode,chair) values(25,'solo',md5('commission')::uuid)");
+    await assume('commission');
+    const savedCheck=await returns(data);
+    assert.deepEqual(savedCheck.received,data.received);
+    assert.equal(savedCheck.stale,false);
+    await assume('admin');
+    await assert.rejects(returns(data),{code:'VC001'});
+    assert.deepEqual((await db.query('select * from attendance order by id')).rows,prior);
+    await admit(6,'direct',true,true);
+    const changed=await returns();
+    assert.equal(changed.stale,true);
+    await assert.rejects(returns({...data,seq:savedCheck.seq}),{code:'VC001'});
+    await db.exec("update system_settings set vote_data=jsonb_set(vote_data,'{meetingAdmissionStatus,25}','\"closed\"') where id=1");
+    assert.equal((await returns({...data,seq:changed.seq,basis:changed.basis})).stale,false);
+    await db.exec(`reset role; update system_settings set vote_data=vote_data || '{"meetingDataVersions":{"25":"reset"}}' where id=1`);
+    await assume('admin');
+    assert.equal((await returns()).received,null);
     await db.exec("update system_settings set active_meeting_id=1 where id=1");
     await assume('checkin');
     await row("select public.votecast_admit('new',1,2,'direct',true,false)");

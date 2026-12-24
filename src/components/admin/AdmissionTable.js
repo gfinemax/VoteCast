@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from 'react';
 import { Ban, CircleCheck, CircleHelp, Check, CircleAlert, CircleDashed, ClipboardCheck, FilePenLine, List, Mail, TriangleAlert, UserRoundCheck, UsersRound, Vote } from 'lucide-react';
+import { writtenProgress } from '@/lib/committeeProgress';
 import { usesPaperDesk, paperTotals, paperRoster, onsite, issuedLabel, paperCorrection } from '@/lib/paperIssue';
 import { useStore } from '@/lib/store';
 import { supabase } from '@/lib/supabase';
@@ -286,10 +287,10 @@ function PaperSummary({papers,counts,filter,select}) {
 }
 
 function WrittenProgress({report,id}) {
-    if (!report.items.length) return null;
-    const pending=report.pending.get(id);
-    return pending===0 ? <span className="cm-paper-complete"><Check size={14} aria-hidden="true"/>개표 완료</span> :
-        <small className="cm-warn">미입력·보류 {pending}건</small>;
+    const progress=writtenProgress(report,id);
+    return progress && <small className="cm-written-state" data-progress={progress.kind}>
+        {progress.label}{progress.pending>0 && ' '+progress.pending+'건'}
+    </small>;
 }
 
 function useNewAdmissions(byMember) {
@@ -309,7 +310,7 @@ function useNewAdmissions(byMember) {
     return body;
 }
 
-export default function AdmissionTable({rows,admissions,filter,setFilter,meeting,report,admission,blocked,canManage,done,print}) {
+export default function AdmissionTable({rows,admissions,filter,setFilter,meeting,report,admission,blocked,canManage,done,print,openWritten}) {
     const body=useNewAdmissions(report.byMember);
     const [quick,setQuick]=useState(false);
     const [paperFilter,setPaperFilter]=useState('전체');
@@ -367,9 +368,11 @@ export default function AdmissionTable({rows,admissions,filter,setFilter,meeting
                 const e=latest.get(String(r.record?.id));
                 const Icon=markers[r.category];
                 return <tr key={r.id} data-kind={r.category} data-member={r.id}>
-                    <th scope="row"><span className="cm-member-name">
-                        {r.category!=='unregistered' && <Icon size={17} aria-hidden="true"/>}{r.label}
-                    </span></th>
+                    <th scope="row">{r.type==='written' && openWritten && report.items.length ?
+                        <button className="cm-member-name underline underline-offset-4" title="조합원별 서면 개표 열기"
+                            onClick={()=>openWritten(r)}><Icon size={17} aria-hidden="true"/>{r.label}</button> :
+                        <span className="cm-member-name">{r.category!=='unregistered' && <Icon size={17} aria-hidden="true"/>}{r.label}</span>}
+                    </th>
                     <td data-column="참석 유형">{r.type==='none' ? (r.record?'미참석':'미접수') : <span className="cm-type-badge">{generalLabels[r.type]}</span>}
                         {r.type==='written' && <WrittenProgress report={report} id={r.id}/>}</td>
                     <td data-column="대리인 성명">{r.proxy || (!r.issue && '—')}{r.issue && <strong className="text-red-700">{r.issue}</strong>}</td>

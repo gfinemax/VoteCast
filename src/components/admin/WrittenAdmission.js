@@ -7,6 +7,7 @@ import { getMeetingAdmissionStatus, isWrittenCountingOpen } from '@/lib/storeHel
 import { meetingReportStats, quorumReport } from '@/lib/quorum';
 import { fillWrittenDraft, writtenCells, writtenKey, writtenReport } from '@/lib/writtenCounting';
 import { admissionFilters, matchesAdmission, rosterRows } from '@/lib/admissionRoster';
+import { writtenProgress } from '@/lib/committeeProgress';
 import AdmissionTable from './AdmissionTable';
 
 const options = [
@@ -132,7 +133,7 @@ export default function WrittenAdmission({ meetingId, compact = false, onAdmissi
     </section>;
 }
 
-export function WrittenDialog({ meeting, report, view, admission, counting, onClose, inline = false, ref, initialAgenda, canManage, print }) {
+export function WrittenDialog({ meeting, report, view, admission, counting, onClose, inline = false, ref, initialAgenda, initialMember, openWritten, canManage, print }) {
     const { state, actions } = useStore();
     const dialog = useRef(null);
     const search = useRef(null);
@@ -140,7 +141,7 @@ export function WrittenDialog({ meeting, report, view, admission, counting, onCl
     const [filter, setFilter] = useState('all');
     const [query, setQuery] = useState('');
     const [axis, setAxis] = useState(inline && !initialAgenda ? 'member' : 'agenda');
-    const [target, setTarget] = useState(initialAgenda ? {id: initialAgenda.id, label: initialAgenda.title} : null);
+    const [target, setTarget] = useState(initialAgenda ? {id: initialAgenda.id, label: initialAgenda.title} : initialMember || null);
     const [blind, setBlind] = useState(false);
     const [compared, setCompared] = useState(false);
     const [draft, setDraft] = useState({});
@@ -244,10 +245,11 @@ export function WrittenDialog({ meeting, report, view, admission, counting, onCl
         const missing = registered.filter(m => !ballots.has(writtenKey(a.id, m.id)) || ballots.get(writtenKey(a.id,m.id))?.choice === 'hold').length;
         return { id: a.id, label: a.title, missing: !a.vote_snapshot && missing,
             detail: a.vote_snapshot ? '확정됨' : missing ? '미입력 ' + missing + '명' : '입력 완료' };
-    }) : registered.map(m => ({
-        id: m.id, label: memberLabel(m), missing: pending.get(m.id),
-        detail: pending.get(m.id) ? '미입력 ' + pending.get(m.id) + '건' : '입력 완료'
-    }));
+    }) : registered.map(m => {
+        const progress=writtenProgress(report,m.id);
+        return {id:m.id,label:memberLabel(m),missing:pending.get(m.id),progress:progress?.kind,
+            detail:progress ? progress.label+(progress.pending?' '+progress.pending+'건':'') : '기명 안건 없음'};
+    });
     const admissions = registering ? rosterRows(rows,byMember) : [];
     const matches = registering ? admissions.filter(r=>matchesAdmission(r,filter,query)) :
         rows.filter(r=>r.label.includes(query.trim()) && (!onlyMissing || r.missing));
@@ -287,17 +289,19 @@ export function WrittenDialog({ meeting, report, view, admission, counting, onCl
                         <p className="cm-rule" key={row.label}>{row.label}{row.label==='직접 참석'?' (의결 시)':''} {row.count} / {row.target}명
                             <b className={row.met?'cm-good':'cm-warn'}>{row.met?'충족':(row.target-row.count)+'명 부족'}</b></p>)}
                 </div> : <div className="cm-scroll">{matches.map(r=><button key={r.id} disabled={busy || r.disabled} aria-pressed={target?.id===r.id}
-                    onClick={()=>change(r)}><span>{r.label}</span><small className={r.missing?'cm-warn':''}>{r.detail}</small></button>)}
+                    onClick={()=>change(r)}><span>{r.label}</span><small className="cm-written-state" data-progress={r.progress}>{r.detail}</small></button>)}
                     {!matches.length && <p>해당 항목이 없습니다.</p>}</div>}
             </aside>
             <main className="cm-pane">
                 {warning && <p role="alert">{warning}</p>}
                 {notice && <p role="status">{notice}</p>}
-                {registering ? <AdmissionTable rows={matches} {...{admissions,filter,setFilter,meeting,report,admission,blocked,canManage,print}}
+                {registering ? <AdmissionTable rows={matches} {...{admissions,filter,setFilter,meeting,report,admission,blocked,canManage,print,openWritten}}
                     done={message=>{setError('');setNotice(message);}}/> : <>
                     <div className="cm-row"><h2>{target?.label || '서면 개표'}</h2>
                         <div className="cm-group">{['member','agenda'].map(a=><button key={a} aria-pressed={axis===a} onClick={()=>change(null,a)}>{a==='member'?'조합원별':'안건별'}</button>)}</div>
                     </div>
+                    {!!items.length && !!registered.length && <div className="cm-row"><span>서면 개표 완료 {report.complete} / {registered.length}명</span>
+                        <progress className="flex-1 accent-emerald-700" aria-label="서면 개표 완료 인원" max={registered.length} value={report.complete}/></div>}
                     <div className="cm-row"><span>{counting ? '개표 중' : '개표 마감 · 조회 전용'} · 전체 미입력·보류 {report.remaining}건</span>
                         <label><input type="checkbox" checked={blind} disabled={busy || dirty && !blind} onChange={e=>{setDraft({});setBlind(e.target.checked);setCompared(false);}}/> 원본 재검산</label></div>
                     {!target || !cells.length ? <p className="cm-empty">{!items.length ? '기명 서면 안건이 없습니다. 비밀투표는 안건 검산에서 익명으로 합산하세요.' : !registered.length ? '먼저 서면 제출자를 접수하세요.' : '왼쪽 목록에서 입력할 서류 또는 안건을 선택하세요.'}</p> :
