@@ -229,7 +229,7 @@ function MeetingCountSheet({mid,onBoard,focusId}) {
     return <section className="count-sheet" aria-label="개표 집계 입력">
         <div className="cs-line">
             <h2>개표 집계 입력</h2>
-            <span>재적 {audit.activeMembers.length}명</span>
+            <span className="cs-members">재적 {audit.activeMembers.length}명</span>
             {!board?.enabled && <>
                 <span>직접 {stats.direct} · 대리 {stats.proxy} · 서면 {stats.written}</span>
                 <b>일반 출석 {stats.total}명　선거 참여 {stats.election}명</b>
