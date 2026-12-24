@@ -1,5 +1,16 @@
 import { evaluateQuorum } from './quorum.js';
 
+// The audit log requires a nonempty reason. Distinguish an automatic entry
+// from a reason supplied by the operator.
+export const CANCEL_REASON = '확정 취소 (사유 미입력 · 자동 기록)';
+
+export function cancelDecisionFields(agenda, mode) {
+    const fields = { id: agenda.id, vote_snapshot: null };
+    // Legacy solo meetings pass the reason through votecast_count_cancel.
+    if ('correction_reason' in agenda || mode === 'solo') fields.correction_reason = CANCEL_REASON;
+    return fields;
+}
+
 // Apply new meeting-specific stationery once. Subsequent edits in this tab win.
 export function certificateDraft(confirmation, draft, defaults) {
     if (confirmation) return confirmation;

@@ -225,7 +225,9 @@ function CountRow({item,papers,editable,review,busy,change,save,show,decide,disc
         {(locked || frozen) && <div className="cs-lock" role="status">
             <LockKeyhole size={18}/>
             <div><strong>{frozen?'최종 확정':'제출 완료'} · 입력 잠금</strong>
-                {locked && editable && <span>수정하려면 ‘집계 수정’을 누르세요.</span>}
+                {locked && editable && <span>{server.chairSubmitted
+                    ? '총회관리에는 미확정으로 표시됩니다. 현장 검산 후 최종 확정하세요.'
+                    : '수정하려면 ‘집계 수정’을 누르세요.'}</span>}
             </div>
         </div>}
         {editing && !stale && <div className="cs-lock cs-editing" role="status">

@@ -1,11 +1,21 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { certificateDraft, decisionDeclaration, currentCertificate, checkSheet, openingSummary } from '../src/lib/committee.js';
+import { CANCEL_REASON, cancelDecisionFields, certificateDraft, decisionDeclaration, currentCertificate, checkSheet, openingSummary } from '../src/lib/committee.js';
 import { electionGroups, isSecretElection, mixedBallotGroup, mailPayload, mailProblem, mailStatus } from '../src/lib/electionManagement.js';
 import { deriveBallots } from '../src/lib/storeWrittenVoteReconciliation.js';
 import { writtenReport, writtenCells } from '../src/lib/writtenCounting.js';
 import { getElectionAgendaValidationStats } from '../src/lib/voteCalculations.js';
 import { buildTallyAudit } from '../src/lib/tallyCalculations.js';
+
+test('cancellation records an automatic note without reusing a previous explanation',()=>{
+    const basic={id:27,vote_snapshot:null};
+    const logged={...basic,correction_reason:CANCEL_REASON};
+    assert.match(CANCEL_REASON,/사유 미입력/);
+    assert.deepEqual(cancelDecisionFields({id:27,correction_reason:'이전 기록'}),logged);
+    assert.deepEqual(cancelDecisionFields({id:27,correction_reason:null},'dual'),logged);
+    assert.deepEqual(cancelDecisionFields({id:27},'solo'),logged);
+    assert.deepEqual(cancelDecisionFields({id:27}),basic);
+});
 
 test('meeting certificate defaults update stale drafts without changing results or signed copies',()=>{
     const date='2026년 12월 26일';

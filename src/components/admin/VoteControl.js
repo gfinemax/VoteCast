@@ -14,6 +14,7 @@ import VoteAgendaHeader from '@/components/admin/VoteAgendaHeader';
 import VoteInputSection from '@/components/admin/VoteInputSection';
 import VoteProgressFooter from '@/components/admin/VoteProgressFooter';
 import VoteInspector from './VoteInspector';
+import { useStudioCount } from './CountSheet';
 import useVoteControlDerivedContext from '@/components/admin/useVoteControlDerivedContext';
 import useVoteDecisionModal from '@/components/admin/useVoteDecisionModal';
 import useVoteDeclarationSync from '@/components/admin/useVoteDeclarationSync';
@@ -31,12 +32,13 @@ const getResultStatusFromAgenda = (agenda) => {
     return 'normal';
 };
 
-export default function VoteControl({ ref, committeeMode = false, compact = false, agendaId, live, onStep, onPrepareResult }) {
+export default function VoteControl({ ref, committeeMode = false, compact = false, agendaId, live, onStep, onPrepareResult, studioMeetingId }) {
     const { state, actions } = useStore();
     const { updateAgenda, setDeclarationEditMode, setAgendaTypeLock, moveAgendaSelection } = actions;
     const { members, attendance, agendas, voteData, mailElectionVotes } = state;
     const commission = state.role === 'commission';
     const currentAgendaId = agendaId ?? state.currentAgendaId;
+    const countPreview=useStudioCount(studioMeetingId,voteData.meetingDataVersions?.[studioMeetingId] ?? '',currentAgendaId);
     const correcting = !committeeMode && state.role === 'admin' && isCorrectionFor(live ?? state.projectorData?.program, currentAgendaId);
     const [confirmReadyAgendaId, setConfirmReadyAgendaId] = useState(null);
     const [localVoteDraft, setLocalVoteDraft] = useState({
@@ -234,7 +236,7 @@ export default function VoteControl({ ref, committeeMode = false, compact = fals
     const nonVoting = ['withdrawn','adjourned'].includes(activeResultStatus);
     const confirmationError = nonVoting ? state.dataConnectionError || (activeResultStatus === 'adjourned' && isQuorumSatisfied
         ? '성원을 충족하면 유회 처리할 수 없습니다.' : '') : ballotError;
-    const canConfirmDecision = !isEditingDeclaration && !confirmationError && !resultReasonError && (
+    const canConfirmDecision = !countPreview && !isEditingDeclaration && !confirmationError && !resultReasonError && (
         nonVoting ? isReadyToConfirm && !isLocalDirty
             : !sheetError && isQuorumSatisfied && baseCanConfirmDecision && (activeResultStatus !== 'conditional_approved' || isPassed)
     );
@@ -295,11 +297,12 @@ export default function VoteControl({ ref, committeeMode = false, compact = fals
         setConfirmReadyAgendaId(null);
     };
 
-    const canChangeType = state.role === 'admin';
+    const canChangeType = state.role === 'admin' && !countPreview;
     const quorumLocked = commission && !isQuorumSatisfied && !isConfirmed;
     if (compact) return <>
         {commission && confirmedDecisionToast.isVisible && <ConfirmedDecisionToast onDismiss={confirmedDecisionToast.dismiss}/>}
         <VoteInspector
+            countPreview={countPreview}
             sheet={sheet} sheetError={sheetError} changeSheet={changeSheet}
             discard={isLocalDirty ? ()=>{setLocalVoteDraft({dirty:false});setConfirmReadyAgendaId(null);} : null}
             commission={commission} quorumLocked={quorumLocked} onPrepareResult={onPrepareResult}
@@ -322,8 +325,8 @@ export default function VoteControl({ ref, committeeMode = false, compact = fals
             passed={isPassed} votesYes={votesYes}
         />
         <VoteProgressFooter shortcutsOnly onPrevious={onStep && (() => onStep(-1))} onNext={onStep && (() => onStep(1))}
-            onApply={quorumLocked ? undefined : handleApplyLocalVotes} onToggleAutoCalc={quorumLocked || hasSheet ? undefined : setIsAutoCalc} />
-        {confirmModalState.isOpen && <DecisionConfirmModal type={confirmModalState.type} correcting={correcting}
+            onApply={quorumLocked || countPreview ? undefined : handleApplyLocalVotes} onToggleAutoCalc={quorumLocked || countPreview || hasSheet ? undefined : setIsAutoCalc} />
+        {!countPreview && confirmModalState.isOpen && <DecisionConfirmModal type={confirmModalState.type} correcting={correcting}
             onCancel={handleCancelDecisionModal} onConfirm={executeModalAction} />}
     </>;
     return (

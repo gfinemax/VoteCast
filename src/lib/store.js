@@ -418,6 +418,7 @@ export function StoreProvider({ children, role }) {
     // Actions
     const actions = React.useMemo(() => ({
         refreshAgendas: refreshAgendasFromDb,
+        notifyCountChange: mid => announceAttendance(attendanceSyncChannelRef.current,mid,'count'),
         refreshAttendance: () => refreshBallots(['attendance']),
         // Local Admin View Switcher
         setMeetingId: (id) => {

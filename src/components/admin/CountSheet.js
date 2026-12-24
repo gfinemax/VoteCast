@@ -5,6 +5,8 @@ import { supabase } from '@/lib/supabase';
 import { getExcludedMemberIds, useStore } from '@/lib/store';
 import { buildTallyAudit } from '@/lib/tallyCalculations';
 import { createCountSync } from '@/lib/attendanceSignals';
+import { studioCountPreview } from '@/lib/studioCount';
+import { cancelDecisionFields } from '@/lib/committee';
 import { getMeetingAdmissionStatus } from '@/lib/storeHelpers';
 import { attendanceMatches, countStorageKey, duties, modes } from '@/lib/countSheet';
 import { usesPaperDesk, paperTotals } from '@/lib/paperIssue';
@@ -21,6 +23,66 @@ async function request(mid, action='read', data={}) {
 export function changeWrittenMode(meeting,board,aggregate) {
     return request(meeting.id,'written_mode',{aggregate,revision:meeting.vote_revision,
         generation:board.generation,version:board.version});
+}
+
+function useCountAudit(mid,state) {
+    const {agendas,members,attendance,writtenVotes,mailElectionVotes,voteData}=state;
+    return useMemo(()=>mid && buildTallyAudit({meetingId:mid,agendas,members,attendance,writtenVotes,mailElectionVotes,
+        inactiveMemberIds:getExcludedMemberIds(voteData,mid,agendas)}),
+    [mid,agendas,members,attendance,writtenVotes,mailElectionVotes,voteData]);
+}
+
+function watchCounts(mid,read) {
+    const sync=createCountSync(read);
+    const changed=event=>{
+        if (!event.detail?.meetingId || event.detail.meetingId===mid) void sync.wake();
+    };
+    const connection=event=>sync.connection(event.detail);
+    window.addEventListener('votecast-attendance-changed',changed);
+    window.addEventListener('votecast-feed-connected',connection);
+    window.addEventListener('online',sync.refresh);
+    document.addEventListener('visibilitychange',sync.refresh);
+    window.dispatchEvent(new Event('votecast-feed-status'));
+    void sync.refresh();
+    return ()=>{
+        sync.stop();
+        window.removeEventListener('votecast-attendance-changed',changed);
+        window.removeEventListener('votecast-feed-connected',connection);
+        window.removeEventListener('online',sync.refresh);
+        document.removeEventListener('visibilitychange',sync.refresh);
+    };
+}
+
+// A missing response must not briefly enable manual entry in a managed meeting.
+export function useStudioCount(mid,version,id) {
+    const {state,actions}=useStore();
+    const [current,setCurrent]=useState(null);
+    const board=current && current.mid===mid && current.version===version ? current.board : null;
+    const audit=useCountAudit(board?.enabled ? mid : null,state);
+    useEffect(()=>{
+        if (!mid) return;
+        let disposed=false;
+        const stop=watchCounts(mid,async()=>{
+            if (document.hidden) return;
+            try {
+                const next=await request(mid);
+                if (!disposed) setCurrent({mid,version,board:next});
+            } catch {
+                if (!disposed) setCurrent({mid,version,board:{unavailable:true}});
+            }
+        });
+        return ()=>{disposed=true;stop();};
+    },[mid,version]);
+    const revision=board?.rows?.[id]?.revision;
+    const localRevision=audit?.agendaResults.find(r=>r.id===id)?.agenda.vote_revision;
+    useEffect(()=>{
+        if (revision!=null && revision!==localRevision) void actions.refreshAgendas();
+    },[revision,localRevision,actions]);
+    if (!mid) return null;
+    if (!board) return studioCountPreview({loading:true});
+    if (board.enabled===false) return null;
+    if (state.dataConnectionError || board.version!==String(version)) return studioCountPreview({unavailable:true});
+    return studioCountPreview(board,audit,id,state.ballotErrors[id]);
 }
 
 export function useCountStatus(mid,tab,progress=false) {
@@ -123,10 +185,8 @@ export default function CountSheet({mid,onBoard,focusId,entryStatus}) {
 
 function MeetingCountSheet({mid,onBoard,focusId,entryStatus}) {
     const {state,actions}=useStore();
-    const {agendas,members,attendance,writtenVotes,mailElectionVotes,voteData,dataConnectionError}=state;
-    const audit=useMemo(()=>buildTallyAudit({meetingId:mid,agendas,members,attendance,writtenVotes,mailElectionVotes,
-        inactiveMemberIds:getExcludedMemberIds(voteData,mid,agendas)}),
-    [mid,agendas,members,attendance,writtenVotes,mailElectionVotes,voteData]);
+    const {voteData,dataConnectionError}=state;
+    const audit=useCountAudit(mid,state);
     const admissionStatus=getMeetingAdmissionStatus(voteData,mid);
     const [board,setBoard]=useState(null);
     useEffect(()=>{if (board) onBoard?.(board);},[board,onBoard]);
@@ -153,27 +213,10 @@ function MeetingCountSheet({mid,onBoard,focusId,entryStatus}) {
         if (busy) return;
         // StoreProvider is already reading attendance on every change signal.
         // Start the count RPC alongside that read, without waiting for a render.
-        const sync=createCountSync(signal=>{
+        return watchCounts(mid,signal=>{
             if (signal) return refresh();
             if (!document.hidden) return synchronize();
         });
-        const changed=event=>{
-            if (!event.detail?.meetingId || event.detail.meetingId===mid) void sync.wake();
-        };
-        const connection=event=>sync.connection(event.detail);
-        window.addEventListener('votecast-attendance-changed',changed);
-        window.addEventListener('votecast-feed-connected',connection);
-        window.addEventListener('online',sync.refresh);
-        document.addEventListener('visibilitychange',sync.refresh);
-        window.dispatchEvent(new Event('votecast-feed-status'));
-        void sync.refresh();
-        return ()=>{
-            sync.stop();
-            window.removeEventListener('votecast-attendance-changed',changed);
-            window.removeEventListener('votecast-feed-connected',connection);
-            window.removeEventListener('online',sync.refresh);
-            document.removeEventListener('visibilitychange',sync.refresh);
-        };
     },[synchronize,refresh,mid,busy,admissionStatus]);
     // An independent roster refresh may arrive even when its signal was lost.
     // Allow the parallel RPC to finish first, then repair a lingering mismatch.
@@ -194,6 +237,7 @@ function MeetingCountSheet({mid,onBoard,focusId,entryStatus}) {
         try {
             const next=await request(mid,action,data);
             setBoard(next);setSync('');
+            actions.notifyCountChange(mid);
             setNotice(action==='submit'?Object.keys(data).length+'건 제출 완료':'배정 완료 · 위원장은 본인 기기에서 VoteCast에 이메일과 비밀번호로 로그인한 후 개표 집계 입력을 여세요.');
             return true;
         } catch(e) { setError(e.message);return false; }
@@ -204,12 +248,8 @@ function MeetingCountSheet({mid,onBoard,focusId,entryStatus}) {
         if (busy || disconnected) return;
         if (row.frozen) {
             const message=a.title+' 확정을 취소하면 '+(board.mode==='solo'?'위원장이':'두 위원이')+' 다시 입력해야 합니다.';
-            decision={id:a.id,vote_snapshot:null};
-            if (board.mode==='solo' || 'correction_reason' in a) {
-                const reason=prompt(message+' 취소 사유를 입력하세요.')?.trim();
-                if (!reason) return;
-                decision.correction_reason=reason;
-            } else if (!confirm(message+' 취소할까요?')) return;
+            if (!confirm(message+' 취소할까요?')) return;
+            decision=cancelDecisionFields(a,board.mode);
         } else if (board.mode==='solo') {
             if (!decision || !checks?.original || !checks.witnessed) return;
             decision={...decision,vote_snapshot:{...decision.vote_snapshot,countReview:checks}};
@@ -219,6 +259,7 @@ function MeetingCountSheet({mid,onBoard,focusId,entryStatus}) {
         try {
             const result=await actions.updateAgenda(decision,a.vote_revision);
             if (!result?.ok) throw result?.error || new Error('저장 실패');
+            actions.notifyCountChange(mid);
             setNotice(a.title+' · '+(row.frozen?'확정 취소':'확정 완료'));
         } catch(e) { setError(e.message); }
         finally { setBusy(false); }

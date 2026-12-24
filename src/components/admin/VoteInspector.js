@@ -7,7 +7,45 @@ import { getElectionQuorumConditionLabel, getElectionResultLabel } from '@/lib/e
 
 const voteTypes = { majority: '일반결의', twoThirds: '해산 / 규약', election: '선거' };
 
+function CommitteePreview({preview}) {
+    const {status,hint,lines,sheet,submittedAt,result,contest}=preview;
+    return <section className="cm-sheet space-y-3" aria-label="선관위 집계 미리보기">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+            <h3 className="text-base font-semibold">선관위 개표 집계</h3>
+            <span className="flex items-center gap-1 text-slate-600"><Lock size={14}/>읽기 전용</span>
+        </div>
+        <div role="status" className="rounded-lg bg-amber-50 px-3 py-2 text-amber-900">
+            <strong className="text-sm">{status}</strong>
+            {submittedAt && <time className="ml-2" dateTime={submittedAt}>
+                {new Date(submittedAt).toLocaleTimeString('ko-KR',{timeZone:'Asia/Seoul',hour12:false})} 제출
+            </time>}
+            {hint && <p className="mt-1">{hint}</p>}
+        </div>
+        {lines && <>
+            <p>교부 <b>{sheet.issued}표</b> · 회수 <b>{sheet.returned}표</b></p>
+            <div className="overflow-x-auto">
+                <table className="w-full text-center tabular-nums" aria-label="미확정 제출 표수">
+                    <thead><tr>{['구분',contest?'득표':'찬성',contest?'미선택':'반대','기권','무효','합계','기준','차이'].map(h=><th key={h}>{h}</th>)}</tr></thead>
+                    <tbody>{lines.map(line=><tr key={line.label}>
+                        <th scope="row">{line.label}</th><td>{line.yes}</td><td>{line.no}</td>
+                        <td>{line.abstain}</td><td>{line.invalid}</td><td>{line.total}</td>
+                        <td>{line.target}</td><td>{line.difference}</td>
+                    </tr>)}</tbody>
+                </table>
+            </div>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="flex items-center gap-1 text-emerald-700"><CircleCheck size={15}/>집계 수량 일치</span>
+                <span>예상 결과　<strong className="text-base text-blue-800">{result}</strong></span>
+            </div>
+        </>}
+        <p className="flex items-center gap-2 border-t border-slate-200 pt-3 text-slate-600">
+            <Lock size={15}/>최종 확정 전에는 결과를 송출할 수 없습니다.
+        </p>
+    </section>;
+}
+
 export default function VoteInspector({
+    countPreview,
     sheet, sheetError, changeSheet, discard, commission, quorumLocked, onPrepareResult, agenda, confirmed, correcting, error, attendance, totalMembers, quorumCount, quorumTarget, directTarget, quorum, stats,
     type, locked, onLock, onType, election, electionAgendas, validation, members,
     fixed, split, localVotes, summary, eligible, dirty, auto, onAuto, onChange, onApply, onReset, onSum,
@@ -27,7 +65,7 @@ export default function VoteInspector({
             ? getElectionResultLabel(agenda, votesYes, attendance, electionAgendas) : passed ? '가결' : '부결';
     const result = confirmed ? agenda.vote_snapshot.resultLabel || '확정'
         : dirty || editing ? '입력 중' : !exempt && !quorum ? '성원 미달' : !exempt && !summary.displayTotalVotesCast ? '대기' : !valid && !['withdrawn','adjourned'].includes(status) ? '확인 필요' : expected;
-    return <div className="vc-inspector">
+    const header=<>
         <div className="flex items-center justify-between gap-2">
             <h2 className="text-base font-semibold">{secret?'비밀투표 · 익명 합산':'안건 관리'}</h2>
             {onType ? <div className="flex items-center gap-1 text-xs font-medium">
@@ -41,7 +79,7 @@ export default function VoteInspector({
             </div> : <span className="rounded-md bg-slate-100 px-2 py-1 text-xs font-medium">{voteTypes[type]}</span>}
         </div>
         <h1 className="text-[clamp(16px,1.28vw,23px)] leading-snug font-semibold text-slate-800 break-keep">{agenda.title}</h1>
-        {error && <div className="rounded-lg bg-red-50 p-2 text-xs font-bold text-red-800" role="alert">{error} 입력 적용과 확정을 중지했습니다.</div>}
+        {error && <div className="rounded-lg bg-red-50 p-2 text-xs font-bold text-red-800" role="alert">{error} {!countPreview && '입력 적용과 확정을 중지했습니다.'}</div>}
         <section className="rounded-xl border border-slate-200 p-3">
             <div className="flex items-center justify-between text-sm font-medium">
                 <span>{confirmed ? '확정 시 ' : ''}성원 <b className="text-xl font-semibold tabular-nums">{quorumCount}명</b> / {totalMembers}명</span>
@@ -57,6 +95,13 @@ export default function VoteInspector({
                     : type === 'twoThirds' ? '찬성 출석 2/3' : '찬성 출석 과반'}</span>}
             </div>
         </section>
+    </>;
+    if (countPreview && !confirmed) return <div className="vc-inspector">
+        {header}
+        <CommitteePreview preview={countPreview}/>
+    </div>;
+    return <div className="vc-inspector">
+        {header}
         <section>
             <div className="mb-2 flex items-center justify-between">
                 <h3 className="font-semibold">투표 결과 {confirmed ? '확정' : '입력'}</h3>
@@ -157,13 +202,14 @@ export default function VoteInspector({
                 {reasonError && <p className="text-xs text-red-700">{reasonError}</p>}</>}
             {confirmed ? <>
                 {onPrepareResult && <button className="w-full rounded-lg bg-blue-600 p-3 font-semibold text-white" onClick={onPrepareResult}>확정 결과 송출 준비</button>}
-                <button className="w-full rounded-lg border border-slate-200 p-2 font-medium" onClick={onUndo}>확정 취소 및 수정</button>
+                {!countPreview && <button className="w-full rounded-lg border border-slate-200 p-2 font-medium" onClick={onUndo}>확정 취소 및 수정</button>}
             </> : <>
                 <label className="flex items-center gap-2 text-xs font-medium"><input type="checkbox" checked={ready} disabled={dirty || editing || !!error || (!valid && !exempt)} onChange={e=>setReady(e.target.checked)}/>
                     {dirty ? (valid ? '먼저 입력 적용을 눌러 주세요' : '집계를 확인한 후 입력을 적용해 주세요') : '출석 인원과 집계 결과, 선포문을 원본과 대조했습니다'}</label>
                 <button className="flex w-full items-center justify-center gap-2 rounded-lg bg-blue-600 py-3 font-semibold text-white disabled:bg-slate-300" disabled={!canConfirm} onClick={onConfirm}><Check size={17}/>{correcting ? '정정 결과 확정 및 송출' : '투표 결과 확정'}</button>
             </>}
-            {commission ? confirmed && <p className="text-center text-xs text-slate-500">확정된 결과는 총회관리자가 송출할 수 있습니다.</p>
+            {countPreview ? <p className="text-center text-xs text-slate-500">확정 취소와 수정은 선관위 개표 집계 입력에서 진행하세요.</p>
+                : commission ? confirmed && <p className="text-center text-xs text-slate-500">확정된 결과는 총회관리자가 송출할 수 있습니다.</p>
                 : <p className="text-center text-xs text-slate-500">{correcting
                 ? confirmed ? '정정 안내가 계속 보이면 현재 송출 화면 아래의 정정 결과 송출을 누르세요.' : '재확정하면 정정 안내가 끝나고 수정된 결과가 송출됩니다.'
                 : confirmed ? '확정을 취소하면 송출 중인 이 안건의 결과가 정정 안내로 바뀝니다.' : '결과를 확정한 뒤 결과 송출을 눌러 공개하세요.'}</p>}

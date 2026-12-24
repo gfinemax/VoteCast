@@ -5,6 +5,7 @@ import { Check, FileCheck2, FlaskConical, Monitor, RotateCcw, Search, X } from '
 import { changeAttendance, emptyPractice, practiceAudit, practiceDeclaration, practiceBoard,
     sampleAttendance, samplePapers, sampleOnsite, submitPractice, decidePractice, practiceSnapshot, restorePractice } from '@/lib/rehearsal';
 import CountGrid from '@/components/admin/CountGrid';
+import { CANCEL_REASON } from '@/lib/committee';
 import { getElectionRule } from '@/lib/electionRules';
 import { supabase } from '@/lib/supabase';
 import { createCountSync, listenForAttendance } from '@/lib/attendanceSignals';
@@ -168,10 +169,9 @@ function Practice({ config, storageKey, version, startAsChair }) {
     }
     function decide({row},checks) {
         if (locking || unavailable) return;
-        const reason=row.frozen ? prompt(row.title+' · 연습 확정 취소 사유를 입력하세요.') : '';
-        if (row.frozen && !reason?.trim()) return;
+        if (row.frozen && !confirm(row.title+' · 연습 확정을 취소할까요? 다시 입력해야 합니다.')) return;
         try {
-            save(decidePractice(practice,audit,board,row.id,checks,reason));
+            save(decidePractice(practice,audit,board,row.id,checks,row.frozen ? CANCEL_REASON : ''));
             setNotice(row.title+(row.frozen?' · 연습 확정 취소':' · 연습 확정 완료'));
         } catch (error) { setNotice(error.message); }
     }

@@ -285,6 +285,7 @@ export default function StudioPage() {
                     <p className="text-sm leading-6 text-slate-600">왼쪽 보고 폴더를 열어 제목이나 발표 자료를 선택하세요. 보고안건은 투표와 개표 대상에서 제외됩니다.</p>
                     <button className="vc-small" onClick={manageReports}>보고안건 관리</button>
                 </div> : work ? <VoteControl ref={voteControl} key={work.id + ':' + dataVersion} compact agendaId={work.id} live={live} onStep={step}
+                    studioMeetingId={meeting.id}
                     onPrepareResult={admin ? ()=>setNext(meeting.id+':'+work.id+':result') : undefined}/> : <div className="p-5">
                     <h2 className="font-semibold">안건 관리</h2>
                     <p className="mt-3 text-sm leading-relaxed text-slate-600">안건을 선택하면 투표 결과와 선포 문구를 준비할 수 있습니다.</p>

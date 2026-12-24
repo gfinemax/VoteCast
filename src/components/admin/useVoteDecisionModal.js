@@ -1,6 +1,7 @@
 'use client';
 
 import { useRef, useState } from 'react';
+import { cancelDecisionFields } from '@/lib/committee';
 import { getElectionRule, getElectionResultLabel } from '@/lib/electionRules';
 
 export default function useVoteDecisionModal({
@@ -48,8 +49,6 @@ export default function useVoteDecisionModal({
         }
         let snapshotData = null;
         const reset = confirmModalState.type === 'reset';
-        const reason = reset ? window.prompt('확정 취소 사유를 입력하세요. 기존 인쇄본은 회수하고 재확정 후 교체하세요.')?.trim() : '';
-        if (reset && !reason) return;
 
         if (confirmModalState.type === 'confirm') {
             const trimmedReason = String(resultReason || '').trim();
@@ -83,7 +82,8 @@ export default function useVoteDecisionModal({
         }
         saving.current = true;
         try {
-            const result = await updateAgenda({ id: currentAgenda.id, vote_snapshot: snapshotData, ...(reset && 'correction_reason' in currentAgenda ? {correction_reason: reason} : {}) }, currentAgenda.vote_revision);
+            const fields = reset ? cancelDecisionFields(currentAgenda) : { id: currentAgenda.id, vote_snapshot: snapshotData };
+            const result = await updateAgenda(fields, currentAgenda.vote_revision);
             if (!result?.ok) throw result?.error || new Error('저장 실패');
             setConfirmReadyAgendaId(null);
             handleCancelDecisionModal();

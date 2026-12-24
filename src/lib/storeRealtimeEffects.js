@@ -109,7 +109,12 @@ export const useStoreRealtimeSubscriptions = ({
         let connected = false;
         const reportConnection = () => window.dispatchEvent(new CustomEvent('votecast-feed-connected', { detail: connected }));
         window.addEventListener('votecast-feed-status', reportConnection);
-        const signals = listenForAttendance(payload=>schedule(payload?.change));
+        const signals = listenForAttendance(payload=>{
+            if (payload?.change==='count') {
+                // Only invalidate the board. Never broadcast submitted numbers.
+                window.dispatchEvent(new CustomEvent('votecast-attendance-changed',{detail:{meetingId:payload.meetingId}}));
+            } else schedule(payload?.change);
+        });
         const attendanceSyncChannel = supabase.channel('attendance_sync')
             .on('broadcast', { event: 'changed' }, ({payload}) => signals.receive(payload))
             .on('broadcast', { event: 'program' }, () => window.dispatchEvent(new Event('votecast-program-saved')))
