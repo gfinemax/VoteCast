@@ -226,31 +226,31 @@ function MeetingCountSheet({mid,onBoard,focusId}) {
     const stats=audit.meetingStats;
     const papers=!board?.enabled && usesPaperDesk(mid) && paperTotals(audit.memberRows.map(r=>r.record));
     const storageKey=countStorageKey(mid,board);
+    const tools=<>
+        {state.role==='admin' && <a className="cs-link" target="_blank" rel="noopener noreferrer" href={'/admin/rehearsal?meeting='+mid+'&role=chair'}>
+            리허설 · 선관위원장 체험 ↗
+        </a>}
+        <button disabled={busy} onClick={()=>{reloadDirectory();void synchronize();}}>새로고침</button>
+        {board?.admin && <Assignment key={board.generation || 'new'} names={voteData.certificateDefaults?.[mid]?.committeeMembers} {...{board,save,directoryVersion,reloadDirectory}} busy={busy || !!sync || !!dataConnectionError}/>}
+    </>;
     return <section className="count-sheet" aria-label="개표 집계 입력">
-        <div className="cs-line">
+        {!board?.enabled && <div className="cs-line">
             <h2>개표 집계 입력</h2>
             <span className="cs-members">재적 {audit.activeMembers.length}명</span>
-            {!board?.enabled && <>
-                <span>직접 {stats.direct} · 대리 {stats.proxy} · 서면 {stats.written}</span>
-                <b>일반 출석 {stats.total}명　선거 참여 {stats.election}명</b>
-                {papers && <span>현장 배부　제6호 선거 {papers.election}부 · 제7호 추인 {papers.ratification}부
-                    {!!papers.electionUnknown && ' · 선거 배부 확인 필요 '+papers.electionUnknown+'명'}
-                    {!!papers.unknown && ' · 추인 미확인 '+papers.unknown+'명'}</span>}
-            </>}
-            {state.role==='admin' && <a className="inline-flex items-center gap-2 rounded-lg border border-amber-400 bg-amber-50 px-3 py-2 font-bold text-amber-950 hover:bg-amber-100"
-                target="_blank" rel="noopener noreferrer" href={'/admin/rehearsal?meeting='+mid+'&role=chair'}>
-                <span className="rounded bg-amber-200 px-1.5 text-xs">리허설</span>선관위원장 체험 ↗
-            </a>}
-            <button disabled={busy} onClick={()=>{reloadDirectory();void synchronize();}}>새로고침</button>
-        </div>
-        {(sync || dataConnectionError) && <p role="alert">{sync || dataConnectionError} {board?.enabled && '연결 상태를 확인하고 새로고침하세요.'}</p>}
+            <span>직접 {stats.direct} · 대리 {stats.proxy} · 서면 {stats.written}</span>
+            <b>일반 출석 {stats.total}명　선거 참여 {stats.election}명</b>
+            {papers && <span>현장 배부　제6호 선거 {papers.election}부 · 제7호 추인 {papers.ratification}부
+                {!!papers.electionUnknown && ' · 선거 배부 확인 필요 '+papers.electionUnknown+'명'}
+                {!!papers.unknown && ' · 추인 미확인 '+papers.unknown+'명'}</span>}
+            {tools}
+        </div>}
+        {(sync || dataConnectionError) && <p role="alert">{sync || dataConnectionError} {board?.enabled && '연결 상태를 확인하고 집계 관리에서 새로고침하세요.'}</p>}
         {mismatch && !sync && !dataConnectionError && <p role="status">접수 인원과 개표 기준을 맞추고 있습니다. 일치할 때까지 제출과 확정을 잠시 중지합니다.</p>}
         {error && <p role="alert">{error}</p>}
         {notice && <p role="status">{notice}</p>}
         {!board && !sync && <p>검산 기록을 불러오는 중입니다.</p>}
-        {board?.admin && <Assignment key={board.generation || 'new'} names={voteData.certificateDefaults?.[mid]?.committeeMembers} {...{board,save,directoryVersion,reloadDirectory}} busy={busy || !!sync || !!dataConnectionError}/>}
         {board && !board.admin && !board.enabled && <p>관리자가 선거 관리 → 개표 집계 입력에서 집계 방식과 담당자를 배정하면 시작됩니다.</p>}
-        {board?.enabled && <CountGrid focusId={focusId} key={storageKey} {...{storageKey,board,audit,save,decide}} busy={busy}
+        {board?.enabled && <CountGrid focusId={focusId} key={storageKey} {...{storageKey,board,audit,save,decide,tools}} busy={busy}
             ballotErrors={state.ballotErrors} getHistory={id=>request(mid,'history',{id})}
             attendanceMode={admissionStatus} disconnected={disconnected}/>}
     </section>;

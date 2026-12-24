@@ -68,6 +68,10 @@
 .cm-work{flex:1;display:grid;grid-template-columns:clamp(245px,22vw,340px) minmax(0,1fr);min-height:0}
 .cm-collapse .cm-work{grid-template-columns:minmax(0,1fr)}
 .cm-collapse .cm-list{display:none}
+.cm-desk:has(> .count-sheet) .cm-stage{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+.cm-desk:has(> .count-sheet) .cm-tabs button{padding-block:14px}
+.cm-collapse .cs-workspace{grid-template-columns:minmax(0,1fr)}
+.cm-collapse .cs-sidebar{display:none}
 .cm-list{display:flex;flex-direction:column;gap:14px;border-right:1px solid var(--line);padding:20px 12px 0;min-height:0}
 .cm-list h2{font-size:17px;padding-left:6px}
 .cm-list h2 b{color:#1457e6;margin-left:8px}

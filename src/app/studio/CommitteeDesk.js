@@ -201,7 +201,7 @@ export default function CommitteeDesk({meeting,work,status,live,online,collapsed
             </button>)}
             <small title={live.title}>{online?'송출 중 · '+(live.title || '대기'):'송출 연결 대기'}</small>
         </nav>
-        <div className="cm-bar">
+        {tab!=='entry' && <div className="cm-bar">
             <b>재적 {roster.length}명</b><span>직접 {stats.direct}</span><span>대리 {stats.proxy}</span><span>서면 {stats.written}</span>
             <b className={q.ready?'cm-good':'cm-warn'}>개회 인정 {q.included} / 기준 {q.target}명 · {q.ready?'충족':Math.max(0,q.target-q.included)+'명 부족'}</b>
             {tab==='register' && <>
@@ -211,7 +211,7 @@ export default function CommitteeDesk({meeting,work,status,live,online,collapsed
                 })}><Printer size={17}/>성원 보고 저장·인쇄</button></>}
             {tab==='count' && <button className="cm-btn" onClick={()=>navigate('count',null,!matrix)}>{matrix?'입력으로':'전체 검산표'}</button>}
             {tab==='verify' && <button className="cm-btn" disabled={!selected.length || busy} onClick={()=>print({kind:'decision',items:selected})}>선택 인쇄 ({selected.length})</button>}
-        </div>
+        </div>}
         {tab==='register' && targets.length>0 && <div className="cm-mode">
             <strong>서면 개표 방식</strong>
             {Object.hasOwn(meeting,'aggregate_written') ?
