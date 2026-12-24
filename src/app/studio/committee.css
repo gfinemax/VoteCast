@@ -9,6 +9,8 @@
 .cm-mode [aria-pressed]{padding:8px 12px;font-size:14px;font-weight:600}
 .cm-mode [aria-pressed=true]{background:#e8f1ff;color:#134db5;opacity:1}
 .cm-mode [aria-pressed=false]:disabled{color:#758196}
+.cm-mode [aria-pressed=false]:enabled{color:#1248ae;background:white;cursor:pointer}
+.cm-mode [aria-pressed=false]:enabled:hover{background:#f0f6ff}
 .cm-mode small{color:#52657e}
 .cm-mode .cm-primary{margin-left:auto}
 .cm-tabs small{margin-left:auto;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:25vw;color:#52667e}

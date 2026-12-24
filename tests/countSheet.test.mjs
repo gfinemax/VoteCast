@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { canEnter, canDecide, inspectCount } from '../src/lib/countSheet.js';
+import { canEnter, canDecide, canSetWrittenMode, inspectCount } from '../src/lib/countSheet.js';
 
 const counts={issued:34,returned:34,yes:26,no:8,abstain:0,invalid:0};
 const stats={onsite:34,fixed:{yes:37,no:0,abstain:0},total:71,totalMembers:85,complete:true};
@@ -8,6 +8,20 @@ const row={id:26,type:'twoThirds',agenda:{vote_revision:2,title:'규약 변경',
 const server={revision:2,seq:3,basis:'current',stats,quorum:true,first:true,second:true,matched:true,counts};
 const draft={seq:3,basis:'current',values:counts};
 const inspect=(change={},draft,issue)=>inspectCount(row,{...server,...change},draft,[],issue);
+
+test('an aggregate delegate can only enable the mode, without acquiring chair duties',()=>{
+    const board={enabled:true,active:true,duty:'observer',mode:'solo',canEnableAggregate:true};
+    assert.equal(canSetWrittenMode(board,true),true);
+    assert.equal(canSetWrittenMode(board,false),false);
+    assert.equal(canSetWrittenMode({...board,canEnableAggregate:undefined},true),false);
+    assert.equal(canSetWrittenMode({...board,unavailable:true},true),false);
+    assert.equal(canEnter(board),false);
+    assert.equal(canDecide(board),false);
+    for (const duty of ['chair','admin']) {
+        assert.equal(canSetWrittenMode({enabled:true,duty},false),true);
+        assert.equal(canSetWrittenMode({enabled:true,duty},true),true);
+    }
+});
 
 test('independent written and onsite checks never offset each other or turn blanks into votes',()=>{
     const change={stats:{...stats,aggregateWritten:true,fixedAttendanceCount:37,fixed:{yes:0,no:0,abstain:0}}};

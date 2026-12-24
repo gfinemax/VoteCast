@@ -11,7 +11,7 @@ import { currentCertificate, decisionKey } from '@/lib/committee';
 import { rankElection, electionGroups } from '@/lib/electionManagement';
 import VoteControl from '@/components/admin/VoteControl';
 import CountSheet, { changeWrittenMode, useCountStatus } from '@/components/admin/CountSheet';
-import { canDecide, canEnter, countStorageKey, inspectCount, readCountDrafts } from '@/lib/countSheet';
+import { canDecide, canEnter, canSetWrittenMode, countStorageKey, inspectCount, readCountDrafts } from '@/lib/countSheet';
 import { WrittenDialog } from '@/components/admin/WrittenAdmission';
 import CommitteePrint, { koreanTime } from './CommitteePrint';
 import { stageProgress } from '@/lib/committeeProgress';
@@ -162,7 +162,7 @@ export default function CommitteeDesk({meeting,work,status,live,online,collapsed
         countStatus?.rows?.[a.id]?.chairSubmitted || countStatus?.rows?.[a.id]?.first || countStatus?.rows?.[a.id]?.second)
         || writtenVotes.some(v=>v.meeting_id===meeting.id);
     async function setMode(aggregate) {
-        if (busy || voteControl.current?.canLeave()===false) return;
+        if (busy || modeLocked || !canSetWrittenMode(countStatus,aggregate) || voteControl.current?.canLeave()===false) return;
         if (!confirm(aggregate?'서면 제출 명부는 유지하고 개인별 개표를 생략할까요? 일반 안건의 서면 합계는 현장과 따로 입력합니다.':
             '기명 방식으로 돌아가 조합원별 서면 응답을 입력할까요?')) return;
         setSaving(true);setError('');setNotice('');
@@ -215,11 +215,15 @@ export default function CommitteeDesk({meeting,work,status,live,online,collapsed
             {Object.hasOwn(meeting,'aggregate_written') ?
                 <div role="group" aria-label="서면 개표 방식">{['기명 · 개인별 입력','무기명 · 합계 입력'].map((label,index)=>
                     <button key={label} aria-pressed={report.aggregate===!!index} onClick={()=>setMode(!!index)}
-                        disabled={busy || modeLocked || !countStatus?.enabled || countStatus.unavailable ||
-                            !['chair','admin'].includes(countStatus.duty) || report.aggregate===!!index}>{label}</button>)}</div> :
+                        disabled={busy || modeLocked || !canSetWrittenMode(countStatus,!!index) || report.aggregate===!!index}>{label}</button>)}</div> :
                 <span>무기명 합계 입력은 DB 업데이트 후 사용할 수 있습니다.</span>}
-            <small>{modeLocked?'개표 기록이 있어 방식이 잠겼습니다.':!countStatus?.enabled?'개표 집계 입력에서 담당자를 먼저 배정하세요.':
-                report.aggregate?'제출자만 접수하고 안건별 합계를 입력합니다.':'관리자 또는 위원장이 개표 전 변경할 수 있습니다.'}</small>
+            <small>{modeLocked?'개표 기록이 있어 방식이 잠겼습니다.':
+                countStatus?.unavailable?'권한을 확인하지 못했습니다. 연결 상태를 확인하세요.':
+                !countStatus?.enabled?'개표 집계 입력에서 담당자를 먼저 배정하세요.':
+                report.aggregate?'제출자만 접수하고 안건별 합계를 입력합니다.':
+                !canSetWrittenMode(countStatus,true)?'현재 계정에는 방식 변경 권한이 없습니다.':
+                countStatus.canEnableAggregate?'무기명으로 전환할 수 있습니다. 기명 복귀는 관리자 또는 위원장이 담당합니다.':
+                '관리자 또는 위원장이 개표 전 변경할 수 있습니다.'}</small>
             {report.aggregate && <button className="cm-primary" onClick={()=>navigate('entry')}>개표 집계 입력 <ChevronRight size={16}/></button>}
         </div>}
         {error && <p role="alert">{error}</p>}

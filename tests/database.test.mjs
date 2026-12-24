@@ -796,6 +796,7 @@ test('Supabase migration, role boundaries, atomic check-in, aggregate and frozen
     await db.exec(await readFile(new URL('../supabase/migrations/20261223145601_prepare_desk_qr.sql',import.meta.url),'utf8'));
     await db.exec(await readFile(new URL('../supabase/migrations/20261224001000_admission_history.sql',import.meta.url),'utf8'));
     await db.exec(await readFile(new URL('../supabase/migrations/20261224121758_aggregate_written_counts.sql',import.meta.url),'utf8'));
+    await db.exec(await readFile(new URL('../supabase/migrations/20261224123950_delegate_aggregate_entry.sql',import.meta.url),'utf8'));
     await t.test('closed desks can prepare new QR devices without access until their own meeting opens',async()=>{
         const manage=async(action,account)=> (await db.query(
             'select public.votecast_desks($1,5,$2,$3,$4) as result',
@@ -1483,8 +1484,20 @@ test('Supabase migration, role boundaries, atomic check-in, aggregate and frozen
         await assert.rejects(db.exec('update agendas set aggregate_written=true where id=4200'),/접수·성원/);
         await login('first');
         await assert.rejects(rpc('written_mode',mode),/위원장/);
+        await db.exec("reset role; update votecast_private.count_panels set aggregate_delegate=md5('first')::uuid where mid=4200");
+        await login('second');
+        assert.equal((await rpc()).canEnableAggregate,false);
+        await assert.rejects(rpc('written_mode',mode),/위원장/);
+        await login('first');
+        assert.equal((await rpc()).canEnableAggregate,true);
+        assert.equal((await row("select public.votecast_count_sheet(4000,'read','{}') as b")).b.canEnableAggregate,false);
+        const enabled=await rpc('written_mode',mode);
+        assert.equal(enabled.duty,'observer');
+        await assert.rejects(rpc('submit',{4201:{}}),/입력 위원/);
+        await assert.rejects(rpc('written_mode',{...mode,aggregate:false,revision:await revision()}),/위원장/);
         await login('chair');
-        const board=await rpc('written_mode',mode);
+        await rpc('written_mode',{...mode,aggregate:false,revision:await revision()});
+        const board=await rpc('written_mode',{...mode,revision:await revision()});
         const entry=board.rows[4201];
         assert.equal(entry.stats.aggregateWritten,true);
         assert.equal(entry.stats.onsite,45);

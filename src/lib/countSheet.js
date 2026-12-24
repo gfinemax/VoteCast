@@ -10,6 +10,11 @@ export const modes = {solo:'위원장 단독 입력 + 현장 검산', dual:'위�
 export const canDecide = board => board?.duty==='chair' || (board?.mode!=='solo' && board?.duty==='admin');
 export const canEnter = board => board?.active && (board.mode==='solo'
     ? board.duty==='chair' : ['first','second'].includes(board.duty));
+export function canSetWrittenMode(board,aggregate) {
+    return !!board?.enabled && !board.unavailable &&
+        (['admin','chair'].includes(board.duty) || (aggregate===true && board.canEnableAggregate===true));
+}
+
 const choices = ['yes','no','abstain'];
 
 export function countStorageKey(mid,board) {
