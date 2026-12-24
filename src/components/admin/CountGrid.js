@@ -31,65 +31,87 @@ function History({history,close}) {
     </dialog>;
 }
 
+// Keep the native modal and move its top-left corner within the viewport.
+function placeReview(panel,left,top) {
+    if (!panel?.open) return;
+    const {width,height}=panel.getBoundingClientRect();
+    const x=document.documentElement.clientWidth-width;
+    const y=document.documentElement.clientHeight-height;
+    const fit=(value,space)=>space<=16 ? space/2 : Math.min(space-8,Math.max(8,value ?? space/2));
+    Object.assign(panel.style,{
+        position:'fixed',margin:'0',right:'auto',bottom:'auto',
+        left:fit(left,x)+'px',top:fit(top,y)+'px'
+    });
+}
+
 function ReviewHandle({rehearsal,title}) {
     const handle=useRef(null);
-    const drag=useRef(null);
-    const offset=useRef({x:0,y:0});
-
-    // Keep the native dialog centered by default and constrain its translation.
-    function move(x,y) {
-        const element=handle.current?.closest('dialog');
-        if (!element?.open) return;
-        const bounds=element.getBoundingClientRect();
-        const clamp=(value,space)=>{
-            const limit=Math.max(0,space/2-8);
-            return Math.min(limit,Math.max(-limit,value));
-        };
-        x=clamp(x,document.documentElement.clientWidth-bounds.width);
-        y=clamp(y,document.documentElement.clientHeight-bounds.height);
-        offset.current={x,y};
-        element.style.translate=`${x}px ${y}px`;
-    }
     useEffect(()=>{
-        const fit=()=>move(offset.current.x,offset.current.y);
+        const bar=handle.current;
+        const panel=bar.closest('dialog');
+        let drag=null;
+        function start(event) {
+            if (event.button!==0 || event.target.closest('button')) return;
+            event.preventDefault();
+            const {left,top}=panel.getBoundingClientRect();
+            drag={x:event.clientX-left,y:event.clientY-top,id:event.pointerId};
+            bar.focus({preventScroll:true});
+            bar.classList.add('is-moving');
+        }
+        function slide(event) {
+            if (!drag || drag.id!==event.pointerId) return;
+            placeReview(panel,event.clientX-drag.x,event.clientY-drag.y);
+        }
+        function stop(event) {
+            if (!drag || (event.type!=='blur' && drag.id!==event.pointerId)) return;
+            drag=null;
+            bar.classList.remove('is-moving');
+        }
+        function fit() {
+            if (!panel.style.left) return;
+            const {left,top}=panel.getBoundingClientRect();
+            placeReview(panel,left,top);
+        }
+        // Track the entire gesture even when the pointer leaves the title or
+        // the browser releases pointer capture during a drag.
+        const listeners=new AbortController();
+        const options={capture:true,signal:listeners.signal};
+        bar.addEventListener('pointerdown',start,options);
+        window.addEventListener('pointermove',slide,options);
+        window.addEventListener('pointerup',stop,options);
+        window.addEventListener('pointercancel',stop,options);
+        window.addEventListener('blur',stop,{signal:listeners.signal});
+        window.addEventListener('resize',fit,{signal:listeners.signal});
         const observer=new ResizeObserver(fit);
-        observer.observe(handle.current.closest('dialog'));
-        window.addEventListener('resize',fit);
-        return ()=>{
-            observer.disconnect();
-            window.removeEventListener('resize',fit);
-        };
+        observer.observe(panel);
+        return ()=>{listeners.abort();observer.disconnect();};
     },[]);
 
-    function start(event) {
-        if (!event.isPrimary || event.button!==0 || drag.current) return;
-        event.currentTarget.setPointerCapture(event.pointerId);
-        drag.current={id:event.pointerId,x:event.clientX-offset.current.x,y:event.clientY-offset.current.y};
-    }
-    function slide(event) {
-        const origin=drag.current;
-        if (origin?.id===event.pointerId) move(event.clientX-origin.x,event.clientY-origin.y);
-    }
-    function stop(event) {
-        if (drag.current?.id===event.pointerId) drag.current=null;
+    function align(side) {
+        const panel=handle.current.closest('dialog');
+        placeReview(panel,side==='left'?0:side==='right'?Infinity:undefined);
     }
     function keyDown(event) {
-        const {x,y}=offset.current;
+        if (event.target!==event.currentTarget) return;
+        const panel=handle.current.closest('dialog');
+        const {left:x,top:y}=panel.getBoundingClientRect();
         const step=event.shiftKey?48:12;
-        const directions={ArrowLeft:[x-step,y],ArrowRight:[x+step,y],ArrowUp:[x,y-step],ArrowDown:[x,y+step],Home:[0,0]};
+        const directions={ArrowLeft:[x-step,y],ArrowRight:[x+step,y],ArrowUp:[x,y-step],ArrowDown:[x,y+step],Home:[]};
         if (!Object.hasOwn(directions,event.key)) return;
         event.preventDefault();
         event.stopPropagation();
-        move(...directions[event.key]);
+        placeReview(panel,...directions[event.key]);
     }
     return <div ref={handle} className="cs-review-handle" tabIndex={0} role="group"
         aria-label="검산 창 이동. 방향키로 이동하고 Home 키로 가운데로 되돌립니다."
-        title="드래그 또는 방향키로 이동 · 더블 클릭 또는 Home 키로 가운데 정렬"
-        onPointerDown={start} onPointerMove={slide} onPointerUp={stop} onPointerCancel={stop}
-        onLostPointerCapture={stop} onDoubleClick={()=>move(0,0)} onKeyDown={keyDown}>
+        onDoubleClick={event=>{if (!event.target.closest('button')) align('center');}} onKeyDown={keyDown}>
         <small>{rehearsal && '리허설 · '}현장 검산 · 최종 확정</small>
-        <span aria-hidden="true"><Move size={15}/>이동</span>
-        <h2 id="cs-review-title">{title}</h2>
+        <div role="group" aria-label="검산 창 위치" className="cs-review-positions">
+            <button type="button" onClick={()=>align('left')}>왼쪽</button>
+            <button type="button" onClick={()=>align('center')}>가운데</button>
+            <button type="button" onClick={()=>align('right')}>오른쪽</button>
+        </div>
+        <h2 id="cs-review-title">{title}<span aria-hidden="true"><Move size={16}/>이동</span></h2>
     </div>;
 }
 
