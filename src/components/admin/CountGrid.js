@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from 'react';
 import { usesPaperDesk, paperTotals, paperReference } from '@/lib/paperIssue';
-import { canDecide, canEnter, columns, writtenColumns, countDifference, readCountDrafts, countAttendance, displacedCounts, duties, inspectCount } from '@/lib/countSheet';
+import { canDecide, canEnter, columns, onsiteColumns, writtenColumns, editCountField, countDifference, readCountDrafts, countAttendance, displacedCounts, duties, inspectCount } from '@/lib/countSheet';
 import './countSheet.css';
 
 const triple = v => v ? [v.yes,v.no,v.abstain].join(' / ') : '—';
@@ -99,11 +99,13 @@ function CountRow({item,papers,editable,review,busy,change,save,show,decide,disc
     const input=editable && !frozen;
     function fields(group,prefix='') {
         return Object.entries(group).map(([key,label])=><label key={key}>
-            {contest && key==='yes'?'득표':contest && key==='no'?'미선택':label}
+            <span>{contest && key==='yes'?'득표':contest && key==='no'?'미선택':label}
+                {input && item.autoKeys.includes(key) && values[key]!=='' && <small className="cs-auto">자동</small>}
+            </span>
             {input ? <input aria-label={row.title+' '+prefix+label} inputMode="numeric" autoComplete="off" enterKeyHint="next"
                 disabled={!!stale || busy} value={values[key] ?? ''} maxLength={8}
                 onFocus={e=>e.target.select()}
-                onChange={e=>{if (/^\d*$/.test(e.target.value)) change(item,{...values,[key]:e.target.value});}}
+                onChange={e=>{if (/^\d*$/.test(e.target.value)) change(item,editCountField(item,key,e.target.value));}}
                 onKeyDown={e=>{
                     if (e.key!=='Enter') return;
                     e.preventDefault();
@@ -136,9 +138,9 @@ function CountRow({item,papers,editable,review,busy,change,save,show,decide,disc
             </div>
             <div className="cs-onsite">
                 {subtotal('현장',stats.onsite,item.onsiteDiff)}
-                <div className="cs-numbers">{fields(columns,'현장 ')}</div>
+                <div className="cs-numbers">{fields(onsiteColumns,'현장 ')}</div>
             </div>
-        </div> : <div className="cs-numbers">{fields(columns)}</div>}
+        </div> : <div className="cs-numbers">{fields(item.regular ? onsiteColumns : columns)}</div>}
         <div className="cs-sum">
             {item.aggregate && <small>최종 찬 / 반 / 기권·무효</small>}
             <strong>{triple(votes)}</strong>
@@ -155,12 +157,12 @@ function CountRow({item,papers,editable,review,busy,change,save,show,decide,disc
                 {stale ? <button disabled={busy || disconnected || server.revision!==row.agenda.vote_revision}
                     onClick={()=>{
                         if (server.counts && !server.rehearsal && !confirm('최근 제출된 표수가 있습니다. 이 탭의 입력값으로 다시 검산할까요?')) return;
-                        change(item,values);
+                        change(item,{values,autoKeys:item.autoKeys});
                     }}>입력값 유지·재검산</button> :
                     <button disabled={busy || disconnected || !submission} onClick={()=>save('submit',{[row.id]:submission})}>제출</button>}
                 <button disabled={busy} onClick={()=>change(item,null)}>되돌리기</button></div>}
             {input && server.rehearsal && !hasDraft && !server.chairSubmitted && server.counts &&
-                <button disabled={busy || disconnected} onClick={()=>change(item,values)}>{server.needsRecheck?'입력값 유지·재검산':'기존 표수로 다시 입력'}</button>}
+                <button disabled={busy || disconnected} onClick={()=>change(item,{values,autoKeys:item.autoKeys})}>{server.needsRecheck?'입력값 유지·재검산':'기존 표수로 다시 입력'}</button>}
             {review && (frozen || server.matched || (server.chairSubmitted && !hasDraft)) &&
                 <button className={frozen?'':'cs-primary'} disabled={busy || disconnected || (!frozen && !decision)}
                     onClick={()=>server.chairSubmitted && !frozen ? setReviewing(true) : decide(item)}>
@@ -213,9 +215,9 @@ export default function CountGrid({board,audit,ballotErrors,getHistory,save,busy
             queueMicrotask(()=>setWarning('브라우저 임시 저장이 차단됐습니다. 이 탭을 닫기 전에 제출하세요.'));
         }
     },[drafts,storageKey]);
-    function change({row,server},values) {
+    function change({row,server},draft) {
         const next={...drafts};
-        if (values) next[row.id]={basis:server.basis,seq:server.seq,values};
+        if (draft) next[row.id]={basis:server.basis,seq:server.seq,...draft};
         else delete next[row.id];
         setDrafts(next);
     }
@@ -257,8 +259,9 @@ export default function CountGrid({board,audit,ballotErrors,getHistory,save,busy
                 onClick={()=>submit('submit',toSend)}>{filter==='secret'?'비밀선거':'전체'} 중 입력 완료 {count}건 제출</button>}
         </div>
         {!board.active && <p role="alert">권한이 변경된 담당자가 있습니다. 관리자가 계정을 다시 배정해 주세요.</p>}
-        {items.some(i=>i.aggregate) && <p><b>무기명 서면결의</b>는 찬성·반대·무효를 입력하고, 기권이 있으면 기본값 0을 수정하세요. 현장에는 서면표를 제외합니다.</p>}
-        {editable && <p>{solo?'위원장이 표수를 입력하고 제출한 뒤, 옆 위원과 원본을 대조해 현장 검산을 진행하세요.':'두 위원이 각자 원본을 보고 입력합니다.'} Enter로 다음 칸에 이동하세요. 현장 무효는 기권·무효 합계에 포함합니다. 표가 없는 칸에는 0을 입력하세요.
+        {editable && visible.some(i=>i.regular) && <p>일반 안건은 <b>찬성 → 반대 → 무효 → 기권</b> 순으로 남은 표를 자동 입력합니다. 자동 표시된 값은 원본과 대조해 수정하세요. 현장 교부·회수는 직접 입력하세요.</p>}
+        {visible.some(i=>i.aggregate) && <p><b>무기명 서면결의</b>와 현장 표는 각각 집계합니다. 현장에는 서면표를 제외하세요.</p>}
+        {editable && <p>{solo?'위원장이 표수를 입력하고 제출한 뒤, 옆 위원과 원본을 대조해 현장 검산을 진행하세요.':'두 위원이 각자 원본을 보고 입력합니다.'} Enter로 다음 칸에 이동하세요. 표가 없는 칸에는 0을 입력하세요.
             {Object.keys(drafts).length>0 && <b> 이 탭에 임시 저장 {Object.keys(drafts).length}건{!sampleCounts && ' · 제출 전까지 다른 기기에 반영되지 않습니다.'}</b>}</p>}
         {review && !solo && <p>두 위원의 제출값이 일치하면 확정할 수 있습니다. 결과 송출은 관리자가 진행합니다.</p>}
         {solo && board.admin && <p>배정된 위원장이 입력하고 현장 검산 후 확정합니다. 확정한 결과는 총회 운영 화면에서 송출하세요.</p>}
@@ -267,7 +270,7 @@ export default function CountGrid({board,audit,ballotErrors,getHistory,save,busy
             <b>비밀선거 · 우편과 현장 투표지 수를 각각 명부와 대조하세요.</b>
             <p>신원과 분리해 섞은 전체 투표지를 후보별로 한 번씩 집계하세요. 교부·회수 수량에도 우편을 포함합니다. 우편표를 따로 더하지 마세요.</p>
         </div>}
-        <p>표수 순서　찬성 / 반대 / 기권·무효　·　경선은 득표 / 미선택 / 기권·무효</p>
+        <p>최종 집계 순서　찬성 / 반대 / 기권·무효　·　경선은 득표 / 미선택 / 기권·무효</p>
         {warning && <p role="alert">{warning}</p>}
         {history && <History history={history} close={()=>setHistory(null)}/>}
         <div className="cs-grid">

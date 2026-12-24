@@ -3,6 +3,7 @@ import { getElectionResultLabel, getElectionRule } from './electionRules.js';
 import { configuredRule, evaluateQuorum } from './quorum.js';
 
 export const columns = { issued:'교부', returned:'회수', yes:'찬성', no:'반대', abstain:'기권·무효', invalid:'중 무효' };
+export const onsiteColumns = {issued:'교부',returned:'회수',yes:'찬성',no:'반대',invalid:'무효',onsiteAbstain:'기권'};
 export const writtenColumns = {writtenYes:'찬성',writtenNo:'반대',writtenInvalid:'무효',writtenAbstain:'기권'};
 export const duties = { first:'1차 입력', second:'독립 검산', chair:'위원장', admin:'관리자', observer:'참관',
     assign:'담당자 배정', confirm:'최종 확정', cancel:'확정 취소', broadcast:'결과 송출' };
@@ -68,6 +69,32 @@ const numeric = value => /^\d{1,8}$/.test(String(value));
 const parseFields = (fields,values) => Object.keys(fields).every(key=>numeric(values[key]))
     ? Object.fromEntries(Object.keys(fields).map(key=>[key,Number(values[key])])) : null;
 
+const writtenOrder = Object.keys(writtenColumns);
+const onsiteOrder = Object.keys(onsiteColumns).slice(2);
+
+// Only fill untouched cells. A later correction must not overwrite an operator's
+// explicit count (including zero) or a value loaded from a submitted sheet.
+export function editCountField(item,key,value) {
+    const {stats,aggregate,regular}=item;
+    const values={...item.values,[key]:value};
+    const autoKeys=item.autoKeys.filter(k=>k!==key);
+    const written=aggregate && writtenOrder.includes(key);
+    const order=written ? writtenOrder : onsiteOrder;
+    const target=written ? stats.fixedAttendanceCount : stats.onsite;
+    if (regular && order.includes(key) && Number.isSafeInteger(target)) {
+        const remaining=order.slice(order.indexOf(key)+1).filter(k=>
+            values[k]==null || values[k]==='' || autoKeys.includes(k));
+        const entered=order.filter(k=>!remaining.includes(k));
+        const complete=entered.every(k=>numeric(values[k]));
+        const rest=target-entered.reduce((sum,k)=>sum+Number(values[k]),0);
+        for (const [index,k] of remaining.entries()) {
+            values[k]=complete ? (index===0 ? Math.max(0,rest) : 0) : '';
+            if (!autoKeys.includes(k)) autoKeys.push(k);
+        }
+    }
+    return {values,autoKeys};
+}
+
 export function writtenBreakdown(snapshot) {
     if (!snapshot?.stats?.aggregateWritten) return {};
     const {fixed,writtenInvalid}=snapshot;
@@ -81,11 +108,25 @@ export function countDifference(diff) {
 export function inspectCount(row, server, draft, elections, sourceError) {
     const { agenda, frozen, isElection } = row;
     const stats = frozen ? agenda.vote_snapshot.stats : server.stats;
-    const aggregate = !!stats.aggregateWritten && !isElection && !agenda.secret_ballot;
+    const regular = !isElection && !agenda.secret_ballot;
+    const aggregate = !!stats.aggregateWritten && regular;
     const stale = !frozen && draft && (draft.basis !== server.basis || draft.seq !== server.seq);
     const raw = frozen ? { ...row.onsite, ...agenda.vote_snapshot.sheet, ...writtenBreakdown(agenda.vote_snapshot) }
         : draft?.values || server.counts || {};
-    const values = aggregate ? {writtenAbstain:0,...raw} : raw;
+    const values = regular ? {...raw} : raw;
+    // Legacy drafts included a default zero even before any written votes.
+    const defaultZero=aggregate && draft && !draft.autoKeys && !server.counts &&
+        raw.writtenAbstain===0 && (!numeric(raw.writtenNo) || !numeric(raw.writtenInvalid));
+    const autoKeys = frozen ? [] : draft?.autoKeys || (defaultZero ? ['writtenAbstain'] : []);
+    if (aggregate && numeric(raw.writtenInvalid) && raw.writtenAbstain==null) values.writtenAbstain=0;
+    // The stored onsite abstain count includes invalid ballots. The regular
+    // entry form shows the two parts separately, including on restored sheets.
+    if (regular && raw.onsiteAbstain!=null) {
+        values.abstain=numeric(raw.onsiteAbstain) && numeric(raw.invalid)
+            ? Number(raw.onsiteAbstain)+Number(raw.invalid) : '';
+    } else if (regular && numeric(raw.abstain) && numeric(raw.invalid) && Number(raw.abstain)>=Number(raw.invalid)) {
+        values.onsiteAbstain=Number(raw.abstain)-Number(raw.invalid);
+    }
     const written = aggregate && parseFields(writtenColumns,values);
     const writtenDiff = written ? Object.values(written).reduce((sum,n)=>sum+n,0)-stats.fixedAttendanceCount : null;
     const fixed = frozen ? row.fixed : !aggregate ? stats.fixed : written ? {
@@ -139,5 +180,5 @@ export function inspectCount(row, server, draft, elections, sourceError) {
                 totalMembers:stats.totalMembers, writtenInvalid, declaration,
                 result:contest?'PENDING':passed?'PASSED':'FAILED',resultLabel,resultReason:'',timestamp:new Date().toISOString() } };
     }
-    return {row,server,stats,fixed,total,values,aggregate,writtenDiff,onsiteDiff,votes,diff,status,issue,stale,submission,decision,resultLabel,contest};
+    return {row,server,stats,fixed,total,values,autoKeys,regular,aggregate,writtenDiff,onsiteDiff,votes,diff,status,issue,stale,submission,decision,resultLabel,contest};
 }

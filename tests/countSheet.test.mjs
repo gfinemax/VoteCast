@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { canEnter, canDecide, canSetWrittenMode, inspectCount } from '../src/lib/countSheet.js';
+import { canEnter, canDecide, canSetWrittenMode, editCountField, inspectCount } from '../src/lib/countSheet.js';
 
 const counts={issued:34,returned:34,yes:26,no:8,abstain:0,invalid:0};
 const stats={onsite:34,fixed:{yes:37,no:0,abstain:0},total:71,totalMembers:85,complete:true};
@@ -41,6 +41,85 @@ test('independent written and onsite checks never offset each other or turn blan
     assert.deepEqual(saved.decision.vote_snapshot.onsite,{yes:26,no:8,abstain:0});
     assert.equal(saved.decision.vote_snapshot.writtenInvalid,2);
     assert.match(saved.decision.vote_snapshot.declaration,/기권·무효 2표/);
+});
+
+const separated={counts:null,stats:{...stats,aggregateWritten:true,fixedAttendanceCount:30,onsite:22,total:52}};
+function enter(item,key,value) {
+    const next={basis:item.server.basis,seq:item.server.seq,...editCountField(item,key,value)};
+    return inspectCount(item.row,item.server,JSON.parse(JSON.stringify(next)),[]);
+}
+
+test('regular written and onsite balances advance independently and serialize to the existing sheet',()=>{
+    let item=enter(inspect(separated),'writtenYes','2');
+    assert.equal(item.values.writtenNo,28);
+    item=enter(item,'writtenYes','25');
+    assert.equal(item.values.writtenNo,5);
+    assert.equal(item.values.writtenInvalid,0);
+    assert.equal(item.values.yes,undefined);
+    item=enter(item,'writtenNo','3');
+    assert.equal(item.values.writtenInvalid,2);
+    item=enter(item,'writtenInvalid','1');
+    assert.equal(item.values.writtenAbstain,1);
+    assert.deepEqual(item.autoKeys,['writtenAbstain']);
+    item=enter(item,'yes','15');
+    assert.equal(item.values.no,7);
+    item=enter(item,'no','4');
+    assert.equal(item.values.invalid,3);
+    item=enter(item,'invalid','2');
+    assert.equal(item.values.onsiteAbstain,1);
+    assert.equal(item.values.issued,undefined);
+    assert.equal(item.values.returned,undefined);
+    assert.ok(!item.submission);
+    item=enter(enter(item,'issued','22'),'returned','21');
+    assert.ok(!item.submission);
+    item=enter(item,'returned','22');
+    assert.deepEqual(item.submission.counts,{writtenYes:25,writtenNo:3,writtenInvalid:1,writtenAbstain:1,
+        issued:22,returned:22,yes:15,no:4,invalid:2,abstain:3});
+    const saved=inspect({...separated,counts:item.submission.counts});
+    assert.deepEqual(saved.autoKeys,[]);
+    assert.equal(saved.values.onsiteAbstain,1);
+    assert.deepEqual(saved.decision.vote_snapshot.votes,{yes:40,no:7,abstain:5});
+    const corrected=enter(saved,'yes','16');
+    assert.equal(corrected.values.no,4);
+    assert.equal(corrected.onsiteDiff,1);
+    assert.ok(!corrected.submission);
+});
+
+test('cleared fields block submission, excess never creates negative votes, and manual zeros survive edits',()=>{
+    let item=enter(inspect(separated),'writtenYes','31');
+    assert.equal(item.values.writtenNo,0);
+    assert.equal(item.writtenDiff,1);
+    item=enter(item,'writtenYes','');
+    assert.equal(item.writtenDiff,null);
+    assert.equal(item.values.writtenNo,'');
+    item=enter(enter(item,'writtenYes','25'),'writtenNo','0');
+    item=enter(item,'writtenYes','24');
+    assert.equal(item.values.writtenNo,'0');
+    assert.equal(item.values.writtenInvalid,6);
+    item=enter(enter(item,'writtenInvalid','1'),'writtenAbstain','4');
+    assert.equal(item.writtenDiff,-1);
+    item=enter(enter(enter(item,'issued','22'),'returned','22'),'yes','22');
+    assert.equal(item.onsiteDiff,0);
+    assert.ok(!item.submission);
+    item=enter(item,'writtenAbstain','5');
+    assert.ok(item.submission);
+    item=enter(item,'invalid','');
+    assert.equal(item.onsiteDiff,null);
+    assert.ok(!item.submission);
+});
+
+test('legacy drafts, named written votes and election sheets keep their own counting rules',()=>{
+    const old=inspect(separated,{...draft,values:{writtenYes:'25',writtenAbstain:0}});
+    assert.equal(enter(enter(old,'writtenNo','3'),'writtenInvalid','1').values.writtenAbstain,1);
+    const named=enter(inspect({counts:null}),'yes','31');
+    assert.equal(named.values.no,3);
+    assert.equal(named.values.writtenNo,undefined);
+    assert.deepEqual(named.fixed,stats.fixed);
+    for (const other of [{...row,isElection:true},{...row,agenda:{...row.agenda,secret_ballot:true}}]) {
+        const item=enter(inspectCount(other,{...server,counts:null},null,[other.agenda]),'yes','31');
+        assert.equal(item.values.no,undefined);
+        assert.deepEqual(item.autoKeys,[]);
+    }
 });
 
 test('count entry distinguishes the two clerks from decision makers',()=>{
