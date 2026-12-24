@@ -149,6 +149,41 @@ test('automatic opposition reserves invalid ballots and never supplies an affirm
     assert.equal(enter(cleared,'yes','19').values.no,2);
 });
 
+test('restored regular drafts with blank invalid counts show 49 / 3 / 0 and can be submitted',()=>{
+    const source={...server,...separated};
+    const values={issued:22,returned:22,yes:22,no:0,abstain:0,invalid:'',
+        writtenYes:27,writtenNo:3,writtenInvalid:'',writtenAbstain:''};
+    const restored=inspectCount(row,source,{...draft,values},[],null,false);
+    assert.deepEqual(restored.votes,{yes:49,no:3,abstain:0});
+    assert.equal(restored.diff,0);
+    assert.equal(restored.issue,'');
+    assert.equal(restored.submission.counts.invalid,0);
+    assert.equal(restored.submission.counts.writtenInvalid,0);
+    assert.equal(restored.submission.counts.writtenAbstain,0);
+    assert.equal(values.invalid,'');
+    assert.ok(!inspect(separated,{...draft,values}).submission);
+    assert.ok(!inspectCount(row,source,{...draft,values,basis:'old'},[],null,false).submission);
+    assert.ok(!inspect({...separated,counts:values}).decision);
+});
+
+test('clearing optional invalid counts rebalances automatic opposition and preserves manual opposition',()=>{
+    let item=enter(enter(inspect(separated),'writtenYes','25'),'yes','20');
+    item=enter(enter(item,'writtenInvalid','2'),'invalid','1');
+    item=enter(enter(item,'writtenInvalid',''),'invalid','');
+    assert.equal(item.submission.counts.writtenNo,5);
+    assert.equal(item.submission.counts.no,2);
+    assert.equal(item.submission.counts.invalid,0);
+    assert.equal(item.submission.counts.writtenInvalid,0);
+    item=enter(enter(item,'writtenNo','3'),'no','0');
+    item=enter(enter(item,'writtenInvalid','1'),'invalid','2');
+    item=enter(enter(item,'writtenInvalid',''),'invalid','');
+    assert.deepEqual(item.submission.counts,{issued:22,returned:22,yes:20,no:0,abstain:2,invalid:0,
+        writtenYes:25,writtenNo:3,writtenAbstain:2,writtenInvalid:0});
+    assert.ok(!enter(item,'no','').submission);
+    assert.ok(!enter(item,'writtenNo','').submission);
+    assert.ok(!enter(item,'invalid','3').submission);
+});
+
 test('only active regular entry drafts can fill a missing opposition count',()=>{
     const old={...draft,values:{issued:22,returned:22,yes:'21',invalid:0,writtenYes:'25',writtenInvalid:0}};
     const source={...server,...separated};

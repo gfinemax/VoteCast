@@ -153,7 +153,7 @@ function CountRow({item,papers,editable,review,busy,change,save,show,decide,disc
             {input ? <div className="cs-breakdown">
                 {open && <div className="cs-numbers">{fields({[key]:'중 무효'},prefix)}</div>}
                 <button type="button" aria-label={row.title+' '+prefix+(open?'무효표 접기':'무효표 입력')} aria-expanded={open} onClick={()=>setExpanded(current=>({...current,[key]:!current[key]}))}>
-                    {open?'접기':invalid===''?'무효표 확인':Number(invalid)>0?'중 무효 '+invalid+'표 · 수정':'+ 무효표 입력'}
+                    {open?'접기':Number(invalid)>0?'중 무효 '+invalid+'표 · 수정':'+ 무효표 입력'}
                 </button>
             </div> : combined!=null && combined!=='' && <small className="cs-breakdown">중 무효 {invalid}표</small>}
         </div>;
@@ -169,7 +169,7 @@ function CountRow({item,papers,editable,review,busy,change,save,show,decide,disc
     const basis=basisLabel==='현장 참석자'?'참석자 '+(values.issued ?? '—')+'명':basisLabel+' '+(values.issued ?? '—')+'표';
     const regularPanel = item.regular && <div className="cs-separated">
         {item.aggregate && <div className="cs-written">
-            {subtotal('서면결의',stats.fixedAttendanceCount+'표',item.writtenDiff,item.writtenOther,values.writtenInvalid)}
+            {subtotal('서면결의','참여자 '+(stats.fixedAttendanceCount ?? '—')+'명',item.writtenDiff,item.writtenOther,values.writtenInvalid)}
             {regularFields(true)}
         </div>}
         <div className="cs-onsite">
@@ -250,7 +250,7 @@ function CountGuide({board,editable,review,papers,items,rehearsal}) {
             </section>}
             {regular && <section>
                 <h3>무효표 구분</h3>
-                <p><b>+ 무효표 입력</b>을 눌러 기권·무효 중 무효표 수를 기록하세요. 반대에 ‘자동’ 표시가 있으면 무효표 수만큼 반대가 줄어듭니다.</p>
+                <p>무효표는 비워 두면 0표로 계산됩니다. 무효표가 있을 때만 <b>+ 무효표 입력</b>을 누르세요. 반대에 ‘자동’ 표시가 있으면 무효표 수만큼 반대가 줄어듭니다.</p>
                 <p>예를 들어 기권·무효 3표 중 무효가 1표라면 기권은 2표입니다.</p>
             </section>}
             {secret && <section>

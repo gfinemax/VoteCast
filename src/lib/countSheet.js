@@ -66,6 +66,7 @@ export function displacedCounts(previous,board) {
 }
 
 const numeric = value => /^\d{1,8}$/.test(String(value));
+const blank = value => value == null || value === '';
 const parseFields = (fields,values) => Object.keys(fields).every(key=>numeric(values[key]))
     ? Object.fromEntries(Object.keys(fields).map(key=>[key,Number(values[key])])) : null;
 
@@ -81,7 +82,7 @@ function balanceVotes(values,stats,written,automatic) {
     const yes=written ? 'writtenYes' : 'yes';
     const no=written ? 'writtenNo' : 'no';
     const invalid=written ? 'writtenInvalid' : 'invalid';
-    values[invalid] ??= 0;
+    if (blank(values[invalid])) values[invalid]=0;
     if (automatic[no]) values[no]=remainder(target,values[yes],values[invalid]) ?? '';
     const rest=remainder(target,values[yes],values[no]);
     if (written) {
@@ -151,13 +152,13 @@ export function inspectCount(row, server, draft, elections, sourceError, papers)
         values.issued=reference?.issued ?? stats.onsite;
         if (autoReturned) values.returned=values.issued;
         if (regular && draft) {
-            // Continue a partially typed pre-upgrade draft. An explicitly
-            // cleared field is an empty string, not a missing value.
+            // Only optional invalid counts default to zero. A cleared
+            // opposition count must still be entered manually.
             if (numeric(raw.yes) && raw.no==null) automatic.no=true;
             if (aggregate && numeric(raw.writtenYes) && raw.writtenNo==null) automatic.writtenNo=true;
-            if (automatic.no || (autoReturned && raw.returned!==values.returned && numeric(values.yes) && numeric(values.no)))
+            if (automatic.no || blank(raw.invalid) || (autoReturned && raw.returned!==values.returned && numeric(values.yes) && numeric(values.no)))
                 balanceVotes(values,stats,false,automatic);
-            if (aggregate && automatic.writtenNo) balanceVotes(values,stats,true,automatic);
+            if (aggregate && (automatic.writtenNo || blank(raw.writtenInvalid))) balanceVotes(values,stats,true,automatic);
         }
     }
     if (aggregate && numeric(raw.writtenInvalid) && raw.writtenAbstain==null) values.writtenAbstain=0;
