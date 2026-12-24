@@ -1,5 +1,7 @@
 'use client';
 
+import { approvalReportRows } from '@/lib/jointApproval';
+
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { Check, FileCheck2, FlaskConical, Monitor, RotateCcw, Search, X } from 'lucide-react';
 import { changeAttendance, emptyPractice, practiceAudit, practiceDeclaration, practiceBoard,
@@ -378,7 +380,7 @@ function PracticeCertificate({meeting,audit,confirmed,close}) {
                 <table className="w-full min-w-[580px] text-center text-sm tabular-nums">
                     <thead className="bg-slate-100"><tr>{['안건·후보','참석','찬성·득표','반대·미선택','기권·무효','결과'].map(label=>
                         <th className="p-2" key={label}>{label}</th>)}</tr></thead>
-                    <tbody>{agendaResults.map(r=><tr className="border-b border-slate-200" key={r.id}>
+                    <tbody>{agendaResults.flatMap(approvalReportRows).map(r=><tr className="border-b border-slate-200" key={r.key??r.id}>
                         <th className="max-w-xs p-2 text-left font-semibold">{r.title}
                             <small className="block font-normal text-slate-500">{r.thresholdLabel}</small></th>
                         {[r.attendanceCount,r.final.yes,r.final.no,r.final.abstain].map((value,i)=>

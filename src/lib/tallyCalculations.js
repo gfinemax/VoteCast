@@ -1,4 +1,5 @@
 import { configuredRule, evaluateQuorum, frozenRule } from './quorum.js';
+import { jointAgenda } from './jointApproval.js';
 import {
     calculateAgendaPass,
     getAgendaAttendanceDisplayStats,
@@ -220,10 +221,13 @@ export const buildTallyAudit = ({
             no: buckets.final.no,
             abstain: buckets.final.abstain
         };
-        const totalVotes = finalTotals.yes + finalTotals.no + finalTotals.abstain;
+        const jointApproval=frozen ? snapshot.result==='JOINT_APPROVAL' : jointAgenda(meetingId,agenda);
+        const totalVotes = jointApproval && frozen ? snapshot.stats.total : finalTotals.yes + finalTotals.no + finalTotals.abstain;
         const attendanceCount = frozen ? snapshot.stats.total : displayStats.total;
         const specialResult = getAgendaSpecialResult(agenda);
-        const mismatch = specialResult?.isWithdrawn || snapshot?.result === 'ADJOURNED' ? false : totalVotes !== attendanceCount;
+        const mismatch = specialResult?.isWithdrawn || snapshot?.result === 'ADJOURNED' ? false :
+            jointApproval && frozen ? finalTotals.candidates?.length!==3 || finalTotals.candidates.some(c=>c.yes+c.no+c.abstain!==attendanceCount) :
+                totalVotes !== attendanceCount;
         const isElection = agendaType === 'election';
 
         const q = evaluateQuorum(agendaType, frozen ? snapshot.stats : displayStats,
@@ -238,7 +242,8 @@ export const buildTallyAudit = ({
                 ? (isElection ? '미선출' : '미가결')
                 : frozen && snapshot.resultLabel ? snapshot.resultLabel : liveResult);
         const changedSinceConfirmation = frozen && (displayStats.total !== attendanceCount
-            || ['yes', 'no', 'abstain'].some(key => buckets.final[key] !== finalTotals[key]));
+            || (jointApproval ? displayStats.fixedAttendanceCount!==snapshot.stats.fixedAttendanceCount :
+                ['yes', 'no', 'abstain'].some(key => buckets.final[key] !== finalTotals[key])));
 
         return {
             id: agenda.id,
@@ -248,7 +253,7 @@ export const buildTallyAudit = ({
             isElection,
             attendanceCount,
             fixedLabel: buckets.fixedLabel,
-            frozen, changedSinceConfirmation, directSatisfied, quorumSatisfied: q.ready,
+            frozen, jointApproval, changedSinceConfirmation, directSatisfied, quorumSatisfied: q.ready,
             fixed: snapshot?.fixed || buckets.fixed,
             onsite: snapshot?.onsite || buckets.onsite,
             writtenDetailCounts,
@@ -258,7 +263,7 @@ export const buildTallyAudit = ({
             result,
             resultReason: specialResult?.resultReason || '',
             isWithdrawn: !!specialResult?.isWithdrawn,
-            thresholdLabel: getThresholdLabel(agenda, attendanceCount, electionAgendas),
+            thresholdLabel: jointApproval ? '후보별 출석 과반수 ('+(Math.floor(attendanceCount/2)+1)+'표 이상)' : getThresholdLabel(agenda, attendanceCount, electionAgendas),
             quorumTarget
         };
     });
@@ -376,7 +381,7 @@ export const buildManualResultsFromAgendaResults = (agendaResults = []) => (
 export const applyManualResults = (agendaResults = [], manualResults = {}, sourceType = 'auto') => (
     agendaResults.map((result) => {
         const manual = manualResults[result.id] || {};
-        if (sourceType !== 'manual' || result.frozen) return result;
+        if (sourceType !== 'manual' || result.frozen || result.jointApproval) return result;
 
         const attendanceCount = toNumber(manual.attendanceCount);
         const final = {

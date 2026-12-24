@@ -4,6 +4,7 @@ import { readFile } from 'node:fs/promises';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { inspectCount } from '../src/lib/countSheet.js';
+import { initialApproval, candidates } from '../src/lib/jointApproval.js';
 import { CANCEL_REASON, cancelDecisionFields } from '../src/lib/committee.js';
 import { defaultRule, quorumReport } from '../src/lib/quorum.js';
 import { makeRundown, materialCueId, prepareProgram } from '../src/lib/broadcast.js';
@@ -801,6 +802,7 @@ test('Supabase migration, role boundaries, atomic check-in, aggregate and frozen
     await db.exec(await readFile(new URL('../supabase/migrations/20261224123950_delegate_aggregate_entry.sql',import.meta.url),'utf8'));
     await db.exec(await readFile(new URL('../supabase/migrations/20261224124611_meeting_co_chair.sql',import.meta.url),'utf8'));
     await db.exec(await readFile(new URL('../supabase/migrations/20261224222201_studio_count_preview.sql',import.meta.url),'utf8'));
+    await db.exec(await readFile(new URL('../supabase/migrations/20261224230950_joint_approval.sql',import.meta.url),'utf8'));
     await t.test('closed desks can prepare new QR devices without access until their own meeting opens',async()=>{
         const manage=async(action,account)=> (await db.query(
             'select public.votecast_desks($1,5,$2,$3,$4) as result',
@@ -1605,6 +1607,75 @@ test('Supabase migration, role boundaries, atomic check-in, aggregate and frozen
         const verified=(await rpc()).rows[4201];
         assert.deepEqual(verified.counts,counts);
         assert.ok(Date.parse(verified.studio.submittedAt));
+        await db.exec("reset role; reset test.identity");
+    });
+
+    await t.test('agenda 31 requires three independent approvals and publishes only the reviewed totals',async()=>{
+        await db.exec(`reset role; reset test.identity;
+            insert into agendas(id,order_index,type,title,aggregate_written) values
+              (25,43000,'folder','임시총회',true),(31,43001,'majority','제6호 안건: 대의원 및 감사 선출의 건',false);
+            insert into attendance(meeting_id,member_id,type)
+              select 25,id,case when id<=21 then 'direct' when id<=25 then 'proxy' else 'written' end
+              from members where id<=55;`);
+        const rpc=async(action='read',data={})=>(await db.query(
+            'select public.votecast_count_sheet(25,$1,$2) board',[action,JSON.stringify(data)])).rows[0].board.rows[31];
+        await assume('admin');
+        const chair=(await row("select md5('commission')::uuid as id")).id;
+        await rpc('assign',{mode:'solo',chair});
+        await assume('commission');
+        const entry=await rpc();
+        assert.equal(entry.jointApproval,true);
+        assert.equal(entry.stats.total,55);
+        const counts=initialApproval(entry.stats);
+        candidates.forEach(({id},i)=>{
+            counts['written_'+id+'_yes']=20;
+            counts['written_'+id+'_no']=10;
+            counts['onsite_'+id+'_yes']=9-i;
+            counts['onsite_'+id+'_no']=16+i;
+        });
+        const submit=values=>rpc('submit',{31:{basis:entry.basis,seq:null,counts:values}});
+        await assert.rejects(submit({yes:25,no:0}),/제6호/);
+        await assert.rejects(submit({...counts,written_kim_yes:-1}),/제6호/);
+        await assert.rejects(submit({...counts,onsite_delegate_returned:24}),/교부/);
+        await assert.rejects(submit({...counts,written_han_yes:19,onsite_han_yes:8}),/한재호/);
+        const submitted=await submit(counts);
+        const agenda=await row('select * from agendas where id=31');
+        const {decision}=inspectCount({agenda,id:31},submitted);
+        assert.ok(decision);
+        const snap={...decision.vote_snapshot,countReview:{original:true,witnessed:true,sequence:submitted.seq}};
+        assert.deepEqual(snap.votes.candidates.map(c=>c.elected),[true,true,false]);
+        const confirm=overrides=>db.query('update agendas set vote_snapshot=$1 where id=31',[JSON.stringify({...snap,...overrides})]);
+        await assert.rejects(confirm({declaration:'잘못된 선포문'}),/제6호/);
+        await assert.rejects(confirm({votes:{candidates:snap.votes.candidates.slice(0,2)}}),/제6호/);
+        await assert.rejects(confirm({countReview:null}),/원본/);
+        await assume('admin');
+        assert.deepEqual((await rpc()).studio.soloCounts,counts);
+        await assert.rejects(confirm({}),/위원장/);
+        await assume('commission');
+        await confirm({});
+        const saved=await row('select * from agendas where id=31');
+        assert.equal(saved.vote_snapshot.stats.total,55);
+        assert.equal(saved.vote_snapshot.number,1);
+        assert.deepEqual(saved.vote_snapshot.approvalCounts,counts);
+        const document=async(action,data)=>(await db.query('select public.votecast_committee_document(25,$1,$2) doc',
+            [action,JSON.stringify(data)])).rows[0].doc;
+        const opening=await document('opening',{counts:[entry.stats.totalMembers,21,4,30],rule:null});
+        const certificate=await document('certificate',{opening:opening.confirmedAt,results:{31:{snapshot:saved.vote_snapshot}},
+            reviews:[],committeeMembers:[{name:'위원장'}]});
+        assert.equal(certificate.finalResults.length,1);
+        assert.deepEqual(certificate.finalResults[0].final,snap.votes);
+        await assume('admin');
+        const program=prepareProgram({id:'25:31:result',kind:'result',title:saved.title,agenda:saved},{id:25,title:'임시총회'});
+        const publish=p=>db.query("update system_settings set projector_data=jsonb_build_object('program',$1::jsonb) where id=1",[JSON.stringify(p)]);
+        await assert.rejects(publish({...program,candidates:program.candidates.slice(1)}),/확정/);
+        await publish(program);
+        const feed=(await row("select public.votecast_projector()->'program' as p")).p;
+        assert.deepEqual(feed.candidates,snap.votes.candidates);
+        assert.equal(feed.approvalCounts,undefined);
+        assert.equal(feed.total,55);
+        await assume('commission');
+        await db.query('update agendas set vote_snapshot=null,correction_reason=$1 where id=31',[CANCEL_REASON]);
+        assert.equal((await rpc()).chairSubmitted,false);
         await db.exec("reset role; reset test.identity");
     });
 

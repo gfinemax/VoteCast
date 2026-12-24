@@ -2,6 +2,7 @@
 
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
+import { approvalReportRows } from '@/lib/jointApproval';
 import {
     AlertTriangle,
     ArrowLeft,
@@ -375,8 +376,8 @@ function SummaryTab({ audit, finalResults }) {
                     </tr>
                 </thead>
                 <tbody>
-                    {results.map((result) => (
-                        <tr key={result.id} className="border-t border-slate-100">
+                    {results.flatMap(approvalReportRows).map((result) => (
+                        <tr key={result.key??result.id} className="border-t border-slate-100">
                             <td className="px-5 py-3">
                                 <div className="font-bold text-slate-900">{result.title}</div>
                                 <div className="mt-1 text-xs text-slate-500">{result.attendanceCount ? result.thresholdLabel : '기준 인원 대기'}</div>
@@ -801,6 +802,12 @@ function MatrixTab({ audit, finalResults = audit.agendaResults }) {
                                         </td>
                                         {audit.standardAgendas.map((agenda) => {
                                             const result = resultByAgendaId.get(agenda.id) || audit.agendaResults.find((r) => r.id === agenda.id);
+                                            if (result?.final.candidates) return <td key={agenda.id} className="w-[72px] border-r border-slate-200 bg-slate-50 text-center align-top text-[10px]">
+                                                <b>출석 {result.attendanceCount}명</b>
+                                                {result.final.candidates.map(c=><div key={c.name} className="mt-1">
+                                                    {c.name} · {c.elected?'당선':'미선출'}<br/>{c.yes} / {c.no} / {c.abstain}
+                                                </div>)}
+                                            </td>;
                                             const totalVoted = (result?.final.yes || 0) + (result?.final.no || 0) + (result?.final.abstain || 0);
                                             const auditGap = Math.max(0, (result?.attendanceCount || 0) - totalVoted);
                                             const fixedLabel = result?.fixedLabel || '서면';
@@ -914,12 +921,12 @@ function ManualTab({
                     </tr>
                 </thead>
                 <tbody>
-                    {results.map((result) => {
+                    {results.flatMap(approvalReportRows).map((result) => {
                         const manual = manualResults[result.id] || {};
-                        const editable = sourceType === 'manual' && !result.frozen;
+                        const editable = sourceType === 'manual' && !result.frozen && !result.jointApproval;
 
                         return (
-                            <tr key={result.id} className="border-t border-slate-100">
+                            <tr key={result.key??result.id} className="border-t border-slate-100">
                                 <td className="px-5 py-3">
                                     <div className="font-bold text-slate-900">{result.title}</div>
                                     {result.resultReason && (
@@ -1064,10 +1071,10 @@ function CertificateResults({ rows, election = false, offset = 0 }) {
                     </tr>
                 </thead>
                 <tbody>
-                    {rows.map((result, index) => (
-                        <tr key={result.id}>
+                    {rows.flatMap((r,index)=>approvalReportRows(r).map(result=>(
+                        <tr key={result.key??result.id}>
                             <td className="border border-slate-400 px-2 py-2 text-left">
-                                {election ? <strong>{result.title}</strong> : `제${offset + index + 1}호 ${result.title}`}
+                                {election || r.final.candidates ? <strong>{result.title}</strong> : `제${offset + index + 1}호 ${result.title}`}
                                 <div className="mt-1 text-xs text-slate-600">{result.thresholdLabel}</div>
                                 {!election && result.resultReason?.trim() && (
                                     <div className="mt-1 whitespace-pre-line text-xs text-slate-700">{result.resultReason}</div>
@@ -1084,7 +1091,7 @@ function CertificateResults({ rows, election = false, offset = 0 }) {
                                 <td className="border border-slate-400 px-2 py-2 text-center text-xs leading-relaxed">{result.resultReason || '-'}</td>
                             )}
                         </tr>
-                    ))}
+                    )))}
                     {rows.length === 0 && (
                         <tr>
                             <td colSpan={election ? 7 : 6} className="border border-slate-400 px-2 py-4 text-slate-400">
@@ -1519,7 +1526,7 @@ function MeetingTally({ selectedMeetingId, dataVersion, setSelectedMeetingId, gr
         || (rankings.some(g=>!g.saved && g.rows.some(r=>r.agenda.vote_snapshot?.result==='PENDING')) && '확정된 선거의 판정을 먼저 기록하세요.')
         || ((countStatus?.enabled || (selectedMeeting && 'secret_ballot' in selectedMeeting)) && finalResults.some(r=>!r.frozen) && '모든 안건을 확정한 뒤 최종 확인서를 저장하세요.')
         || finalResults.find(row => !row.frozen && !row.isWithdrawn && ballotErrors[row.id]) && '서면·우편투표 원본을 확인하세요.'
-        || (finalResults.some(row => row.mismatch || [row.attendanceCount, ...Object.values(row.final)]
+        || (finalResults.flatMap(approvalReportRows).some(row => row.mismatch || [row.attendanceCount, row.final.yes, row.final.no, row.final.abstain]
             .some(count => !Number.isSafeInteger(count) || count < 0)) && '출석 인원과 유효한 표수를 확인하세요.');
     const currentSealId = async previewId => {
         const { id } = await certificateSeal('status');

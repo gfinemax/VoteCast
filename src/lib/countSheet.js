@@ -2,6 +2,7 @@ import { buildDefaultDeclaration, calculateAgendaPass } from './voteCalculations
 import { getElectionResultLabel, getElectionRule } from './electionRules.js';
 import { paperReference, ratificationAgenda } from './paperIssue.js';
 import { configuredRule, evaluateQuorum } from './quorum.js';
+import { inspectApproval } from './jointApproval.js';
 
 export const columns = { issued:'기준', returned:'투표수', yes:'찬성', no:'반대', abstain:'기권·무효', invalid:'중 무효' };
 export const writtenColumns = {writtenYes:'찬성',writtenNo:'반대',writtenInvalid:'무효',writtenAbstain:'기권'};
@@ -120,6 +121,8 @@ export function countDifference(diff) {
 // paper desk). Raw submissions and snapshots must be checked as recorded.
 export function inspectCount(row, server, draft, elections, sourceError, papers) {
     const { agenda, frozen, isElection } = row;
+    if (frozen ? agenda.vote_snapshot?.result==='JOINT_APPROVAL' : row.jointApproval || server.jointApproval)
+        return inspectApproval(row,server,draft,sourceError);
     const stats = frozen ? agenda.vote_snapshot.stats : server.stats;
     const regular = !isElection && !agenda.secret_ballot;
     const aggregate = !!stats.aggregateWritten && regular;

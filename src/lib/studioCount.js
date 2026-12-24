@@ -31,16 +31,18 @@ export function studioCountPreview(board,audit,id,sourceError) {
     const papers=usesPaperDesk(audit.meetingId) && paperTotals(audit.memberRows.map(r=>r.record));
     const item=inspectCount(row,{...server,counts},null,audit.electionAgendas,sourceError,papers);
     if (!item.decision) return {status:'검산 필요',hint:item.issue};
+    const receipt={
+        status:solo?'제출 완료 · 현장 검산 대기':'검산 일치 · 확정 대기',
+        hint:solo?'위원장이 선관위에서 현장 검산을 마치고 최종 확정하면 송출할 수 있습니다.'
+            :'선관위 개표 집계 입력에서 위원장 또는 관리자가 최종 확정하면 송출할 수 있습니다.',
+        submittedAt:server.studio?.submittedAt,result:item.resultLabel
+    };
+    if (item.approval) return {...receipt,votes:item.votes,approvalCounts:item.values};
     const {fixed,onsite,sheet,writtenInvalid,votes,stats}=item.decision.vote_snapshot;
     const lines=row.agenda.secret_ballot ? [line('통합',onsite,sheet.invalid,stats.total)] : [
         line(row.isElection?'우편':'서면',fixed,writtenInvalid,stats.fixedAttendanceCount),
         line('현장',onsite,sheet.invalid,stats.onsite),
         line('합계',votes,writtenInvalid+sheet.invalid,stats.total)
     ];
-    return {
-        status:solo?'제출 완료 · 현장 검산 대기':'검산 일치 · 확정 대기',
-        hint:solo?'위원장이 선관위에서 현장 검산을 마치고 최종 확정하면 송출할 수 있습니다.'
-            :'선관위 개표 집계 입력에서 위원장 또는 관리자가 최종 확정하면 송출할 수 있습니다.',
-        submittedAt:server.studio?.submittedAt, lines, sheet, contest:item.contest, result:item.resultLabel
-    };
+    return {...receipt,lines,sheet,contest:item.contest};
 }

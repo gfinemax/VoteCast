@@ -94,6 +94,7 @@ export default function BroadcastDesk({ meeting, rows, selected, work, live, fee
     const correctedResult = isCorrectionFor(live,work?.id) ? prepareProgram(workingResult,meeting) : null;
     const currentAgenda = state.agendas.find(item=>item.id===live.agendaId);
     const outdated = live.kind==='result' && live.sentAt && (!currentAgenda?.vote_snapshot || currentAgenda.vote_snapshot.declaration!==live.body || currentAgenda.title!==live.title ||
+        JSON.stringify(currentAgenda.vote_snapshot.votes.candidates)!==JSON.stringify(live.candidates) ||
         ['yes','no','abstain'].some(field=>currentAgenda.vote_snapshot.votes[field]!==live[field]) || currentAgenda.vote_snapshot.stats.total!==live.total);
     const select = row=>{
         setError('');

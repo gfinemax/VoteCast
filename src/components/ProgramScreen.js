@@ -61,6 +61,25 @@ function ResultDeclaration({text}) {
     </p>;
 }
 
+function ApprovalResult({program:p}) {
+    const auditors=Number(p.candidates[0].elected);
+    const delegates=p.candidates.slice(1).filter(c=>c.elected).length;
+    return <div className="flex h-full w-full flex-col items-center justify-evenly bg-slate-50 px-[4cqw] text-center font-bold text-slate-950">
+        <p className="rounded-full bg-slate-900 px-[2cqw] py-[.4cqw] text-[1.7cqw] text-white">투표 결과 보고</p>
+        <h1 className="break-keep text-[3.5cqw] leading-tight font-black">{p.title}</h1>
+        <p className="text-[2.2cqw] text-slate-700">출석 {p.total}명　·　후보별 당선 기준 {Math.floor(p.total/2)+1}표 이상</p>
+        <table className="w-full overflow-hidden rounded-[1.2cqw] bg-white text-[2.6cqw] tabular-nums">
+            <thead className="bg-slate-200 text-[1.9cqw]"><tr>{['구분','성명','찬성','반대','기권·무효','결과'].map(t=><th key={t} className="py-[1cqw]">{t}</th>)}</tr></thead>
+            <tbody>{p.candidates.map(c=><tr key={c.name} className="border-b border-slate-200">
+                <td className="py-[1.25cqw] text-[2cqw]">{c.role}</td><th scope="row">{c.name}</th>
+                <td className="text-blue-800">{c.yes}</td><td className="text-rose-700">{c.no}</td><td>{c.abstain}</td>
+                <td className={c.elected?'text-emerald-700':'text-slate-600'}>{c.elected?'당선':'미선출'}</td>
+            </tr>)}</tbody>
+        </table>
+        <p className="text-[2.4cqw] text-blue-900">감사 {auditors}명 · 대의원 {delegates}명 선출</p>
+    </div>;
+}
+
 function Result({ program: p }) {
     const body = useRef(null);
     useEffect(() => {
@@ -103,7 +122,7 @@ export default function ProgramScreen({ program, stats, audience = false, previe
             {p?.kind === 'image' && <Image key={p.src} src={p.src} alt={p.title} fill unoptimized loading="eager"
                 onLoad={()=>onMedia?.(true)} onError={()=>onMedia?.(false)} className="object-contain"/>}
             {p?.kind === 'quorum' && <div className="flex h-full w-full items-center justify-center bg-[radial-gradient(ellipse_at_bottom,#124566,#081333)]"><Quorum program={p} stats={stats}/></div>}
-            {p?.kind === 'result' && <Result program={p}/>}
+            {p?.kind === 'result' && (p.candidates?.length===3 ? <ApprovalResult program={p}/> : <Result program={p}/>)}
             {p?.kind === 'notice' && <>
                 <Waves/>
                 <div className={'relative w-[91%] text-center break-keep [overflow-wrap:anywhere] ' + (footer ? 'mb-[2cqw]' : 'mb-[5cqw]')}>

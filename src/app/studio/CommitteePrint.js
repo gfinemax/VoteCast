@@ -7,6 +7,8 @@ import { currentCertificate, decisionKey, openingSummary } from '@/lib/committee
 import { getThresholdLabel } from '@/lib/tallyCalculations';
 import { meetingGroups } from '@/lib/broadcast';
 import { fetchAgendas, fetchSystemSettings } from '@/lib/votecastRepository';
+import { approvalReportRows } from '@/lib/jointApproval';
+import { ApprovalTable } from '@/components/admin/ApprovalPanel';
 
 export const koreanTime = value => value ? new Date(value).toLocaleString('ko-KR',{timeZone:'Asia/Seoul'}) : '기록 없음';
 
@@ -73,7 +75,7 @@ function Certificate({doc,section}) {
     </>;
     if (section === 1) return <>
         <table className="results"><thead><tr>{['안건 / 의결 기준','참석','찬성·득표','반대·미선택','기권·무효','결과'].map(h=><th key={h}>{h}</th>)}</tr></thead>
-            <tbody>{doc.finalResults.map(r=><tr key={r.id}><td>{r.title}<small>{r.snapshot.result==='ADJOURNED'?'성원 미달':r.thresholdLabel}</small></td>
+            <tbody>{doc.finalResults.flatMap(approvalReportRows).map(r=><tr key={r.key??r.id}><td>{r.title}<small>{r.snapshot.result==='ADJOURNED'?'성원 미달':r.thresholdLabel}</small></td>
                 <td>{r.attendanceCount}</td><td>{r.final.yes}</td><td>{r.final.no}</td><td>{r.final.abstain}</td>
                 <td>{r.result} · {r.snapshot.number || 1}차<small>{koreanTime(r.snapshot.timestamp)}</small><small>{r.resultReason}</small></td></tr>)}</tbody></table>
     </>;
@@ -89,6 +91,11 @@ function Certificate({doc,section}) {
 
 function Decision({item,meeting}) {
     const s=item.vote_snapshot;
+    if (s.result==='JOINT_APPROVAL') return <>
+        <p>출석 {s.stats.total}명 · 당선 기준 {Math.floor(s.stats.total/2)+1}표 이상　|　서면·현장 각 칸은 찬성 / 반대 / 기권·무효 순</p>
+        <ApprovalTable votes={s.votes} counts={s.approvalCounts}/>
+        <h2>의장 선포문</h2><blockquote style={{fontSize:'14pt',lineHeight:1.4}}>{s.declaration}</blockquote>
+    </>;
     const rule=getThresholdLabel(item,s.stats.total,meeting.items.filter(a=>a.type==='election'));
     return <>
         <Figures values={{'총 참석':s.stats.total,[item.type==='election'?'득표·찬성':'찬성']:s.votes.yes,

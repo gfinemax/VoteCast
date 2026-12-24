@@ -6,6 +6,7 @@ import { configuredRule, evaluateQuorum } from './quorum.js';
 import { buildDefaultDeclaration } from './voteCalculations.js';
 import { electionGroups } from './electionManagement.js';
 import { inspectCount } from './countSheet.js';
+import { initialApproval, candidates } from './jointApproval.js';
 
 // Whitelist only configuration. Never import a real snapshot, count, ballot or declaration.
 export function rehearsalConfig(id, agendas, members, data) {
@@ -150,6 +151,16 @@ export function samplePapers(config,practice) {
 }
 
 export function sampleOnsite(row,stats) {
+    if (row.jointApproval) {
+        const counts=initialApproval(stats);
+        for (const source of ['written','onsite']) candidates.forEach(({id},i)=>{
+            const n=source==='written'?stats.fixedAttendanceCount:stats.onsite;
+            const yes=Math.round(n*(0.8-i*0.17));
+            counts[source+'_'+id+'_yes']=yes;
+            counts[source+'_'+id+'_no']=n-yes;
+        });
+        return counts;
+    }
     const n=stats.onsite;
     const contest=stats.contest;
     const yes=contest ? Math.floor(n/contest.size)+Number(n%contest.size>contest.index) : Math.round(n*0.8);
@@ -178,7 +189,7 @@ export function practiceBoard(config,practice,audit) {
         const basis=JSON.stringify([id,stats,practice.revisions?.[id] || 0]);
         const submitted=practice.submissions?.[id];
         const valid=submitted?.basis===basis && !row.frozen;
-        rows[id]={rehearsal:true,revision:agenda.vote_revision,stats,basis,quorum:row.quorumSatisfied,
+        rows[id]={rehearsal:true,jointApproval:row.jointApproval,revision:agenda.vote_revision,stats,basis,quorum:row.quorumSatisfied,
             needsRecheck:!!submitted && !valid && !row.frozen,
             seq:valid?submitted.seq:null,chairSubmitted:valid,counts:practice.counts[id] || null};
     }

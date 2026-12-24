@@ -169,6 +169,8 @@ export function prepareProgram(cue, meeting, page) {
     if (kind === 'result') {
         const snap = agenda?.vote_snapshot;
         if (agenda?.vote_revision == null || !snap?.votes || snap.stats?.total == null || !snap.declaration) return null;
+        if (snap.result==='JOINT_APPROVAL') return snap.votes.candidates?.length===3
+            ? {...item,body:snap.declaration,revision:agenda.vote_revision,total:snap.stats.total,candidates:snap.votes.candidates} : null;
         return { ...item, body: snap.declaration, revision: agenda.vote_revision, total: snap.stats.total,
             yes: snap.votes.yes, no: snap.votes.no, abstain: snap.votes.abstain };
     }

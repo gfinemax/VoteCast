@@ -2,6 +2,7 @@
 
 import { Check, CircleCheck, Lock, LockOpen, PencilLine, RotateCcw, TriangleAlert } from 'lucide-react';
 import VoteNumericInput from './VoteNumericInput';
+import { ApprovalTable } from './ApprovalPanel';
 import VoteValidationAlert from './VoteValidationAlert';
 import { getElectionQuorumConditionLabel, getElectionResultLabel } from '@/lib/electionRules';
 
@@ -21,6 +22,11 @@ function CommitteePreview({preview}) {
             </time>}
             {hint && <p className="mt-1">{hint}</p>}
         </div>
+        {preview.approvalCounts && <>
+            <p>서면·현장 순서　찬성 / 반대 / 기권·무효</p>
+            <ApprovalTable votes={preview.votes} counts={preview.approvalCounts}/>
+            <strong>예상 결과　{result}</strong>
+        </>}
         {lines && <>
             <p>교부 <b>{sheet.issued}표</b> · 회수 <b>{sheet.returned}표</b></p>
             <div className="overflow-x-auto">
@@ -96,6 +102,15 @@ export default function VoteInspector({
             </div>
         </section>
     </>;
+    if (confirmed && agenda.vote_snapshot.result==='JOINT_APPROVAL') return <div className="vc-inspector">
+        {header}
+        <h3 className="font-semibold">확정 결과 · {result}</h3>
+        <p className="text-sm">서면·현장 순서　찬성 / 반대 / 기권·무효</p>
+        <ApprovalTable votes={agenda.vote_snapshot.votes} counts={agenda.vote_snapshot.approvalCounts}/>
+        <p className="whitespace-pre-line break-keep leading-relaxed">{agenda.vote_snapshot.declaration}</p>
+        {onPrepareResult && <button className="w-full rounded-lg bg-blue-600 p-3 font-semibold text-white" onClick={onPrepareResult}>확정 결과 송출 준비</button>}
+        <p className="text-center text-xs text-slate-500">확정 취소와 수정은 선관위 개표 집계 입력에서 진행하세요.</p>
+    </div>;
     if (countPreview && !confirmed) return <div className="vc-inspector">
         {header}
         <CommitteePreview preview={countPreview}/>

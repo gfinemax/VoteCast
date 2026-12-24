@@ -6,6 +6,8 @@ import { ArrowLeft, ArrowRight, CheckCircle2, ChevronRight, Circle, LockKeyhole,
 import { usesPaperDesk, paperTotals } from '@/lib/paperIssue';
 import { canDecide, canEnter, columns, editCountField, countDifference, readCountDrafts, countAttendance, displacedCounts, duties, inspectCount } from '@/lib/countSheet';
 import './countSheet.css';
+import ApprovalPanel, { ApprovalTable } from './ApprovalPanel';
+import { approvalLines, approvalSummary, candidates } from '@/lib/jointApproval';
 
 const triple = v => v ? [v.yes,v.no,v.abstain].join(' / ') : '—';
 const combinedLabel = stats => stats.fixedAttendanceCount==null ? stats.total+'명' :
@@ -23,7 +25,9 @@ function History({history,close}) {
         {history.events.map(e=>{
             const v=e.details.votes || e.details;
             return <p key={e.id}>{new Date(e.at).toLocaleString('ko-KR')} · {duties[e.duty]} · {e.actor || '이전 계정'}
-                {' · '}{triple(v)}{v.issued!=null && ' ('+history.basisLabel+' '+v.issued+' · 투표수 '+v.returned+' · 중 무효 '+v.invalid+')'}
+                {' · '}{v.candidates ? approvalSummary(v) : v.written_kim_yes!=null ?
+                    candidates.map(c=>c.name+' 서면 '+approvalLines(v,'written',c.id)+' · 현장 '+approvalLines(v,'onsite',c.id)).join(' / ')
+                    : triple(v)}{v.issued!=null && ' ('+history.basisLabel+' '+v.issued+' · 투표수 '+v.returned+' · 중 무효 '+v.invalid+')'}
                 {v.writtenYes!=null && ' · 서면 찬성 '+v.writtenYes+' / 반대 '+v.writtenNo+' / 무효 '+v.writtenInvalid+' / 기권 '+v.writtenAbstain}
                 {e.details.review?.witnessed && ' · 원본 대조 및 현장 검산 확인'}
                 {e.details.reason && ' · '+e.details.reason}</p>;
@@ -125,10 +129,13 @@ function FieldReview({item,close,approve,disabled}) {
         element.showModal();
         return ()=>element.close();
     },[]);
-    return <dialog ref={dialog} className="cs-review" aria-labelledby="cs-review-title" onCancel={close}>
+    return <dialog ref={dialog} className={'cs-review'+(item.approval?' cs-joint-review':'')} aria-labelledby="cs-review-title" onCancel={close}>
         <ReviewHandle rehearsal={server.rehearsal} title={row.title}/>
         <p>{item.contest?'득표 / 미선택':'찬성 / 반대'} / 기권·무효 순서로 원본과 대조하세요.</p>
-        <dl>
+        {item.approval ? <>
+            {item.approval.groups.map(g=><p key={g.source}>{g.label} 교부 / 회수　{g.papers.map(p=>p.name+' '+p.issued+' / '+p.returned).join(' · ')}</p>)}
+            <ApprovalTable votes={votes} counts={values}/>
+        </> : <dl>
             {row.isElection && row.agenda.secret_ballot && <><dt>비밀투표</dt><dd>{combinedLabel(item.stats)}</dd></>}
             {!row.agenda.secret_ballot && <><dt>{row.isElection?'우편':'서면'}</dt><dd>{triple(fixed)}</dd></>}
             {item.aggregate && <><dt>서면 기권 / 무효</dt><dd>{values.writtenAbstain} / {values.writtenInvalid}</dd></>}
@@ -136,10 +143,10 @@ function FieldReview({item,close,approve,disabled}) {
             <dt>{item.basisLabel} / 투표수 / 중 무효</dt><dd>{values.issued} / {values.returned} / {values.invalid}</dd>
             <dt>최종 집계</dt><dd>{triple(votes)}</dd>
             <dt>{row.isElection?'선거 참여':'출석'} / 표수 차이</dt><dd>{total}명 / {item.diff}표</dd>
-        </dl>
+        </dl>}
         <p>{row.thresholdLabel}</p>
         <strong>{item.contest?'득표 검산':'의결 결과'} · {resultLabel}</strong>
-        <p>{item.decision.vote_snapshot.declaration}</p>
+        <p className="whitespace-pre-line break-keep">{item.decision.vote_snapshot.declaration}</p>
         <label><input type="checkbox" checked={original} onChange={e=>setOriginal(e.target.checked)}/>
             {row.isElection && row.agenda.secret_ballot?'우편·현장 수량을 확인하고 무기명 통합 개표 원본과 대조했습니다.':'개표 원본과 대조하였습니다.'}</label>
         <label><input type="checkbox" checked={witnessed} onChange={e=>setWitnessed(e.target.checked)}/>현장 선관위원이 화면의 표수를 검산하였습니다.</label>
@@ -153,6 +160,7 @@ function FieldReview({item,close,approve,disabled}) {
 
 function AttendanceSummary({audit,papers,mode,disconnected,children}) {
     const current=countAttendance(audit);
+    const joint=audit.agendaResults.some(r=>r.jointApproval);
     const {opening,total,direct,proxy,written,election,onsite,mail}=current;
     const [seen,setSeen]=useState(current);
     const changes=Object.entries({total:'일반 출석',direct:'직접',proxy:'대리',written:'서면',election:'선거 참여',onsite:'현장',mail:'우편'})
@@ -169,9 +177,9 @@ function AttendanceSummary({audit,papers,mode,disconnected,children}) {
                 <b>{label[mode] || '접수 대기'}</b>
                 <span>재적 {audit.activeMembers.length}명 · 일반 출석 {total}명 (직접 {direct} · 대리 {proxy} · 서면 {written})</span>
                 {audit.electionAgendas.length>0 && <span>선거 참여 <b>{election}명</b> (현장 {onsite} · 우편 {mail})</span>}
-                {papers && <span>현장 배부　제6호 선거 <b>{papers.election}부</b> · 제7호 추인 <b>{papers.ratification}부</b>
+                {papers && <span>현장 배부　{joint?'제6호 감사·대의원 개별 검산':<>제6호 선거 <b>{papers.election}부</b></>} · 제7호 추인 <b>{papers.ratification}부</b>
                     {!!papers.unknown && ' (추인 미확인 '+papers.unknown+'명)'}
-                    {papers.election!==onsite && <b className="text-amber-800"> · 현장 선거 참여와 배부 기록 대조 필요</b>}</span>}
+                    {!joint && papers.election!==onsite && <b className="text-amber-800"> · 현장 선거 참여와 배부 기록 대조 필요</b>}</span>}
                 {children}
             </div>
         </details>
@@ -316,8 +324,9 @@ function CountRow({item,papers,editable,review,busy,change,save,show,decide,disc
         {editing && !stale && <div className="cs-lock cs-editing" role="status">
             <Pencil size={18}/><div><strong>집계 수정 중</strong><span>표수를 확인한 뒤 ‘수정 제출’을 누르세요.</span></div>
         </div>}
-        {item.regular ? regularPanel : <div className="cs-numbers">{fields(columns)}</div>}
-        <div className="cs-sum">
+        {item.approval ? <ApprovalPanel {...{item,input,change,busy}}/> :
+            item.regular ? regularPanel : <div className="cs-numbers">{fields(columns)}</div>}
+        {!item.approval && <div className="cs-sum">
             <strong>현재 합계　<b>{votes?total+diff:'—'} / {total}표</b></strong>
             <span>{contest?'득표':'찬성'} <b>{votes?.yes ?? '—'}</b></span>
             <span>{contest?'미선택':'반대'} <b>{votes?.no ?? '—'}</b></span>
@@ -326,7 +335,7 @@ function CountRow({item,papers,editable,review,busy,change,save,show,decide,disc
             {row.isElection && row.agenda.secret_ballot && votes && values.invalid!=null &&
                 <small>기권 {votes.abstain-values.invalid} · 무효 {values.invalid}</small>}
             {resultLabel && <b>{frozen?'':'예상 '}{resultLabel}</b>}
-        </div>
+        </div>}
         <div className="cs-state">
             <button disabled={!previous} onClick={()=>navigate(previous)}><ArrowLeft size={17}/>이전 안건</button>
             <button className="cs-link" onClick={()=>show(item)}>이력</button>
@@ -340,7 +349,7 @@ function CountRow({item,papers,editable,review,busy,change,save,show,decide,disc
                         if (server.counts && !server.rehearsal && !confirm('최근 제출된 표수가 있습니다. 이 탭의 입력값으로 다시 검산할까요?')) return;
                         change(item,{values,automatic:item.automatic,autoReturned:item.autoReturned});
                     }}>입력값 유지·재검산</button> :
-                    <button className={canSubmit?'cs-primary':''} disabled={!canSubmit} onClick={()=>save('submit',{[row.id]:submission})}>{editing?'수정 제출':'제출'}</button>}
+                    <button className={canSubmit?'cs-primary':''} disabled={!canSubmit} onClick={()=>save('submit',{[row.id]:submission})}>{item.approval?'3명 일괄 ':''}{editing?'수정 제출':'제출'}</button>}
             </>}
             {input && server.rehearsal && !hasDraft && !server.chairSubmitted && server.counts &&
                 <button disabled={busy || disconnected} onClick={()=>change(item,{values,automatic:item.automatic,autoReturned:item.autoReturned})}>{server.needsRecheck?'입력값 유지·재검산':'기존 표수로 다시 입력'}</button>}
@@ -369,8 +378,12 @@ function CountGuide({board,editable,review,papers,items,rehearsal}) {
             <section>
                 <h3>투표수 확인</h3>
                 <p>현장 투표수의 기본값은 직접·대리 참석자의 합계입니다. 실제 투표수와 다르면 수정한 뒤 원인을 확인하세요.</p>
-                {papers && <p>제6호는 선거용지, 제7호는 추인용지 배부 기록을 사용합니다. 제7호는 세부 안건별로 배부 수를 더하지 마세요.</p>}
+                {papers && <p>제7호는 추인용지 배부 기록을 사용합니다. 세부 안건별로 배부 수를 더하지 마세요.</p>}
             </section>
+            {items.some(i=>i.approval) && <section>
+                <h3>제6호 후보별 찬반투표</h3>
+                <p>서면과 현장 각각 감사·대의원 용지의 교부와 회수를 확인하세요. 대의원 두 후보는 같은 회수 수량에 맞춰 따로 검산합니다. 찬성·반대와 기권·무효를 원본대로 입력한 뒤 세 명을 한 번에 제출하세요.</p>
+            </section>}
             {regular && <section>
                 <h3>일반 안건 입력</h3>
                 {aggregate && <p><b>무기명 서면결의</b>와 <b>현장</b>을 따로 집계하세요. 현장에서는 서면표를 제외합니다.</p>}
@@ -416,7 +429,9 @@ function AgendaEntry({item,selected,navigate}) {
         ? countDifference(Number(item.values.returned)-Number(item.values.issued)) : issue;
     return <button type="button" className="cs-agenda" aria-current={selected?'true':undefined} onClick={()=>navigate(item)}>
         <strong>{row.title}</strong><ChevronRight size={18}/>
-        {complete ? <>
+        {item.approval ? <span className={'cs-progress'+(warning?' cs-warn':complete?' cs-good':'')}>
+            {label || status} · 후보 검산 {item.approval.progress}/3
+        </span> : complete ? <>
             <span className="cs-progress cs-good"><CheckCircle2 size={17}/>{row.frozen || item.server.matched?status:'제출 완료'}　{total} / {total}표</span>
             <span className="cs-result">
                 <span>{contest?'득표':'찬성'}<b>{votes.yes}</b></span>
@@ -471,9 +486,10 @@ export default function CountGrid({board,audit,ballotErrors,getHistory,save,busy
     // Otherwise a valid keystroke can remove the focused input mid-edit.
     const filtered=filter==='secret'?secretElections:items.filter(i=>filter==='all' || (filter==='pending' && !i.row.frozen)
         || (filter==='issues' && (problems.includes(i) || (drafts[i.row.id] && editingIssues.includes(i.row.id))))
-        || (filter==='election' && i.row.isElection) || (filter==='regular' && !i.row.isElection));
+        || (filter==='election' && (i.row.isElection || i.approval)) || (filter==='regular' && !i.row.isElection && !i.approval));
     const keyword=query.replace(/\s/g,'').toLowerCase();
-    const visible=filtered.filter(i=>i.row.title.replace(/\s/g,'').toLowerCase().includes(keyword));
+    const visible=filtered.filter(i=>i.row.title.replace(/\s/g,'').toLowerCase().includes(keyword)
+        || (i.approval && candidates.some(c=>c.name.includes(keyword))));
     const index=Math.max(0,visible.findIndex(i=>i.row.id===selectedId));
     const current=visible[index];
     const currentId=current?.row.id;

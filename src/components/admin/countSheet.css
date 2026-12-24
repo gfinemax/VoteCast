@@ -40,6 +40,33 @@
 .cs-modes input, .cs-review input {width: 18px; height: 18px; accent-color: #1759cf; flex-shrink: 0}
 .cs-review {margin: auto; width: min(92vw, 500px); max-height: 90dvh; overflow: auto; color: #162942; background: white; padding: clamp(16px,3vw,26px); border: none; border-radius: 14px; font-size: 15px}
 .cs-review::backdrop {background: #0c213980}
+.cs-joint-review {width:min(94vw,720px)}
+.cs-joint-review table {min-width:440px}
+.cs-joint {display:grid;grid-template-columns:minmax(0,1fr);gap:12px;font-variant-numeric:tabular-nums}
+.cs-joint section {padding:clamp(8px,1.5cqi,18px);border-radius:14px;color:#102748}
+.cs-joint-written {background:#e7f0ff}
+.cs-joint-onsite {background:#e3f8f1}
+.cs-joint-total {border:1px solid #b8cae2}
+.cs-joint h4 {font-size:clamp(16px,2.4cqi,24px);font-weight:750}
+.cs-joint-head,.cs-joint-head>div,.cs-joint-head label {display:flex;align-items:center;flex-wrap:wrap;gap:6px}
+.cs-joint-head {justify-content:space-between;margin-bottom:5px}
+.cs-joint-head>div {padding:4px 6px;background:#ffffff80;border-radius:8px;font-size:clamp(13px,1.8cqi,17px)}
+.cs-joint table {table-layout:fixed;width:100%;text-align:center;font-size:clamp(14px,2.4cqi,23px);font-weight:650}
+.cs-joint thead,.cs-joint th small {font-size:clamp(12px,1.8cqi,16px);color:#455972}
+.cs-joint th:first-child {width:26%;text-align:left}
+.cs-joint th small {display:inline-block}
+.cs-joint td,.cs-joint th {padding:3px}
+.cs-joint tbody tr+tr {border-top:1px solid #1027481a}
+.count-sheet .cs-joint input:not([type=checkbox]) {background:#fff;border-radius:7px;border:1px solid #b3c6e1;text-align:center;width:100%;min-width:0;padding:4px 2px;font-size:inherit;font-weight:700;min-height:38px}
+.count-sheet .cs-joint-head input:not([type=checkbox]) {width:3em;min-height:32px}
+.count-sheet .cs-joint input:focus {outline:3px solid #1859ea}
+.cs-joint .cs-joint-error,.cs-joint-head>.cs-joint-error {background:#ffe4e6;color:#a11336}
+@container (max-width:560px) {
+    .cs-joint th small {display:block}
+    .cs-joint h4 {width:100%}
+    .cs-joint th:first-child {width:23%}
+    .cs-joint td,.cs-joint th {padding:3px 1px}
+}
 .cs-review-handle {display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:6px;cursor:grab;touch-action:none;user-select:none;border-radius:5px}
 .cs-review-handle.is-moving {cursor:grabbing}
 .cs-review-handle:focus-visible {outline:2px solid #1759cf;outline-offset:4px}

@@ -16,6 +16,7 @@ import { canDecide, canEnter, canSetWrittenMode, countStorageKey, inspectCount, 
 import { WrittenDialog } from '@/components/admin/WrittenAdmission';
 import CommitteePrint, { koreanTime } from './CommitteePrint';
 import { stageProgress } from '@/lib/committeeProgress';
+import { approvalReportRows, approvalSummary, approvalLines, candidates } from '@/lib/jointApproval';
 import CommitteeOverview from './CommitteeOverview';
 import './committee.css';
 
@@ -55,6 +56,15 @@ function WrittenSummary({meeting,board,open,errors,report}) {
                     onsite:s?.onsite,final:s?.votes,attendanceCount:s?.stats.total,result:s?.resultLabel},
                     server,s?null:drafts[a.id],[],errors[a.id],papers);
                 const status=board?.unavailable?'조회 필요':item?.issue || item?.status || '조회 중';
+                if (item?.approval) return candidates.map((c,i)=>{
+                    const result=item.votes?.candidates[i];
+                    return <tr key={a.id+'-'+c.id}>
+                        <th><button onClick={()=>open(a)}>제6호 · {c.role} {c.name}</button></th>
+                        <td>{result?approvalLines(item.values,'written',c.id):'—'}</td>
+                        <td>{result?approvalLines(item.values,'onsite',c.id):'—'}</td>
+                        <td>{show(result)}</td><td>{result?result.elected?'당선':'미선출':'—'}</td><td>{status}</td>
+                    </tr>;
+                });
                 return <tr key={a.id}>
                     <th><button onClick={()=>open(a)}>{a.title}</button></th>
                     <td>{show(item?.fixed)}{item?.fixed && <small className="block">중 무효 {item.values.writtenInvalid}</small>}</td>
@@ -104,12 +114,12 @@ function Closing({meeting,report,opening,certificate,print,save,busy,go}) {
             {history.map(row=>{
                 const s=row.next_result || row.previous_result;
                 return <p key={row.event_id}>{koreanTime(row.recorded_at)} · {s.title || row.agenda_id} · {row.next_result?'확정':'취소'}
-                    {' · '}{s.votes.yes} / {s.votes.no} / {s.votes.abstain} · {row.reason} · 처리자 {row.actor}</p>;
+                    {' · '}{s.votes.candidates ? approvalSummary(s.votes) : [s.votes.yes,s.votes.no,s.votes.abstain].join(' / ')} · {row.reason} · 처리자 {row.actor}</p>;
             })}</div>}
         <p>개회 보고 {opening ? koreanTime(opening.confirmedAt) : '미저장'}　|　확인서 {certificate ? koreanTime(certificate.confirmedAt) : '미발행'}</p>
         {certificate && !valid && <p role="alert">기존 확인서와 최신 확정 자료를 대조한 뒤 다시 저장하세요.</p>}
         <div className="overflow-auto"><table><thead><tr>{['안건','확정 시 참석','찬성·득표','반대·미선택','기권/무효','결과','검산'].map(t=><th key={t}>{t}</th>)}</tr></thead>
-            <tbody>{audit.agendaResults.map(r=><tr key={r.id}>
+            <tbody>{audit.agendaResults.flatMap(approvalReportRows).map(r=><tr key={r.key??r.id}>
                 <th><button onClick={()=>go(r.id)}>{r.title}</button></th>
                 {[r.attendanceCount,r.final.yes,r.final.no,r.final.abstain,r.result].map((x,i)=><td key={i}>{r.frozen?x:'—'}</td>)}
                 <td>{!r.frozen?'대기':r.mismatch?'불일치':r.changedSinceConfirmation?'확정 후 변동':'확정'}</td></tr>)}</tbody></table></div>
