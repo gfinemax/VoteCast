@@ -1,6 +1,6 @@
 'use client';
 
-import { useMemo, useState } from 'react';
+import { useImperativeHandle, useMemo, useRef, useState } from 'react';
 import { LayoutDashboard, Users, FilePenLine, ListChecks, FileCheck2, Printer, ChevronRight, LockKeyhole } from 'lucide-react';
 import { useStore } from '@/lib/store';
 import { isWrittenCountingOpen } from '@/lib/storeHelpers';
@@ -129,7 +129,7 @@ function Closing({meeting,report,opening,certificate,print,save,busy,go}) {
     </main>;
 }
 
-export default function CommitteeDesk({meeting,work,status,live,online,collapsed,voteControl,selectWork,step}) {
+export default function CommitteeDesk({meeting,work,status,live,online,collapsed,voteControl,modeStatus,selectWork,step}) {
     const {state,actions}=useStore();
     const {agendas,attendance,members,writtenVotes,voteData,ballotErrors,dataConnectionError}=state;
     const [chosenTab,setTab]=useState(null);
@@ -145,6 +145,17 @@ export default function CommitteeDesk({meeting,work,status,live,online,collapsed
     const [saving,setSaving]=useState(false);
     const [notice,setNotice]=useState('');
     const [error,setError]=useState('');
+    const entryStatus=useRef(null);
+    useImperativeHandle(modeStatus,()=>({
+        get busy() { return saving || entryStatus.current?.busy; },
+        get pending() {
+            // The grid owns in-memory edits. Other tabs can only see this account's saved drafts.
+            if (entryStatus.current) return entryStatus.current.pending;
+            const board=tab==='entry' && liveBoard ? liveBoard : countStatus;
+            if (!meeting || !canEnter(board)) return 0;
+            return Object.keys(readCountDrafts(countStorageKey(meeting.id,board))).length;
+        }
+    }));
     const report=useMemo(()=>meeting && writtenReport({agendas,attendance,members,writtenVotes,voteData},meeting.id),
         [meeting,agendas,attendance,members,writtenVotes,voteData]);
     if (!meeting) return <p className="cm-empty">총회관리에서 총회를 등록하세요.</p>;
@@ -231,7 +242,7 @@ export default function CommitteeDesk({meeting,work,status,live,online,collapsed
         {error && <p role="alert">{error}</p>}
         {notice && <p role="status">{notice}</p>}
         {tab==='overview' ? <CommitteeOverview {...{meeting,report,state,status,navigate,openWritten}} control={voteControl}/> :
-        tab==='entry' ? <CountSheet mid={meeting.id} focusId={column?.id} onBoard={setLiveBoard}/> :
+        tab==='entry' ? <CountSheet mid={meeting.id} focusId={column?.id} onBoard={setLiveBoard} entryStatus={entryStatus}/> :
         !versionReady ? <p role="alert">선관위 데이터베이스 업데이트가 필요합니다. 20261218103000 마이그레이션 적용 후 새로고침하세요.</p> :
         tab==='certificate' && countStatus?.enabled && !canDecide(countStatus) ?
             <p className="cm-help">이 총회의 확인서 발급은 {countStatus.mode==='solo'?'배정된 위원장이':'위원장과 관리자가'} 담당합니다.</p> :

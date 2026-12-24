@@ -117,11 +117,11 @@ function Assignment({board,names,save,busy,directoryVersion,reloadDirectory}) {
     </details>;
 }
 
-export default function CountSheet({mid,onBoard,focusId}) {
-    return <MeetingCountSheet key={mid} mid={mid} onBoard={onBoard} focusId={focusId}/>;
+export default function CountSheet({mid,onBoard,focusId,entryStatus}) {
+    return <MeetingCountSheet key={mid} mid={mid} onBoard={onBoard} focusId={focusId} entryStatus={entryStatus}/>;
 }
 
-function MeetingCountSheet({mid,onBoard,focusId}) {
+function MeetingCountSheet({mid,onBoard,focusId,entryStatus}) {
     const {state,actions}=useStore();
     const {agendas,members,attendance,writtenVotes,mailElectionVotes,voteData,dataConnectionError}=state;
     const audit=useMemo(()=>buildTallyAudit({meetingId:mid,agendas,members,attendance,writtenVotes,mailElectionVotes,
@@ -250,7 +250,7 @@ function MeetingCountSheet({mid,onBoard,focusId}) {
         {notice && <p role="status">{notice}</p>}
         {!board && !sync && <p>검산 기록을 불러오는 중입니다.</p>}
         {board && !board.admin && !board.enabled && <p>관리자가 선거 관리 → 개표 집계 입력에서 집계 방식과 담당자를 배정하면 시작됩니다.</p>}
-        {board?.enabled && <CountGrid focusId={focusId} key={storageKey} {...{storageKey,board,audit,save,decide,tools}} busy={busy}
+        {board?.enabled && <CountGrid focusId={focusId} key={storageKey} {...{storageKey,board,audit,save,decide,tools,entryStatus}} busy={busy}
             ballotErrors={state.ballotErrors} getHistory={id=>request(mid,'history',{id})}
             attendanceMode={admissionStatus} disconnected={disconnected}/>}
     </section>;

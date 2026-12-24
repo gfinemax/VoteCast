@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useImperativeHandle, useRef, useState } from 'react';
 import Image from 'next/image';
 import { ArrowLeft, ArrowRight, CheckCircle2, ChevronRight, Circle, LockKeyhole, Pencil, Search, TriangleAlert } from 'lucide-react';
 import { usesPaperDesk, paperTotals } from '@/lib/paperIssue';
@@ -345,7 +345,7 @@ function AgendaEntry({item,selected,navigate}) {
     </button>;
 }
 
-export default function CountGrid({board,audit,ballotErrors,getHistory,save,busy,storageKey,decide,disconnected,sampleCounts,attendanceMode,focusId,tools}) {
+export default function CountGrid({board,audit,ballotErrors,getHistory,save,busy,storageKey,decide,disconnected,sampleCounts,attendanceMode,focusId,tools,entryStatus}) {
     const [drafts,setDrafts]=useState(()=>readCountDrafts(storageKey));
     const [previous,setPrevious]=useState(board);
     if (previous!==board) {
@@ -381,6 +381,7 @@ export default function CountGrid({board,audit,ballotErrors,getHistory,save,busy
     const toSend=Object.fromEntries(batch.filter(i=>i.submission).map(i=>[i.row.id,i.submission]));
     const count=Object.keys(toSend).length;
     const draftCount=Object.keys(drafts).length;
+    useImperativeHandle(entryStatus,()=>({busy,pending:editable?draftCount:0}),[busy,editable,draftCount]);
     // Keep a corrected draft in the issue list until submitted or undone.
     // Otherwise a valid keystroke can remove the focused input mid-edit.
     const filtered=filter==='secret'?secretElections:items.filter(i=>filter==='all' || (filter==='pending' && !i.row.frozen)

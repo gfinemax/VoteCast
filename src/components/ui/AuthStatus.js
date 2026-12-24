@@ -6,7 +6,7 @@ import { useRouter } from 'next/navigation';
 import { createClient } from '@/utils/supabase/client';
 import { LogOut, User, ChevronDown } from 'lucide-react';
 
-export default function AuthStatus() {
+export default function AuthStatus({beforeLogout}) {
     const router = useRouter();
     const [user, setUser] = useState(null);
     const [loading, setLoading] = useState(true);
@@ -43,6 +43,7 @@ export default function AuthStatus() {
     }, [isOpen]);
 
     const handleLogout = async () => {
+        if (beforeLogout?.() === false) return;
         const supabase = createClient();
         await supabase.auth.signOut();
         setUser(null);

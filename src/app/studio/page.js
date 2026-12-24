@@ -5,6 +5,7 @@ import dynamic from 'next/dynamic';
 import Link from 'next/link';
 import { Check, Clock3, PanelLeft, Power, Settings, UserCheck, Users, X } from 'lucide-react';
 import { useStore, useProjectorFeed } from '@/lib/store';
+import { supabase } from '@/lib/supabase';
 import { isDecisionMaterial, makeRundown, meetingGroups, moveMaterial, normalizeMaterials, publishedProgram } from '@/lib/broadcast';
 import { getMeetingAdmissionStatus } from '@/lib/storeHelpers';
 import { useProjector } from '@/components/admin/ProjectorContext';
@@ -12,6 +13,7 @@ import VoteControl from '@/components/admin/VoteControl';
 import WrittenAdmission from '@/components/admin/WrittenAdmission';
 import { initialCountingSelection, studioSelection } from '@/lib/studioSelection';
 import CommitteeDesk from './CommitteeDesk';
+import StudioModeMenu from './StudioModeMenu';
 import BroadcastDesk from '@/components/admin/BroadcastDesk';
 import Rundown from '@/components/admin/Rundown';
 import AuthStatus from '@/components/ui/AuthStatus';
@@ -57,6 +59,7 @@ export default function StudioPage() {
     const {state:feed,offline} = useProjectorFeed();
     const projector = useProjector();
     const voteControl = useRef(null);
+    const modeStatus = useRef(null);
     const [panel,setPanel] = useState(null);
     const [committeeView,setCommitteeView] = useState(false);
     const [collapsed,setCollapsed] = useState(false);
@@ -115,8 +118,41 @@ export default function StudioPage() {
         const first = item && rows.find(row=>row.agenda===item);
         if (first) choose(first);
     };
+    function canSwitch({newWindow=false,logout=false}={}) {
+        if (!newWindow && (saving || modeStatus.current?.busy)) {
+            window.alert('저장 중입니다. 저장이 끝난 뒤 다시 시도하세요.');
+            return false;
+        }
+        const pending=modeStatus.current?.pending || 0;
+        const warning=pending ? '미제출 개표 집계가 '+pending+'건 있습니다. 이동해도 자동 제출되지 않습니다.\n' : '';
+        const question=logout ? '현재 계정에서 로그아웃할까요?' : newWindow ? '새 창에서 열까요?' : '이동할까요?';
+        if ((pending || logout) && !window.confirm(warning+question)) return false;
+        return newWindow || voteControl.current?.canLeave()!==false;
+    }
+    function toggleDesk() {
+        if (!admin || !canSwitch()) return;
+        setCommitteeView(!committeeView);
+        setLocal(committeeView ? null : {meetingId:meeting?.id,agendaId:work?.id});
+        setPreferred(committeeView ? null : meeting?.id);
+        setCollapsed(false);
+    }
+    function openProjector() {
+        if (admin && canSwitch({newWindow:true}) && !projector.openProjectorWindow()) {
+            setError('송출 화면을 열지 못했습니다. 팝업을 허용한 뒤 다시 시도하세요.');
+        }
+    }
+    async function switchAccount() {
+        if (!canSwitch({logout:true})) return;
+        try {
+            const {error}=await supabase.auth.signOut({scope:'local'});
+            if (error) throw error;
+            window.location.replace('/login');
+        } catch {
+            setError('로그아웃하지 못했습니다. 연결 상태를 확인하고 다시 시도하세요.');
+        }
+    }
     const changeMeeting = id => {
-        if (voteControl.current?.canLeave() === false) return;
+        if (!canSwitch()) return;
         switchMeeting(id);
     };
     const switchMeeting = id => {
@@ -182,7 +218,7 @@ export default function StudioPage() {
             <button className="vc-brand" aria-label={!committee ? "진행 순서" : "개표 안건 목록"} aria-expanded={!collapsed} onClick={()=>setCollapsed(!collapsed)}>
                 <span><Check size={20} strokeWidth={3}/></span>VoteCast<PanelLeft size={16} className="text-slate-400"/>
             </button>
-            <h1 className="vc-role"><span>총회 운영</span>실전 · {committee ? '선관위' : '관리자'}</h1>
+            <StudioModeMenu meetingId={meeting?.id} {...{admin,committee,canSwitch,toggleDesk,openProjector,switchAccount}}/>
             <select aria-label="총회 선택" className="vc-meeting" value={meeting?.id || ''} onChange={e=>changeMeeting(Number(e.target.value))}>
                 {groups.length ? groups.map(g=><option key={g.id} value={g.id}>{g.title}</option>):<option>총회 선택</option>}
             </select>
@@ -191,26 +227,20 @@ export default function StudioPage() {
                 {status==='open' && voteData.meetingStartedAt?.[meeting.id] && <Elapsed start={voteData.meetingStartedAt[meeting.id]}/>}
             </div>
             <nav className="vc-row">
-                {admin && <button className="vc-small" onClick={()=>{
-                    if (voteControl.current?.canLeave()===false) return;
-                    setCommitteeView(!committeeView);
-                    setLocal(committeeView ? null : {meetingId:meeting?.id,agendaId:work?.id});
-                    setPreferred(committeeView ? null : meeting?.id);
-                    setCollapsed(false);
-                }}>{committeeView?'총회관리':'선관위 업무'}</button>}
+                {admin && <button className="vc-small" onClick={toggleDesk}>{committeeView?'총회관리':'선관위 업무'}</button>}
                 {!committee && <>
                 <Link className="vc-small" href="/checkin" target="_blank" title="안내데스크"><UserCheck size={16}/><span>안내데스크</span></Link>
                 <Link className="vc-small" href="/admin/members" target="_blank" title="조합원 관리"><Users size={16}/><span>조합원 관리</span></Link>
                 <Link className="vc-small" href="/admin/operators" target="_blank" title="운영자 권한 관리"><Settings size={16}/><span>권한 관리</span></Link>
                 <button disabled={!meeting || saving} className="vc-small" onClick={changeAdmission}><Power size={15}/>{status==='open'?'접수 마감':status==='closed'?'접수 재개':'진행 시작'}</button>
                 </>}
-                <FullscreenToggle iconOnly/><AuthStatus/>
+                <FullscreenToggle iconOnly/><AuthStatus beforeLogout={()=>canSwitch({logout:true})}/>
             </nav>
         </header>
         {(state.dataConnectionError || error) && <div className="vc-error" role="alert">{state.dataConnectionError || error}
             {state.dataConnectionError && state.lastDataSyncAt && <span className="ml-2">마지막 동기화 {new Date(state.lastDataSyncAt).toLocaleString('ko-KR')}</span>}
             {error && <button className="ml-3" onClick={()=>setError('')}>닫기</button>}</div>}
-        {committee ? <CommitteeDesk key={meeting?.id+':'+dataVersion} {...{meeting,work,status,live,collapsed,voteControl,selectWork,step}}
+        {committee ? <CommitteeDesk key={meeting?.id+':'+dataVersion} {...{meeting,work,status,live,collapsed,voteControl,modeStatus,selectWork,step}}
             online={connected && !offline && !!feed}/> : <div className="vc-columns">
             {!collapsed && <Rundown key={'rundown-'+meeting?.id} {...{meeting,rows,selected,work,live,choose,tallyUrl,manageReports,addMaterial,reorder,moving}} connected={connected && !offline && !!feed}
                 edit={row=>setPanel({kind:'edit',row,meetingId:meeting.id,
