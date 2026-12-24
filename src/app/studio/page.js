@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import dynamic from 'next/dynamic';
 import Link from 'next/link';
-import { Check, Clock3, PanelLeft, Power, Settings, UserCheck, Users, X } from 'lucide-react';
+import { Check, Clock3, PanelLeft, Power, Printer, Settings, UserCheck, Users, X } from 'lucide-react';
 import { useStore, useProjectorFeed } from '@/lib/store';
 import { supabase } from '@/lib/supabase';
 import { isDecisionMaterial, makeRundown, meetingGroups, moveMaterial, normalizeMaterials, presentationChoices, publishedProgram } from '@/lib/broadcast';
@@ -13,6 +13,7 @@ import VoteControl from '@/components/admin/VoteControl';
 import WrittenAdmission from '@/components/admin/WrittenAdmission';
 import { initialCountingSelection, studioSelection } from '@/lib/studioSelection';
 import CommitteeDesk from './CommitteeDesk';
+import CommitteePrint from './CommitteePrint';
 import StudioModeMenu from './StudioModeMenu';
 import BroadcastDesk from '@/components/admin/BroadcastDesk';
 import Rundown from '@/components/admin/Rundown';
@@ -279,6 +280,12 @@ export default function StudioPage() {
                         }}>
                         {pinned?'고정됨':'고정'}
                     </button> : <span className="vc-pin pinned">개표 안건</span>}
+                    {admin && <button type="button" className="vc-small whitespace-nowrap" aria-haspopup="dialog"
+                        disabled={!work?.vote_snapshot}
+                        title={work?.vote_snapshot ? work.title+' · 의장용 인쇄' : '결과 확정 후 인쇄할 수 있습니다.'}
+                        onClick={()=>setPanel({kind:'decision',meeting,items:[work]})}>
+                        <Printer size={16}/>의장용 인쇄
+                    </button>}
                 </div>}
                 {reporting ? <div className="space-y-3 border-t border-slate-200 p-4">
                     <h2 className="font-bold">보고안건</h2>
@@ -295,6 +302,7 @@ export default function StudioPage() {
             </div>
         </div>}
         {admin && <>
+        {panel?.kind==='decision' && <CommitteePrint meeting={panel.meeting} request={panel} close={close}/>}
         {panel?.kind==='rules' && meeting && <Modal title="성원 기준 · 비밀투표 설정" onClose={close}>
             <QuorumSettings key={meeting.id} meeting={meeting} close={close}/>
         </Modal>}
