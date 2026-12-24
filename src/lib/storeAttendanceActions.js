@@ -1,4 +1,5 @@
 import { normalizeCheckInPayload } from './storeNormalizers';
+import { announceAttendance } from './attendanceSignals';
 import { getAgendaIdsForMeeting, isElectionModeAllowedForMeetingType } from './voteCalculations';
 import { getExcludedMemberIds, getMeetingAdmissionStatus, isWrittenCountingOpen } from './storeHelpers';
 import { checkInMember, replaceCheckInMember, cancelCheckInMember, saveWrittenAdmission, saveWrittenCount } from './votecastRepository';
@@ -21,10 +22,8 @@ export function createAttendanceActions({ getState, getPending, getChannel, refr
                 if (error.code === 'VC001') await refreshBallots();
                 return { ok: false, error };
             }
-            // Broadcast invalidation only. Individual answers stay off the public channel.
-            getChannel()?.send({ type: 'broadcast', event: 'changed', payload: { meetingId, change } })
-                .catch(() => {});
-            window.dispatchEvent(new Event('votecast-attendance-changed'));
+            announceAttendance(getChannel(),meetingId,change);
+            window.dispatchEvent(new CustomEvent('votecast-attendance-changed',{detail:{meetingId,change}}));
             await refreshBallots([change]);
             return { ok: true };
         } catch (error) {

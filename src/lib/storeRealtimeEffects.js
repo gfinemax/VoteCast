@@ -4,6 +4,7 @@ import { useEffect } from 'react';
 import { supabase } from '@/lib/supabase';
 import { queryWithRetry } from './storeSupabase';
 import { fetchMembers } from './votecastRepository';
+import { listenForAttendance } from './attendanceSignals';
 
 export const useStoreRealtimeSubscriptions = ({
     windowSyncIdRef,
@@ -20,17 +21,20 @@ export const useStoreRealtimeSubscriptions = ({
         let timer;
         let memberTimer;
         const changes = new Set();
+        function flush() {
+            timer = null;
+            if (!changes.size) return;
+            const batch = [...changes];
+            changes.clear();
+            window.dispatchEvent(new Event('votecast-attendance-changed'));
+            void refreshBallots(batch);
+        }
         const schedule = (change = 'all') => {
             changes.add(change);
-            // Keep the first deadline even while multiple phones are registering people.
             if (timer) return;
-            window.dispatchEvent(new Event('votecast-attendance-changed'));
-            timer = setTimeout(() => {
-                timer = null;
-                const batch = [...changes];
-                changes.clear();
-                refreshBallots(batch);
-            }, 120);
+            // Fetch the first admission now, then coalesce any burst from phones.
+            if (change==='attendance' || change==='election') flush();
+            timer = setTimeout(flush,120);
         };
         const channel = supabase.channel('room_common')
             .on('broadcast', { event: 'system_settings_sync' }, () => {
@@ -105,8 +109,9 @@ export const useStoreRealtimeSubscriptions = ({
         let connected = false;
         const reportConnection = () => window.dispatchEvent(new CustomEvent('votecast-feed-connected', { detail: connected }));
         window.addEventListener('votecast-feed-status', reportConnection);
+        const signals = listenForAttendance(payload=>schedule(payload?.change));
         const attendanceSyncChannel = supabase.channel('attendance_sync')
-            .on('broadcast', { event: 'changed' }, ({payload}) => schedule(payload?.change))
+            .on('broadcast', { event: 'changed' }, ({payload}) => signals.receive(payload))
             .on('broadcast', { event: 'program' }, () => window.dispatchEvent(new Event('votecast-program-saved')))
             .subscribe(status => {
                 connected = status === 'SUBSCRIBED';
@@ -116,6 +121,7 @@ export const useStoreRealtimeSubscriptions = ({
 
         return () => {
             window.removeEventListener('votecast-feed-status', reportConnection);
+            signals.close();
             clearTimeout(timer);
             clearTimeout(memberTimer);
             supabase.removeChannel(channel);

@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { supabase } from '@/lib/supabase';
 import { getExcludedMemberIds, useStore } from '@/lib/store';
 import { buildTallyAudit } from '@/lib/tallyCalculations';
+import { createCountSync } from '@/lib/attendanceSignals';
 import { getMeetingAdmissionStatus } from '@/lib/storeHelpers';
 import { attendanceMatches, duties, modes } from '@/lib/countSheet';
 import CountGrid from './CountGrid';
@@ -137,25 +138,37 @@ function MeetingCountSheet({mid}) {
     const synchronize=useCallback(()=>Promise.all([refresh(),actions.refreshAttendance()]),[refresh,actions]);
     useEffect(()=>{
         if (busy) return;
-        let timeout;
-        let stopped=false;
-        async function poll() {
-            clearTimeout(timeout);
-            if (document.hidden || stopped) return;
-            await synchronize();
-            clearTimeout(timeout);
-            if (!stopped) timeout=setTimeout(poll,5000);
-        }
-        void poll();
-        window.addEventListener('online',poll);
-        document.addEventListener('visibilitychange',poll);
-        return ()=>{
-            stopped=true;
-            clearTimeout(timeout);
-            window.removeEventListener('online',poll);
-            document.removeEventListener('visibilitychange',poll);
+        // StoreProvider is already reading attendance on every change signal.
+        // Start the count RPC alongside that read, without waiting for a render.
+        const sync=createCountSync(signal=>{
+            if (signal) return refresh();
+            if (!document.hidden) return synchronize();
+        });
+        const changed=event=>{
+            if (!event.detail?.meetingId || event.detail.meetingId===mid) void sync.wake();
         };
-    },[synchronize,busy,admissionStatus,attendance]);
+        const connection=event=>sync.connection(event.detail);
+        window.addEventListener('votecast-attendance-changed',changed);
+        window.addEventListener('votecast-feed-connected',connection);
+        window.addEventListener('online',sync.refresh);
+        document.addEventListener('visibilitychange',sync.refresh);
+        window.dispatchEvent(new Event('votecast-feed-status'));
+        void sync.refresh();
+        return ()=>{
+            sync.stop();
+            window.removeEventListener('votecast-attendance-changed',changed);
+            window.removeEventListener('votecast-feed-connected',connection);
+            window.removeEventListener('online',sync.refresh);
+            document.removeEventListener('visibilitychange',sync.refresh);
+        };
+    },[synchronize,refresh,mid,busy,admissionStatus]);
+    // An independent roster refresh may arrive even when its signal was lost.
+    // Allow the parallel RPC to finish first, then repair a lingering mismatch.
+    useEffect(()=>{
+        if (!mismatch || busy) return;
+        const timer=setTimeout(synchronize,350);
+        return ()=>clearTimeout(timer);
+    },[mismatch,busy,synchronize]);
     async function save(action,data) {
         if (busy || (action==='submit' && disconnected)) return false;
         serial.current++;

@@ -2,6 +2,7 @@
 
 import React, { useState, useEffect, useRef, createContext, useContext } from 'react';
 import { programSettings } from './broadcast';
+import { announceAttendance } from './attendanceSignals';
 import { configuredRule, evaluateQuorum } from './quorum';
 import { notifyProgramSaved, useProjectorFeed } from './useProjectorFeed';
 import { buildDefaultDeclaration, calculateAgendaPass } from './voteCalculations';
@@ -465,6 +466,10 @@ export function StoreProvider({ children, role }) {
             stateRef.current = { ...stateRef.current, activeMeetingId: nextActive, voteData: newVoteData };
             setState(prev => ({ ...prev, activeMeetingId: nextActive, voteData: newVoteData }));
             broadcastSystemSettingsSync(updates);
+            announceAttendance(attendanceSyncChannelRef.current,meetingId,'attendance');
+            if (status==='open' && active && active!==meetingId && meetingAdmissionStatus[active]==='open') {
+                announceAttendance(attendanceSyncChannelRef.current,active,'attendance');
+            }
             return true;
         },
 

@@ -6,6 +6,8 @@ import { changeAttendance, emptyPractice, practiceAudit, practiceDeclaration, pr
     sampleAttendance, samplePapers, sampleOnsite, submitPractice, decidePractice, practiceSnapshot, restorePractice } from '@/lib/rehearsal';
 import CountGrid from '@/components/admin/CountGrid';
 import { getElectionRule } from '@/lib/electionRules';
+import { supabase } from '@/lib/supabase';
+import { createCountSync, listenForAttendance } from '@/lib/attendanceSignals';
 import { deskSnapshot, followsDesk, nextDeskSnapshot } from '@/lib/rehearsalAttendance';
 
 const button = 'inline-flex items-center justify-center gap-1.5 rounded-lg border border-slate-300 px-3 py-2 font-semibold hover:bg-slate-100 disabled:opacity-40';
@@ -48,11 +50,9 @@ function Practice({ config, storageKey, version, startAsChair }) {
     const practice=useMemo(()=>following && desk ? {...saved,...desk} : saved,[following,desk,saved]);
     useEffect(()=>{
         if (!following || locking) return;
-        let stopped=false, timer, pending=false;
-        async function poll() {
-            if (pending || stopped || document.hidden) return;
-            clearTimeout(timer);
-            pending=true;
+        let stopped=false;
+        const sync=createCountSync(async signal=>{
+            if (!signal && document.hidden) return;
             try {
                 const next=await readDesk(config);
                 if (!stopped) {
@@ -61,15 +61,29 @@ function Practice({ config, storageKey, version, startAsChair }) {
                 }
             } catch {
                 if (!stopped) setDeskError('안내데스크 집계를 갱신하지 못했습니다. 연결과 관리자 로그인을 확인하세요.');
-            } finally {
-                pending=false;
-                if (!stopped) timer=setTimeout(poll,5000);
             }
-        }
-        void poll();
-        document.addEventListener('visibilitychange',poll);
-        window.addEventListener('online',poll);
-        return ()=>{stopped=true;clearTimeout(timer);window.removeEventListener('online',poll);document.removeEventListener('visibilitychange',poll);};
+        });
+        // Rehearsal has no StoreProvider. Subscribe only to the signal, then
+        // read the authorized attendance projection without any vote choices.
+        const signals=listenForAttendance(payload=>{
+            if (payload?.meetingId===config.meeting.id && ['attendance','election'].includes(payload.change)) {
+                void sync.wake();
+            }
+        });
+        const channel=supabase.channel('attendance_sync')
+            .on('broadcast',{event:'changed'},({payload})=>signals.receive(payload))
+            .subscribe(status=>sync.connection(status==='SUBSCRIBED'));
+        void sync.refresh();
+        document.addEventListener('visibilitychange',sync.refresh);
+        window.addEventListener('online',sync.refresh);
+        return ()=>{
+            stopped=true;
+            sync.stop();
+            signals.close();
+            void supabase.removeChannel(channel);
+            window.removeEventListener('online',sync.refresh);
+            document.removeEventListener('visibilitychange',sync.refresh);
+        };
     },[config,following,locking,refresh]);
     const [warning,setWarning] = useState(false);
     const [query,setQuery] = useState('');
@@ -195,7 +209,7 @@ function Practice({ config, storageKey, version, startAsChair }) {
                             saved.deskAt ? '개표 연습 · 출석 고정' : '가상 출석 연습'}</strong>
                         {practice.deskAt && <span className="ml-2 text-xs text-slate-600">{deskTime(practice.deskAt)} 기준</span>}
                         <p className="text-slate-600">{following ?
-                            '개표 연습 중에도 5초마다 출석과 선거 참여를 갱신합니다. 실전 접수 마감 시 인원을 고정하고 재개 시 다시 연동합니다.' :
+                            '개표 연습 중에도 접수가 바뀌면 출석과 선거 참여를 바로 갱신합니다. 실전 접수 마감 시 인원을 고정하고 재개 시 다시 연동합니다.' :
                             '안내데스크의 이후 변경은 반영되지 않습니다. 이 탭에서만 연습합니다.'} 실제 투표 선택은 가져오지 않습니다.</p>
                     </div>
                     {following ? <>

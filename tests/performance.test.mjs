@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createBallotRefresh } from '../src/lib/ballotRefresh.js';
+import { announceAttendance, createCountSync, listenForAttendance } from '../src/lib/attendanceSignals.js';
 import { createProjectorRefresh } from '../src/lib/projectorRefresh.js';
 import { mergeDeskSnapshot } from '../src/lib/deskSnapshot.js';
 import { deskResponse } from '../src/app/api/desk/deskResponse.js';
@@ -56,6 +57,52 @@ function clock() {
         }
     };
 }
+
+test('count signals start immediately, coalesce without dropping changes and stop cleanly', async () => {
+    const time=clock(), calls=[];
+    let release;
+    const sync=createCountSync(signal=>{
+        calls.push(signal);
+        if (calls.length===1) return new Promise(resolve=>{release=resolve;});
+    },time);
+    const first=sync.refresh();
+    for (let i=0;i<40;i++) void sync.wake();
+    assert.deepEqual(calls,[false]);
+    release();
+    await first;
+    assert.deepEqual(calls,[false,true]);
+    await time.fire(1000);
+    sync.connection(true);
+    await Promise.resolve();
+    await time.fire(5000);
+    const count=calls.length;
+    const next=sync.wake();
+    assert.equal(calls.length,count+1);
+    assert.equal(calls.at(-1),true);
+    sync.stop();
+    await next;
+    await sync.wake();
+    assert.equal(time.timers.size,0);
+    assert.equal(calls.length,count+1);
+});
+
+test('admission notifications contain no ballot data and duplicate local/realtime signals read once', async () => {
+    const sent=[],received=[];
+    const listener=listenForAttendance(p=>received.push(p));
+    try {
+        announceAttendance({send:async event=>sent.push(event)},25,'election');
+        const [{payload,event}]=sent;
+        assert.equal(event,'changed');
+        assert.deepEqual(Object.keys(payload).sort(),['change','meetingId','signal']);
+        listener.receive(payload);
+        assert.equal(received.length,0);
+        const remote={...payload,signal:'other:1'};
+        listener.receive(remote);
+        listener.receive({...remote});
+        listener.receive({meetingId:25,change:'attendance'});
+        assert.deepEqual(received,[remote,{meetingId:25,change:'attendance'}]);
+    } finally {listener.close();}
+});
 
 test('projector coalesces bursts, checks stale results quickly and recovers from a missed signal', async () => {
     const time = clock();
