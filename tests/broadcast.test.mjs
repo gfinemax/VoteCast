@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { copyReports, isCorrectionFor, makeRundown, materialCueId, meetingGroups, moveMaterial, normalizeMaterials, pastReportIds, prepareProgram, presentationChoices, programSettings, publishedProgram, showsQuorumFooter } from '../src/lib/broadcast.js';
+import { copyReports, isCorrectionFor, liveSlides, makeRundown, materialCueId, meetingGroups, moveMaterial, normalizeMaterials, pageAllowed, pastReportIds, prepareProgram, presentationChoices, programSettings, publishedProgram, showsQuorumFooter } from '../src/lib/broadcast.js';
 
 const meetings = () => meetingGroups([
     { id:1, type:'folder', title:'A', presentation_source:'master.pdf' },
@@ -74,6 +74,46 @@ test('reports have independent numbering and optional PDF cues before voting, wi
     assert.equal(empty.at(-2).id,cue.id);
 });
 
+test('presentation limits survive the filtered audience feed, edits and subsequent page changes', () => {
+    const [meeting] = meetings();
+    const cue = {id:'item',kind:'slides',custom:true,src:'deck.pdf',page:5,endPage:8};
+    const program = prepareProgram(cue,meeting,7);
+    const saved = programSettings({...program,sentAt:42}).projector_data.program;
+    const feed = {id:saved.id,kind:'slides',page:7,src:saved.src,sentAt:42};
+    cue.endPage = 20;
+    const live = liveSlides(feed,saved);
+    assert.equal(live.startPage,5);
+    assert.equal(live.endPage,8);
+    assert.equal(pageAllowed(live,4,20),false);
+    assert.equal(pageAllowed(live,5,20),true);
+    assert.equal(pageAllowed(live,8,20),true);
+    assert.equal(pageAllowed(live,9,20),false);
+    assert.equal(pageAllowed(live,7,6),false);
+    assert.equal(pageAllowed(live,7,0),false);
+    assert.equal(pageAllowed(live,7.5,20),false);
+    assert.equal(programSettings({...live,page:8}).projector_data.program.startPage,5);
+    assert.throws(()=>programSettings({...live,page:9}),/송출/);
+    assert.throws(()=>programSettings({...live,page:4}),/송출/);
+    for (const stale of [null,{...saved,page:6},{...saved,id:'other'},{...saved,sentAt:43},{...saved,src:'another.pdf'}]) {
+        assert.equal(liveSlides(feed,stale),null);
+    }
+});
+
+test('old attachments default to one page and invalid ranges cannot be published', () => {
+    const [meeting] = meetings();
+    const cue = {kind:'slides',custom:true,src:'deck.pdf',page:12};
+    const single = prepareProgram(cue,meeting,13);
+    assert.equal(single.page,12);
+    assert.equal(pageAllowed(single,11,19),false);
+    assert.equal(pageAllowed(single,12,19),true);
+    assert.equal(pageAllowed(single,13,19),false);
+    assert.equal(pageAllowed(prepareProgram({...cue,endPage:14},meeting),12,13),false);
+    assert.throws(()=>programSettings(prepareProgram({...cue,endPage:10},meeting)),/송출/);
+    const builtIn = prepareProgram(makeRundown(meeting).find(row=>row.kind==='slides'),meeting);
+    assert.equal(pageAllowed(builtIn,1,20),true);
+    assert.equal(pageAllowed(builtIn,21,20),false);
+});
+
 test('a presentation can be reused across folders with independent starting pages', () => {
     const [meeting,other] = meetings();
     meeting.report_items = copyReports([{title:'사업 보고'},{title:'결산 보고'}]);
@@ -83,12 +123,13 @@ test('a presentation can be reused across folders with independent starting page
     const file = {id:materialCueId(b,'slides'),kind:'slides',after:b.id,title:'총회 자료',page:3,src:'https://example.org/deck.pdf'};
     const [choice] = presentationChoices(meeting,[file],rows);
     assert.deepEqual(choice,{src:file.src,title:file.title,context:'제02호 보고'});
-    const reuse = (anchor,page) => ({id:materialCueId(anchor,'slides'),kind:'slides',after:anchor.id,
+    const reuse = (anchor,page) => ({id:materialCueId(anchor,'slides'),kind:'slides',after:anchor.id,endPage:page+4,
         title:choice.title,src:choice.src,page});
     const additions = [file,reuse(a,12),reuse(decision,21)];
     const updated = makeRundown(meeting,additions);
     const programs = updated.filter(row=>row.custom).map(row=>prepareProgram(row,meeting));
     assert.deepEqual(programs.map(p=>p.page),[12,3,21]);
+    assert.deepEqual(programs.map(p=>p.endPage),[16,3,25]);
     assert.ok(programs.every(p=>p.src===file.src));
     assert.equal(new Set(programs.map(p=>p.id)).size,3);
     assert.equal(presentationChoices(meeting,additions,updated).length,1);

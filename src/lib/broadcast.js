@@ -141,6 +141,27 @@ export function makeRundown(meeting, additions = []) {
     return rows;
 }
 
+export function pageAllowed(program, page, count = Number.MAX_SAFE_INTEGER) {
+    const start = program?.startPage ?? 1;
+    const end = program?.endPage ?? count;
+    return Number.isSafeInteger(start) && Number.isSafeInteger(end) && Number.isSafeInteger(page)
+        && start >= 1 && start <= page && page <= end && end <= count;
+}
+
+// The audience RPC only returns the current page. Restore the bounds from the
+// matching published snapshot, never from a cue that may have since been edited.
+export function liveSlides(live, saved) {
+    if (live?.kind !== 'slides') return null;
+    if (!live.sentAt) return live;
+    if (saved?.kind !== 'slides' || live.id !== saved.id || live.sentAt !== saved.sentAt ||
+        live.src !== saved.src || live.page !== saved.page) return null;
+    return saved;
+}
+
+export function pageRangeLabel(start, end = start) {
+    return start === end ? start+'쪽' : start+'–'+end+'쪽';
+}
+
 export function prepareProgram(cue, meeting, page) {
     if (!cue || !meeting) return null;
     const { id, kind, title, label, agenda } = cue;
@@ -156,7 +177,14 @@ export function prepareProgram(cue, meeting, page) {
         const src = cue.src || materialFor(agenda, meeting);
         if (!src) return { ...item, kind: 'notice', body: '안건 설명' };
         const owner = cue.src ? cue : agenda?.presentation_source ? agenda : meeting;
-        return { ...item, src, version: owner.updated_at || owner.id, page: Math.max(1, Number(page || cue.page || cue.report?.page || agenda?.start_page) || 1) };
+        const start = Number(cue.page || cue.report?.page || agenda?.start_page) || 1;
+        const slides = { ...item, src, version: owner.updated_at || owner.id, page: page ?? start };
+        if (cue.custom || cue.endPage != null) {
+            slides.startPage = start;
+            slides.endPage = cue.endPage ?? start;
+            if (!pageAllowed(slides,slides.page)) slides.page = start;
+        }
+        return slides;
     }
     if (kind === 'image' || kind === 'video') return { ...item, src: cue.src };
     return item;
@@ -168,6 +196,9 @@ export function isCorrectionFor(program, agendaId) {
 }
 
 export function programSettings(program) {
+    if (program.kind==='slides' && !pageAllowed(program,program.page)) {
+        throw new Error('지정된 발표 범위 밖의 페이지는 송출할 수 없습니다.');
+    }
     const mode = { result: 'RESULT', slides: 'PPT', quorum: 'WAITING' }[program.kind] || 'IDLE';
     return {
         projector_mode: mode,

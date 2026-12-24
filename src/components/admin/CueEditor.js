@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from 'react';
 import { supabase } from '@/lib/supabase';
 import { materialCueId } from '@/lib/broadcast';
 import { presentationPdf } from '@/lib/presentationPdf';
+import { checkPdfEndPage } from '@/components/PDFViewer';
 
 const types = {
     notice: ['공지 문구', ''],
@@ -46,6 +47,10 @@ export default function CueEditor({ rows, initial, folder, presentations=[], aft
         if (!parent) return setError('자료를 넣을 위치를 확인하세요.');
         const page = Number(form.get('page') ?? 1);
         if (!Number.isSafeInteger(page) || page<1) return setError('시작 페이지를 1 이상의 정수로 입력하세요.');
+        const endPage = Number(form.get('endPage'));
+        if (kind==='slides' && (!Number.isSafeInteger(endPage) || endPage<page)) {
+            return setError('종료 페이지는 시작 페이지와 같거나 커야 합니다.');
+        }
         setProgress('');
         setError('');
         setBusy(true);
@@ -55,7 +60,11 @@ export default function CueEditor({ rows, initial, folder, presentations=[], aft
             if (kind !== 'notice' && file?.size) {
                 const slides = kind==='slides';
                 if (!slides && !types[kind][1].split(',').includes(file.type)) throw new Error('선택한 자료 형식과 파일을 확인하세요.');
-                const data = slides ? await presentationPdf(file,page,setProgress) : file;
+                const data = slides ? await presentationPdf(file,endPage,setProgress) : file;
+                if (slides && data===file) {
+                    setProgress('페이지 확인 중…');
+                    await checkPdfEndPage(file,endPage);
+                }
                 if (!saveCurrent.current) return;
                 setProgress('업로드 중…');
                 const key = 'program/' + crypto.randomUUID() + '.' + (slides?'pdf':file.type.split('/')[1]);
@@ -69,8 +78,13 @@ export default function CueEditor({ rows, initial, folder, presentations=[], aft
             }
             if (kind !== 'notice' && !/^https:\/\/[^\s]+$/i.test(url)) throw new Error('공개 HTTPS 주소를 입력하거나 파일을 선택하세요.');
             if (kind==='slides' && /\.pptx?([?#]|$)/i.test(url)) throw new Error('PowerPoint는 파일로 선택하고 주소는 PDF만 입력하세요.');
+            if (kind==='slides' && !file?.size) {
+                setProgress('페이지 확인 중…');
+                await checkPdfEndPage(url,endPage);
+            }
+            if (!saveCurrent.current) return;
             await saveCurrent.current({id:materialCueId(parent,kind,initial?.id), kind, title, body:form.get('body')?.trim() || '',
-                after:parent.id, src:kind==='notice'?'':url, page});
+                after:parent.id, src:kind==='notice'?'':url, page, ...(kind==='slides'?{endPage}:{})});
         } catch (e) {
             setError(e.message || '저장에 실패했습니다.');
             setBusy(false);
@@ -102,9 +116,22 @@ export default function CueEditor({ rows, initial, folder, presentations=[], aft
             }}/></label>
             <label>{kind==='slides'?'또는 공개 PDF 주소':'또는 공개 파일 주소'}<input type="url" disabled={busy} value={src} onChange={e=>setSrc(e.target.value)} placeholder="https://…"/></label>
             </>}
-            {kind==='slides' && <label>시작 페이지<input key={selected} ref={pageInput} type="number" name="page" required
-                disabled={busy} min="1" step="1" placeholder="페이지 번호 입력" defaultValue={reused?'':initial?.page || 1}/></label>}
-            {reused ? <p className="text-xs text-slate-600">등록된 자료를 그대로 사용합니다. 시작 페이지만 입력하고 Enter를 누르세요.</p> :
+            {kind==='slides' && <div key={selected}>
+                <div className="grid grid-cols-2 gap-3">
+                    <label className="min-w-0">시작 페이지<input ref={pageInput} type="number" name="page" required
+                        disabled={busy} min="1" step="1" placeholder="시작 쪽" defaultValue={reused?'':initial?.page || 1}
+                        onKeyDown={e=>{
+                            if (e.key==='Enter') {
+                                e.preventDefault();
+                                e.currentTarget.form.elements.endPage.select();
+                            }
+                        }}/></label>
+                    <label className="min-w-0">종료 페이지<input type="number" name="endPage" required
+                        disabled={busy} min="1" step="1" placeholder="종료 쪽" defaultValue={initial?.endPage ?? initial?.page ?? ''}/></label>
+                </div>
+                <p className="mt-2 text-xs leading-relaxed text-slate-600">지정한 범위만 송출합니다. 한 쪽만 보여주려면 두 칸에 같은 번호를 입력하세요.</p>
+            </div>}
+            {!reused &&
             <p className="text-xs leading-relaxed text-slate-600">공개 송출이 가능한 파일만 등록하세요. 기기에 저장한 파일을 선택하면 주소보다 우선합니다.
                 {kind==='slides' && ' PowerPoint는 브라우저에서 정지 화면 PDF로 변환해 공개 저장소에 올립니다. 애니메이션·동영상은 재생되지 않으며 글꼴과 배치가 달라질 수 있습니다. 송출 전 미리보기를 확인하세요.'}
                 {kind==='video' && ' 송출창에서 브라우저의 소리 재생 허용을 확인하세요.'}</p>}

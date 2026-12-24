@@ -4,7 +4,7 @@ import { useCallback, useEffect, useEffectEvent, useRef, useState } from 'react'
 import { ChevronLeft, ChevronRight, Coffee, ExternalLink, FileText, Lock, Maximize2, Monitor, MonitorOff, Play, Radio, Users, X } from 'lucide-react';
 import { useStore, getMeetingAttendanceStats, getAgendaAttendanceDisplayStats, getExcludedMemberIds } from '@/lib/store';
 import { configuredRule, specialLabel, evaluateQuorum } from '@/lib/quorum';
-import { isCorrectionFor, isDecisionMaterial, prepareProgram, showsQuorumFooter } from '@/lib/broadcast';
+import { isCorrectionFor, isDecisionMaterial, liveSlides, pageAllowed, pageRangeLabel, prepareProgram, showsQuorumFooter } from '@/lib/broadcast';
 import { shouldHandleGlobalShortcut } from './keyboardScope';
 import ProgramScreen from '@/components/ProgramScreen';
 import AudioPlayer from './AudioPlayer';
@@ -23,11 +23,12 @@ function quorumPreview(state, meeting, agenda) {
         ...getAgendaAttendanceDisplayStats({ agenda, meetingId, meetingStats, attendance, mailElectionVotes, activeMemberIdSet }) };
 }
 
-function PageControls({ page, max, change, disabled }) {
+function PageControls({ program, max, change, disabled }) {
+    const {page,startPage,endPage} = program;
     return <div className="vc-row text-sm tabular-nums">
-        <button aria-label="이전 페이지" disabled={disabled || !max || page<=1} onClick={()=>change(page-1)}><ChevronLeft size={18}/></button>
-        <span>{page} / {max || '…'}</span>
-        <button aria-label="다음 페이지" disabled={disabled || !max || page>=max} onClick={()=>change(page+1)}><ChevronRight size={18}/></button>
+        <button aria-label="이전 페이지" disabled={disabled || !pageAllowed(program,page-1,max)} onClick={()=>change(page-1)}><ChevronLeft size={18}/></button>
+        <span>{endPage==null ? page+' / '+(max || '…') : startPage===endPage ? page+'쪽만' : page+'쪽 · '+pageRangeLabel(startPage,endPage)}</span>
+        <button aria-label="다음 페이지" disabled={disabled || !pageAllowed(program,page+1,max)} onClick={()=>change(page+1)}><ChevronRight size={18}/></button>
     </div>;
 }
 
@@ -59,20 +60,18 @@ export function ProgramMonitor({ meeting, live, feed, offline, connected, onPage
 export default function BroadcastDesk({ meeting, rows, selected, work, live, feed, offline, connected, projector, onPrepare, onPublished }) {
     const {actions,state} = useStore();
     const [pageOverride,setPage] = useState(null);
-    const [liveCount,setLiveCount] = useState(null);
-    const [previewCount,setPreviewCount] = useState(null);
     const [media,setMedia] = useState(null);
     const [error,setError] = useState('');
     const [zoom,setZoom] = useState(false);
     const [busy,setBusy] = useState(false);
     const sending = useRef(false);
     const page = pageOverride && pageOverride.id===selected?.id && pageOverride.src===selected.src &&
-        pageOverride.start===selected.page ? pageOverride.page : null;
+        pageOverride.start===selected.page && pageOverride.end===selected.endPage ? pageOverride.page : null;
     const preview = prepareProgram(selected,meeting,page);
-    const liveMax = liveCount?.src === live.src ? liveCount?.count : 0;
-    const nextMax = previewCount?.src === preview?.src ? previewCount?.count : 0;
-    const onLiveCount = usePageCount(live.src,setLiveCount);
-    const onPreviewCount = usePageCount(preview?.src,setPreviewCount);
+    const broadcast = liveSlides(live,state.projectorData?.program);
+    const [liveMax,onLiveCount] = usePageCount(live);
+    const [nextMax,onPreviewCount] = usePageCount(preview);
+    const previewReady = preview?.kind!=='slides' || pageAllowed(preview,preview.page,nextMax);
     const previewStats = preview?.kind==='quorum' || showsQuorumFooter(preview)
         ? quorumPreview(state,meeting,selected.agenda) : null;
     const external = preview?.kind==='video' || preview?.kind==='image';
@@ -105,6 +104,9 @@ export default function BroadcastDesk({ meeting, rows, selected, work, live, fee
     async function send(program, advance = true) {
         if (locked || sending.current) return;
         if (!program) return setError('안건을 확정한 후 결과를 송출하세요.');
+        if (program.kind==='slides' && program.endPage!=null && !pageAllowed(program,program.page,advance?nextMax:liveMax)) {
+            return setError('발표 자료의 페이지 범위를 확인하세요.');
+        }
         if (program.kind==='notice' && (program.id===meeting.id+':open' || program.id===meeting.id+':'+program.agendaId+':vote')) {
             const opening = program.id===meeting.id+':open';
             const agenda = !opening && meeting.items.find(item=>item.id===program.agendaId);
@@ -127,7 +129,7 @@ export default function BroadcastDesk({ meeting, rows, selected, work, live, fee
     }
 
     function moveLive(newPage) {
-        if (live.kind==='slides' && newPage>=1 && newPage<=liveMax) send({...live,page:newPage},false);
+        if (broadcast && pageAllowed(broadcast,newPage,liveMax)) send({...broadcast,page:newPage},false);
     }
     const shortcut = useEffectEvent(e=>{
         if (e.repeat || !shouldHandleGlobalShortcut(e) || !meeting) return;
@@ -137,7 +139,7 @@ export default function BroadcastDesk({ meeting, rows, selected, work, live, fee
             moveLive(live.page+(e.key==='ArrowRight'?1:-1));
             return;
         }
-        if (e.key==='2' && (slides?.report || slides?.custom) && (slides!==selected || !nextMax || preview.page>nextMax)) {
+        if (e.key==='2' && (slides?.report || slides?.custom) && (slides!==selected || !previewReady)) {
             select(slides);
             return;
         }
@@ -164,7 +166,7 @@ export default function BroadcastDesk({ meeting, rows, selected, work, live, fee
         </>}>
             {correctedResult && <button className="vc-send" disabled={locked} title={correctedResult.title}
                 onClick={()=>send(correctedResult)}><Play size={15}/>정정 결과 송출</button>}
-            {live.kind==='slides' && <PageControls page={live.page} max={liveMax} disabled={locked} change={moveLive}/>}
+            {live.kind==='slides' && <PageControls program={broadcast || live} max={liveMax} disabled={locked || !broadcast} change={moveLive}/>}
         </ProgramMonitor>
         {(error || offline || !supported || outdated) && <div className="vc-alert" role="alert">
             {offline ? '송출 연결 확인 필요 · 네트워크와 배포 가이드의 DB 설정을 확인하세요.' : !supported ? feed ? '송출 DB 업데이트 필요 · 배포 가이드의 방송 화면 SQL을 적용하세요.' : '송출 정보를 확인하는 중입니다.'
@@ -183,10 +185,14 @@ export default function BroadcastDesk({ meeting, rows, selected, work, live, fee
                 </button>
                 <div className="min-w-0 flex-1">
                     <p className="line-clamp-2 font-medium break-keep">{label || '총회와 안건을 등록하세요'}</p>
-                    {preview?.kind==='slides' ? <PageControls page={preview.page} max={nextMax} change={value=>setPage({id:selected.id,src:selected.src,start:selected.page,page:value})}/> :
+                    {preview?.kind==='slides' ? <>
+                        <PageControls program={preview} max={nextMax} change={value=>setPage({id:selected.id,src:selected.src,start:selected.page,end:selected.endPage,page:value})}/>
+                        {nextMax>0 && !previewReady && <p role="alert" className="text-xs text-amber-300">전체 {nextMax}쪽입니다. 발표 범위를 수정하세요.</p>}
+                        {selected.custom && selected.endPage==null && <p className="text-xs text-amber-300">종료 쪽 미설정 · 시작 쪽만 송출합니다.</p>}
+                    </> :
                         <p className="mt-1 text-xs text-slate-300">{!mediaReady?mediaMessage:resultLocked?'확정 후 송출 가능':selected?.report?'보고 제목':preview?.kind==='result'?'확정 결과':preview?.kind==='quorum'?'실시간 출석 집계':preview?.title !== label ? preview?.title : ''}</p>}
                 </div>
-                <button className="vc-send" disabled={!preview || !mediaReady || locked || (preview.kind==='slides' && (!nextMax || preview.page>nextMax))}
+                <button className="vc-send" disabled={!preview || !mediaReady || locked || !previewReady}
                     onClick={()=>send(preview)}>{resultLocked?<Lock size={15}/>:<Play size={15}/>}{busy?'저장 중…':selected?.kind==='result'?'결과 송출':'화면 송출'}</button>
             </div>
         </section>
@@ -201,6 +207,9 @@ export default function BroadcastDesk({ meeting, rows, selected, work, live, fee
     </main>;
 }
 
-function usePageCount(src,setCount) {
-    return useCallback(count=>setCount(old=>old?.src===src && old?.count===count ? old : {src,count}),[src,setCount]);
+function usePageCount(program) {
+    const [current,setCount] = useState(null);
+    const key = JSON.stringify([program?.src,program?.version]);
+    const report = useCallback(count=>setCount(old=>old?.key===key && old.count===count ? old : {key,count}),[key,setCount]);
+    return [current?.key===key ? current.count : 0,report];
 }

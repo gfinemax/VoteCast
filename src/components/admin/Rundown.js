@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { Calculator, Check, ChevronDown, ChevronRight, ChevronUp, Coffee, FileText, Flag, Folder, FolderOpen, Gavel, ImageIcon, Lock, Megaphone, Mic, Monitor, Pencil, PlaySquare, Plus, Settings2, Users, Vote } from 'lucide-react';
 import Link from 'next/link';
-import { isDecisionMaterial, pastReportIds } from '@/lib/broadcast';
+import { isDecisionMaterial, pageRangeLabel, pastReportIds } from '@/lib/broadcast';
 
 const icons = { intro:Megaphone, open:Gavel, greet:Mic, vote:Vote, count:Monitor, result:Monitor, quorum:Users, break:Coffee,
     end:Flag, slides:Monitor, video:PlaySquare, image:ImageIcon };
@@ -94,7 +94,7 @@ export default function Rundown({ meeting, rows, selected, work, live, connected
                 <button className="flex min-w-0 flex-1 items-center gap-2.5 text-left" onClick={()=>choose(row)} aria-pressed={prepared} title={row.label}>
                     {row.kind==='result' && !item?.vote_snapshot ? <Lock size={15}/> : <Icon size={16}/>}
                     <span className={row.report || material?'break-keep [overflow-wrap:anywhere]':'truncate'}>{reportTitle?'보고 제목':row.label}</span>
-                    {row.custom && row.kind==='slides' && row.page && <span className="shrink-0 text-xs tabular-nums">{row.page}쪽</span>}
+                    {row.custom && row.kind==='slides' && <span className="shrink-0 text-xs tabular-nums">{pageRangeLabel(row.page || 1,row.endPage)}</span>}
                     {active ? <span className="vc-live-tag">{connected?'● LIVE':'선택됨'}</span>
                         : prepared ? <span className="ml-auto shrink-0 text-xs text-blue-700">준비</span>
                         : null}

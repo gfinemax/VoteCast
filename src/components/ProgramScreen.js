@@ -3,7 +3,7 @@
 import dynamic from 'next/dynamic';
 import Image from 'next/image';
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
-import { showsQuorumFooter } from '@/lib/broadcast';
+import { pageAllowed, showsQuorumFooter } from '@/lib/broadcast';
 import Quorum, { QuorumFooter } from './QuorumScreen';
 
 const PDFViewer = dynamic(() => import('@/components/PDFViewer'), { ssr: false });
@@ -82,12 +82,14 @@ function Result({ program: p }) {
 export default function ProgramScreen({ program, stats, audience = false, preview = false, onPageCount, onMedia }) {
     const p = program;
     const page = p?.page;
-    const nearby = useMemo(()=>[page-1,page+1],[page]);
+    const startPage = p?.startPage;
+    const endPage = p?.endPage;
+    const nearby = useMemo(()=>[page-1,page+1].filter(n=>pageAllowed({startPage,endPage},n)),[page,startPage,endPage]);
     const footer = showsQuorumFooter(p);
     const report = p?.kind === 'notice' && p.id?.includes(':report:');
     return <div className="flex h-full w-full flex-col overflow-hidden bg-black text-white" style={{containerType:'size'}}>
         <div className="relative flex min-h-0 w-full flex-1 items-center justify-center overflow-hidden">
-            {p?.kind === 'slides' && <PDFViewer url={p.src} cacheVersion={p.version} pageNumber={p.page} preloadPages={nearby} onPageCount={onPageCount}/>}
+            {p?.kind === 'slides' && pageAllowed(p,page) && <PDFViewer url={p.src} cacheVersion={p.version} pageNumber={p.page} preloadPages={nearby} onPageCount={onPageCount}/>}
             {p?.kind === 'video' && <Video key={p.src + (p.sentAt || 0)} program={p} audience={audience} preview={preview} onMedia={onMedia}/>}
             {p?.kind === 'image' && <Image key={p.src} src={p.src} alt={p.title} fill unoptimized loading="eager"
                 onLoad={()=>onMedia?.(true)} onError={()=>onMedia?.(false)} className="object-contain"/>}

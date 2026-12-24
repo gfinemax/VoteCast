@@ -251,6 +251,23 @@ function getPdfDocument(url) {
     return documentPromise;
 }
 
+export async function checkPdfEndPage(source, endPage) {
+    let count;
+    try {
+        if (typeof source === 'string') {
+            count = (await getPdfDocument(source)).numPages;
+        } else {
+            const pdfjs = await loadPdfjs();
+            const task = pdfjs.getDocument({data:await source.arrayBuffer()});
+            try { count = (await task.promise).numPages; }
+            finally { await task.destroy(); }
+        }
+    } catch {
+        throw new Error('PDF 페이지 수를 확인하지 못했습니다. 파일이나 공개 주소를 확인하세요.');
+    }
+    if (endPage > count) throw new Error('전체 '+count+'쪽 이내로 종료 페이지를 지정하세요.');
+}
+
 function getRenderBucket(width, height) {
     return `${Math.round(width / 80) * 80}x${Math.round(height / 80) * 80}`;
 }
@@ -480,8 +497,13 @@ export default function PDFViewer({ url, pageNumber, preloadPages = [], classNam
             .then((renderedPage) => {
                 if (renderTokenRef.current !== renderToken || !canvasRef.current) return;
 
-                paintRenderedPage(canvasRef.current, renderedPage);
                 onPageCount?.(renderedPage.numPages);
+                // Never paint a fallback page when the requested page no longer exists.
+                if (targetPage > renderedPage.numPages) {
+                    setStatusState({key:sourceKey,value:'error'});
+                    return;
+                }
+                paintRenderedPage(canvasRef.current, renderedPage);
                 hasPaintedRef.current = true;
                 setStatusState({
                     key: sourceKey,
@@ -498,6 +520,7 @@ export default function PDFViewer({ url, pageNumber, preloadPages = [], classNam
             })
             .catch(() => {
                 if (renderTokenRef.current !== renderToken) return;
+                onPageCount?.(0);
                 setStatusState({
                     key: sourceKey,
                     value: 'error'

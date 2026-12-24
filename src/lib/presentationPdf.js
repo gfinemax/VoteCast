@@ -1,5 +1,5 @@
 // PowerPoint is rendered once at registration. Only the static PDF is uploaded.
-export async function presentationPdf(file, startPage, progress) {
+export async function presentationPdf(file, endPage, progress) {
     if (/\.pdf$/i.test(file.name) || file.type === 'application/pdf') {
         if (!(await file.slice(0,1024).text()).includes('%PDF-')) throw new Error('PDF 파일을 확인하세요.');
         return file;
@@ -30,14 +30,14 @@ export async function presentationPdf(file, startPage, progress) {
             };
         }
         if (!slides.slideCount) throw new Error('Empty deck');
-        if (startPage > slides.slideCount) throw new RangeError();
+        if (endPage > slides.slideCount) throw new RangeError();
         const pdf = await exportToPdf(slides, {
             width:1920,
             onProgress:(done,total)=>progress('PDF 변환 '+done+' / '+total)
         });
         return new Blob([pdf],{type:'application/pdf'});
     } catch (error) {
-        if (slides?.slideCount && startPage > slides.slideCount) throw new Error('전체 '+slides.slideCount+'쪽 이내로 시작 쪽을 지정하세요.');
+        if (slides?.slideCount && endPage > slides.slideCount) throw new Error('전체 '+slides.slideCount+'쪽 이내로 종료 페이지를 지정하세요.');
         throw new Error('PowerPoint 변환에 실패했습니다. 암호를 해제하거나 PDF로 내보낸 후 등록하세요.',{cause:error});
     } finally {
         renderer?.destroy();
