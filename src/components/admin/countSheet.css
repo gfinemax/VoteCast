@@ -113,6 +113,14 @@
 .cs-heading {display:grid;gap:4px}
 .cs-heading h3 {font-weight:800;font-size:clamp(21px,3.65cqi,34px);line-height:1.3}
 .cs-heading small,.cs-sum small {color:#52647f;font-size:clamp(14px,2cqi,18px)}
+.count-sheet .cs-lock[role=status] {
+    display:flex;align-items:center;gap:9px;padding:10px 13px;border-radius:9px;
+    background:#eaf8f0;color:#096245;font-size:clamp(14px,1.8cqi,17px);
+}
+.cs-lock svg {flex:none}
+.cs-lock strong {margin-right:9px}
+.count-sheet .cs-editing[role=status] {background:#fff5e3;color:#884009}
+.cs-lock:not(.cs-editing) {position:sticky;top:0;z-index:1}
 .cs-separated {display:grid;grid-template-columns:minmax(0,1fr);gap:12px}
 .cs-written,.cs-onsite {position:relative;display:grid;grid-template-columns:1fr auto;align-items:center;padding:clamp(13px,2.1cqi,24px);border-radius:12px;gap:12px 8px}
 .cs-written {background:#e5f0ff;color:#124ec6}
@@ -130,6 +138,7 @@
 .count-sheet .cs-numbers input:focus {outline:3px solid #1859ea;outline-offset:0}
 .cs-four {grid-row:2;grid-column:1/-1;align-items:end;grid-template-columns:repeat(3,minmax(0,1fr)) minmax(0,1.15fr)}
 .cs-breakdown {grid-area:1/2;display:flex;align-items:center;justify-content:flex-end;gap:6px}
+small.cs-breakdown {font-size:clamp(13px,1.8cqi,16px);font-weight:600}
 .cs-breakdown button {padding:4px;font-size:clamp(13px,1.95cqi,18px);color:#144fc7;background:transparent;border:0}
 .cs-breakdown .cs-numbers {grid-template-columns:auto}
 .cs-breakdown label {display:flex;align-items:center}
@@ -146,6 +155,9 @@
 .cs-state button {display:inline-flex;align-items:center;justify-content:center;gap:5px;min-height:44px;font-size:clamp(15px,2cqi,18px);padding:9px clamp(10px,1.9cqi,22px)}
 .cs-state .cs-link {padding:5px;font-size:14px}
 .cs-state button:disabled {background:#e5e9f0;color:#68748a;border-color:transparent;opacity:1}
+.cs-state .cs-review {color:#162942}
+.cs-state .cs-review .cs-line {justify-content:flex-end}
+.cs-state .cs-review .cs-line button {margin:0}
 @container (min-width:700px) {
     .cs-onsite {padding-right:36%;min-height:clamp(218px,30cqi,26dvh);align-content:center}
     .cs-art {display:block;position:absolute;right:0;bottom:0;width:36%;max-height:98%;object-fit:contain;object-position:right bottom;pointer-events:none}
@@ -176,6 +188,8 @@
     .cm-collapse .cs-workspace {grid-template-rows:minmax(0,1fr)}
 }
 @container (max-width:499px) {
+    .count-sheet .cs-lock[role=status] {padding:7px 9px;gap:6px}
+    .cs-lock strong {display:block;margin:0 0 3px}
     .cs-top {gap:0 8px}
     .cs-heading h3 {font-size:20px}
     .cs-top > strong {font-size:13px}

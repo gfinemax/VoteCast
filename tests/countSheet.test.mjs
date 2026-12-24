@@ -326,11 +326,33 @@ test('count entry distinguishes the two clerks from decision makers',()=>{
 test('a solo submission waits for a field review and every new edit requires submission',()=>{
     const solo={matched:false,first:false,second:false,chairSubmitted:true};
     assert.equal(inspect(solo).status,'현장 검산 대기');
+    assert.equal(inspect(solo).submitted,true);
+    assert.equal(inspect(solo).hasDraft,false);
+    assert.equal(inspect(solo,draft).status,'수정 중');
+    assert.equal(inspect(solo,draft).hasDraft,true);
     assert.equal(inspect(solo).decision.vote_snapshot.votes.yes,63);
     assert.equal(inspect(solo).decision.vote_snapshot.countReview,undefined);
     assert.equal(inspect(solo,draft).decision,null);
     assert.equal(inspect({...solo,quorum:false}).decision,null);
     assert.equal(inspect({...solo,counts:null}).decision,null);
+});
+test('submission lock follows visible submitted counts, not the other clerk or retained practice values',()=>{
+    const firstOnly={matched:false,first:true,second:false};
+    const secondOnly={matched:false,first:false,second:true};
+    for (const receipt of [firstOnly,secondOnly]) {
+        assert.equal(inspect(receipt).submitted,true);
+        assert.equal(inspect({...receipt,counts:null}).submitted,false);
+        assert.equal(inspect({...receipt,counts:null},draft).status,'입력 중');
+    }
+    assert.equal(inspect({matched:false}).submitted,true);
+    assert.equal(inspect().submitted,true);
+    const practice={rehearsal:true,first:false,second:false,matched:false,chairSubmitted:false,needsRecheck:true};
+    assert.equal(inspect(practice).submitted,false);
+    assert.equal(inspect({...practice,chairSubmitted:true,needsRecheck:false}).submitted,true);
+    const outdated=inspect(firstOnly,{...draft,seq:2});
+    assert.equal(outdated.stale,true);
+    assert.ok(!outdated.submission);
+    assert.equal(outdated.decision,null);
 });
 test('combined result uses actual attendance and preserves the on-site verification sheet',()=>{
     const checked=inspect();

@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from 'react';
 import Image from 'next/image';
-import { ArrowLeft, ArrowRight, CheckCircle2, ChevronRight, Circle, Search, TriangleAlert } from 'lucide-react';
+import { ArrowLeft, ArrowRight, CheckCircle2, ChevronRight, Circle, LockKeyhole, Pencil, Search, TriangleAlert } from 'lucide-react';
 import { usesPaperDesk, paperTotals } from '@/lib/paperIssue';
 import { canDecide, canEnter, columns, editCountField, countDifference, readCountDrafts, countAttendance, displacedCounts, duties, inspectCount } from '@/lib/countSheet';
 import './countSheet.css';
@@ -99,18 +99,46 @@ function AttendanceSummary({audit,papers,mode,disconnected,children}) {
     </div>;
 }
 
+function EditSubmission({title,disabled,start}) {
+    const dialog=useRef(null);
+    return <>
+        <button disabled={disabled} onClick={()=>dialog.current.showModal()}><Pencil size={16}/>집계 수정</button>
+        <dialog ref={dialog} className="cs-review" aria-labelledby="cs-edit-title" aria-describedby="cs-edit-info">
+            <small>{title}</small>
+            <h2 id="cs-edit-title">제출한 개표 집계를 수정하시겠습니까?</h2>
+            <p id="cs-edit-info">수정한 표수는 다시 제출해야 반영됩니다. 기존 제출 기록은 이력에 남습니다.</p>
+            <div className="cs-line">
+                <button onClick={()=>dialog.current.close()}>취소</button>
+                <button className="cs-primary" disabled={disabled} onClick={()=>{dialog.current.close();start();}}>수정 시작</button>
+            </div>
+        </dialog>
+    </>;
+}
+
 function CountRow({item,papers,editable,review,busy,change,save,show,decide,disconnected,previous,next,navigate}) {
     const {row,stats,server,values,votes,diff,fixed,issue,status,stale,submission,decision,resultLabel,total,contest}=item;
-    const {reference,basisLabel,countWarning}=item;
+    const {reference,basisLabel,countWarning,submitted,hasDraft}=item;
     const frozen=row.frozen;
     const mismatch=status==='검산 불일치';
-    const hasDraft=status==='입력 중';
     const [reviewing,setReviewing]=useState(false);
-    const input=editable && !frozen;
+    // Unlocking alone must not create a draft eligible for batch submission.
+    const [editStarted,setEditStarted]=useState(false);
+    const editing=submitted && editable && (editStarted || hasDraft);
+    const locked=submitted && !editing;
+    const input=editable && !frozen && !locked;
     const canSubmit=input && submission && !busy && !disconnected;
     const statusLabel=issue && (hasDraft || status==='미입력') ? '확인 필요'
-        : canSubmit && !issue ? '제출 가능' : status;
+        : editing ? '수정 중' : canSubmit && !issue ? '제출 가능' : status;
     const [expanded,setExpanded]=useState({});
+    const panel=useRef(null);
+    useEffect(()=>{
+        if (editStarted) panel.current?.querySelector('input:enabled')?.focus();
+    },[editStarted]);
+    function cancelEdit() {
+        setEditStarted(false);
+        setExpanded({});
+        if (hasDraft) change(item,null);
+    }
     function fields(group,prefix='') {
         return Object.entries(group).map(([key,label])=>key==='issued' ?
             <div key={key} className="cs-balance cs-basis">
@@ -123,7 +151,11 @@ function CountRow({item,papers,editable,review,busy,change,save,show,decide,disc
             {input ? <input aria-label={row.title+' '+prefix+label} inputMode="numeric" autoComplete="off" enterKeyHint="next"
                 disabled={!!stale || busy} value={values[key] ?? ''} maxLength={8}
                 onFocus={e=>e.target.select()}
-                onChange={e=>{if (/^\d*$/.test(e.target.value)) change(item,editCountField(item,key,e.target.value));}}
+                onChange={e=>{
+                    if (!/^\d*$/.test(e.target.value)) return;
+                    setEditStarted(false);
+                    change(item,editCountField(item,key,e.target.value));
+                }}
                 onKeyDown={e=>{
                     if (e.key!=='Enter' || e.nativeEvent.isComposing) return;
                     e.preventDefault();
@@ -179,7 +211,7 @@ function CountRow({item,papers,editable,review,busy,change,save,show,decide,disc
             <Image className="cs-art" src="/committee-count.webp" width={328} height={263} alt="" unoptimized/>
         </div>
     </div>;
-    return <article id={'count-row-'+row.id} tabIndex={-1} className="cs-row" aria-label={row.title}>
+    return <article ref={panel} id={'count-row-'+row.id} tabIndex={-1} className="cs-row" aria-label={row.title}>
         <div className="cs-heading">
             <h3>{row.title}</h3>
             <small>{frozen?'확정 당시 기준':'의결 기준'}　{row.thresholdLabel}</small>
@@ -190,6 +222,15 @@ function CountRow({item,papers,editable,review,busy,change,save,show,decide,disc
                 {!!reference.unknown && <b className="text-amber-800"> · 미확인 {reference.unknown}명</b>}</small>}
             {!item.regular && countWarning && !frozen && issue!==countWarning && <small className="text-amber-800">{countWarning}</small>}
         </div>
+        {(locked || frozen) && <div className="cs-lock" role="status">
+            <LockKeyhole size={18}/>
+            <div><strong>{frozen?'최종 확정':'제출 완료'} · 입력 잠금</strong>
+                {locked && editable && <span>수정하려면 ‘집계 수정’을 누르세요.</span>}
+            </div>
+        </div>}
+        {editing && !stale && <div className="cs-lock cs-editing" role="status">
+            <Pencil size={18}/><div><strong>집계 수정 중</strong><span>표수를 확인한 뒤 ‘수정 제출’을 누르세요.</span></div>
+        </div>}
         {item.regular ? regularPanel : <div className="cs-numbers">{fields(columns)}</div>}
         <div className="cs-sum">
             <strong>현재 합계　<b>{votes?total+diff:'—'} / {total}표</b></strong>
@@ -204,23 +245,25 @@ function CountRow({item,papers,editable,review,busy,change,save,show,decide,disc
         <div className="cs-state">
             <button disabled={!previous} onClick={()=>navigate(previous)}><ArrowLeft size={17}/>이전 안건</button>
             <button className="cs-link" onClick={()=>show(item)}>이력</button>
-            {input && hasDraft && <button className="cs-link" disabled={busy} onClick={()=>change(item,null)}>되돌리기</button>}
+            {input && (hasDraft || editing) && <button className="cs-link" disabled={busy} onClick={cancelEdit}>{editing?'수정 취소':'되돌리기'}</button>}
             <b className={issue || mismatch?'cs-warn':canSubmit?'cs-good':''}>{issue && !(item.regular && issue===countWarning)?issue:statusLabel}</b>
-            {input && (hasDraft || status==='미입력') && <>
+            {locked && editable && <EditSubmission title={row.title} disabled={busy || disconnected || server.revision!==row.agenda.vote_revision}
+                start={()=>setEditStarted(true)}/>}
+            {input && (hasDraft || editing || status==='미입력') && <>
                 {stale ? <button disabled={busy || disconnected || server.revision!==row.agenda.vote_revision}
                     onClick={()=>{
                         if (server.counts && !server.rehearsal && !confirm('최근 제출된 표수가 있습니다. 이 탭의 입력값으로 다시 검산할까요?')) return;
                         change(item,{values,automatic:item.automatic,autoReturned:item.autoReturned});
                     }}>입력값 유지·재검산</button> :
-                    <button className={canSubmit?'cs-primary':''} disabled={!canSubmit} onClick={()=>save('submit',{[row.id]:submission})}>제출</button>}
+                    <button className={canSubmit?'cs-primary':''} disabled={!canSubmit} onClick={()=>save('submit',{[row.id]:submission})}>{editing?'수정 제출':'제출'}</button>}
             </>}
             {input && server.rehearsal && !hasDraft && !server.chairSubmitted && server.counts &&
                 <button disabled={busy || disconnected} onClick={()=>change(item,{values,automatic:item.automatic,autoReturned:item.autoReturned})}>{server.needsRecheck?'입력값 유지·재검산':'기존 표수로 다시 입력'}</button>}
-            {review && (frozen || server.matched || (server.chairSubmitted && !hasDraft)) &&
+            {review && (frozen || (!editing && !hasDraft && (server.matched || server.chairSubmitted))) &&
                 <button className={frozen?'':'cs-primary'} disabled={busy || disconnected || (!frozen && !decision)}
                     onClick={()=>server.chairSubmitted && !frozen ? setReviewing(true) : decide(item)}>
                     {frozen?'확정 취소':server.chairSubmitted?'현장 검산':'최종 확정'}</button>}
-            {reviewing && decision && review && server.chairSubmitted &&
+            {reviewing && !editing && decision && review && server.chairSubmitted &&
                 <FieldReview key={server.basis+':'+server.seq} item={item} close={()=>setReviewing(false)}
                     disabled={busy || disconnected} approve={(entry,checks)=>{setReviewing(false);decide(entry,checks);}}/>}
             <button className="cs-primary" disabled={!next} onClick={()=>navigate(next)}>다음 안건<ArrowRight size={17}/></button>
@@ -268,6 +311,7 @@ function CountGuide({board,editable,review,papers,items,rehearsal}) {
                 <h3>제출과 검산</h3>
                 {editable && <p>‘확인 필요’를 누르면 오류가 있는 안건만 모아 봅니다. 수정한 안건은 제출하거나 되돌릴 때까지 목록에 남습니다.</p>}
                 {editable && <p>제출 전 자동 계산값을 원본과 대조하세요. ‘집계 관리’의 일괄 제출은 숨긴 안건도 포함합니다. ‘비밀선거만’을 선택하면 비밀선거만 제출합니다.</p>}
+                {editable && <p>제출하면 입력칸이 잠깁니다. 정정할 때는 <b>집계 수정 → 수정 시작</b>을 누르세요. <b>수정 제출</b>로 변경값을 반영하거나 <b>수정 취소</b>로 기존 제출값을 복원합니다.</p>}
                 {editable && solo && <p>제출 후 옆 위원과 원본을 함께 확인하고 <b>현장 검산</b>에서 확정하세요.</p>}
                 {!solo && (editable || review) && <p>두 위원이 각자 원본을 보고 입력합니다. 두 제출값이 일치해야 위원장 또는 관리자가 확정할 수 있습니다.</p>}
                 {solo && board.admin && <p>배정된 위원장이 입력과 현장 검산을 마치면 총회 운영 화면에서 확정 결과를 송출하세요.</p>}
@@ -288,7 +332,7 @@ function AgendaEntry({item,selected,navigate}) {
     return <button type="button" className="cs-agenda" aria-current={selected?'true':undefined} onClick={()=>navigate(item)}>
         <strong>{row.title}</strong><ChevronRight size={18}/>
         {complete ? <>
-            <span className="cs-progress cs-good"><CheckCircle2 size={17}/>{row.frozen?status:'집계 완료'}　{total} / {total}표</span>
+            <span className="cs-progress cs-good"><CheckCircle2 size={17}/>{row.frozen || item.server.matched?status:'제출 완료'}　{total} / {total}표</span>
             <span className="cs-result">
                 <span>{contest?'득표':'찬성'}<b>{votes.yes}</b></span>
                 <span>{contest?'미선택':'반대'}<b>{votes.no}</b></span>

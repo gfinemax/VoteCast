@@ -196,8 +196,12 @@ export function inspectCount(row, server, draft, elections, sourceError, papers)
     const outdated = server.revision!==agenda.vote_revision;
     const issue = frozen ? '' : outdated ? '동기화 대기' : stale || (!draft && server.needsRecheck) ? '변경된 자료 확인' : sourceIssue || countWarning ||
         (!server.quorum ? '정족수 미달' : (counts || draft) && formatError) || (diff ? '합계 불일치' : '');
+    // In dual entry the other clerk's receipt is visible before their counts are.
+    // Rehearsal can also retain counts after a receipt has been invalidated.
+    const submitted = !frozen && !!server.counts && !!(server.chairSubmitted || server.first || server.second || server.matched);
+    const hasDraft = !frozen && !!draft;
     const status = frozen ? server.published ? '송출 완료' : '최종 확정'
-        : draft ? '입력 중' : server.chairSubmitted ? '현장 검산 대기' : server.matched ? '검산 완료'
+        : hasDraft ? (submitted ? '수정 중' : '입력 중') : server.chairSubmitted ? '현장 검산 대기' : server.matched ? '검산 완료'
         : server.first && server.second ? '검산 불일치'
         : server.first ? '1차 제출' : server.second ? '검산 제출' : '미입력';
     const contest = isElection && getElectionRule(agenda,elections).isContest;
@@ -222,5 +226,5 @@ export function inspectCount(row, server, draft, elections, sourceError, papers)
                 totalMembers:stats.totalMembers, writtenInvalid, declaration,
                 result:contest?'PENDING':passed?'PASSED':'FAILED',resultLabel,resultReason:'',timestamp:new Date().toISOString() } };
     }
-    return {row,server,stats,fixed,total,values,automatic,autoReturned,basisLabel,reference,countWarning,writtenOther,regular,aggregate,writtenDiff,onsiteDiff,votes,diff,status,issue,stale,submission,decision,resultLabel,contest};
+    return {row,server,stats,fixed,total,values,automatic,autoReturned,basisLabel,reference,countWarning,writtenOther,regular,aggregate,writtenDiff,onsiteDiff,votes,diff,status,issue,stale,submitted,hasDraft,submission,decision,resultLabel,contest};
 }
