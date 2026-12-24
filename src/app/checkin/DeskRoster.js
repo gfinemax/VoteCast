@@ -1,5 +1,6 @@
 import { memo, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Check, FileText, Search, User, Users } from 'lucide-react';
+import { electionIssueLabel, issuedLabel, onsite } from '@/lib/paperIssue';
 import { rosterView } from './deskView';
 
 const types = {
@@ -10,15 +11,15 @@ const types = {
     mail: [Check, '우편투표', 'bg-orange-100 text-orange-800'],
 };
 
-function Badge({ type }) {
+function Badge({ type, paperDesk }) {
     if (!types[type]) return null;
     const [Icon, label, tone] = types[type];
     return <span className={'inline-flex items-center gap-1 whitespace-nowrap rounded-lg px-1.5 py-1 text-xs font-bold min-[375px]:text-[13px] ' + tone}>
-        <Icon size={16} aria-hidden />{label}
+        <Icon size={16} aria-hidden />{paperDesk && type==='direct'?'직접':label}
     </span>;
 }
 
-const MemberRow = memo(function MemberRow({ member, record, hasElection, electionMode, canRegister, onEdit, onCreate }) {
+const MemberRow = memo(function MemberRow({ paperDesk, member, record, hasElection, electionMode, canRegister, onEdit, onCreate }) {
     const proxy = !record ? member.proxy : record.type === 'proxy' && (record.proxy_name?.trim() || '성명 미입력');
     return <div className="desk-row flex items-center gap-2 py-1.5 min-[375px]:gap-3 min-[375px]:px-1 sm:gap-5 sm:px-4 sm:py-2">
         <span className="min-w-[3ch] max-w-[22%] text-base font-semibold leading-tight text-slate-600 tabular-nums [overflow-wrap:anywhere] min-[375px]:text-lg">
@@ -31,26 +32,33 @@ const MemberRow = memo(function MemberRow({ member, record, hasElection, electio
             </div>}
         </div>
         {record && <div className="flex w-[30%] min-w-20 flex-col items-start gap-1 sm:flex-row sm:flex-wrap">
-            <Badge type={record.type} />
-            {hasElection && <Badge type={electionMode} />}
+            <Badge paperDesk={paperDesk} type={record.type} />
+            {paperDesk && onsite(record.type) && <small className="text-xs text-slate-700">
+                {record.type==='direct' && <>선거 {electionIssueLabel(record)}<br/></>}
+                추인 {issuedLabel(record.ratification_issued)}</small>}
+            {hasElection && !(paperDesk && record.type==='direct') && <Badge type={electionMode} />}
         </div>}
         <button
-            aria-label={member.unit + (record ? ' 접수 수정' : ' 접수')}
+            aria-label={member.unit + (record ? paperDesk?' 접수 확인':' 접수 수정' : ' 접수')}
             onClick={() => record ? onEdit(member, record) : onCreate(member)}
             disabled={!canRegister}
             className={'desk-button min-h-11 w-[22%] min-w-14 max-w-24 shrink-0 text-sm min-[375px]:text-base ' +
                 (record ? 'desk-secondary' : 'desk-primary')}>
-            {record ? '수정' : '접수'}
+            {record ? paperDesk?'확인':'수정' : '접수'}
         </button>
     </div>;
 });
 
 export default function DeskRoster({
     members, records, electionModes, hasElection, enabled, canRegister, onCreate, onEdit,
-    search, onSearch, onFocus, receipt, dialogOpen,
+    paperDesk, search, onSearch, onFocus, receipt, dialogOpen,
 }) {
     const [filter, setFilter] = useState('all');
     const list = useRef(null);
+    const searchInput = useRef(null);
+    useLayoutEffect(() => {
+        if (paperDesk && receipt && !dialogOpen) searchInput.current?.focus({preventScroll:true});
+    }, [receipt, dialogOpen, paperDesk]);
     useLayoutEffect(() => {
         list.current.scrollTop = 0;
     }, [search, filter]);
@@ -72,7 +80,7 @@ export default function DeskRoster({
                 <Search aria-hidden className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-600" size={20} />
                 <input
                     className="h-12 w-full rounded-[14px] border border-slate-300 bg-white pl-10 pr-3 text-base text-slate-900 shadow-xs outline-none placeholder:text-slate-500 focus:border-emerald-600 focus:ring-2 focus:ring-emerald-100"
-                    type="search" name="memberSearch" enterKeyHint="search"
+                    ref={searchInput} type="search" name="memberSearch" enterKeyHint="search"
                     autoComplete="off" autoCorrect="off"
                     aria-label="조합원 번호, 성명 또는 대리인 검색" placeholder="조합원 번호 또는 성명"
                     value={search} onFocus={onFocus} onChange={event => onSearch(event.target.value)}
@@ -103,7 +111,7 @@ export default function DeskRoster({
                 {searching ? '일치하는 조합원이 없습니다.' : filter === 'pending' ? '미접수 조합원이 없습니다.'
                     : filter === 'done' ? '접수된 조합원이 없습니다.' : '표시할 조합원이 없습니다.'}
             </p>}
-            {visible.map(member => <MemberRow key={member.id} member={member} record={records.get(member.id)}
+            {visible.map(member => <MemberRow paperDesk={paperDesk} key={member.id} member={member} record={records.get(member.id)}
                 hasElection={hasElection} electionMode={electionModes.get(member.id)}
                 canRegister={canRegister} onCreate={onCreate} onEdit={onEdit}/>)}
         </div>

@@ -1,0 +1,169 @@
+import { PGlite } from '@electric-sql/pglite';
+import { pgcrypto } from '@electric-sql/pglite/contrib/pgcrypto';
+import { readdir, readFile } from 'node:fs/promises';
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { usesPaperDesk, paperCorrection, paperTotals, paperReference, fieldPayload, electionIssueLabel } from '../src/lib/paperIssue.js';
+
+test('one packet per person, with separate paper counts and no candidate multiplication',()=>{
+    assert.equal(usesPaperDesk(5),false);
+    assert.equal(usesPaperDesk(25),true);
+    const legacy={type:'direct',has_election:true,ballot_issued:false,ratification_issued:null};
+    const totals=paperTotals([
+        legacy, null, {type:'direct',has_election:true,ballot_issued:true,ratification_issued:true},
+        {type:'proxy',ratification_issued:true,has_election:true}, {type:'written',has_election:true},
+        {type:null,has_election:true},{type:'direct',ratification_issued:false}
+    ]);
+    assert.deepEqual(totals,{election:1,electionUnknown:1,ratification:2,unknown:1,mail:3});
+    assert.equal(electionIssueLabel(legacy),'교부 확인 필요');
+    assert.equal(paperCorrection(legacy,'direct',false,null,false,'onsite'),false);
+    assert.equal(paperCorrection(legacy,'direct',false,null,false,'none'),true);
+    assert.equal(paperCorrection(legacy,'direct',false,true,false,'onsite'),true);
+    for(let id=32;id<=45;id++) assert.deepEqual(paperReference({id},totals),{label:'제7호',issued:2,unknown:1});
+    for(const id of [31,46]) assert.equal(paperReference({id},totals),null);
+    assert.equal(paperReference({id:32,frozen:true},totals),null);
+    for(const id of [50,51,52]) assert.equal(paperReference({id,isElection:true,agenda:{secret_ballot:true}},totals).issued,4);
+    assert.equal(paperReference({id:32},false),null);
+});
+
+test('onsite payload separates attendance from delivery and never sends vote choices',()=>{
+    assert.deepEqual(fieldPayload(25,'proxy',' A ',true,true,true),{
+        meetingId:25,meetingType:'proxy',proxyName:'A',ballotIssued:false,
+        electionMode:'none',papers:{ratification:true,authorized:true}
+    });
+    for (const election of [false,true]) for (const ratification of [false,true]) {
+        const actual=fieldPayload(25,'direct','A',election,ratification,true);
+        assert.equal(actual.proxyName,null);
+        assert.equal(actual.electionMode,election?'onsite':'none');
+        assert.equal(actual.ballotIssued,election);
+        assert.deepEqual(actual.papers,{ratification,authorized:false});
+    }
+});
+
+test('paper desk enforces both QR and signed-in admission rules and preserves legacy rows', async t => {
+    const db = new PGlite({ extensions: { pgcrypto } });
+    t.after(() => db.close());
+    await db.exec(`
+        create role anon;
+        create role authenticated;
+        create schema auth;
+        grant usage on schema auth to authenticated;
+        create schema storage;
+        grant usage on schema storage to authenticated;
+        create table storage.objects(bucket_id text);
+        grant all on storage.objects to authenticated;
+        alter table storage.objects enable row level security;
+        create policy legacy_media on storage.objects for all using(true) with check(true);
+        create table bgm_tracks(title text);
+        create policy legacy_audio on bgm_tracks for all using(true) with check(true);
+        create table auth.users(id uuid primary key, email text, raw_app_meta_data jsonb,
+          email_confirmed_at timestamptz default now(), banned_until timestamptz, deleted_at timestamptz, updated_at timestamptz);
+        insert into auth.users(id,email,raw_app_meta_data)
+          select md5(r)::uuid, r || '@example.com', jsonb_build_object('votecast_role',r)
+          from unnest(array['admin','commission','projector','checkin']) r;
+        insert into auth.users(id,email,raw_app_meta_data) values(md5('new')::uuid,'new@example.com','{"provider":"google"}');
+        insert into auth.users(id,email,email_confirmed_at) values(md5('pending')::uuid,'pending@example.com',null);
+        create function auth.uid() returns uuid language sql as $$
+          select md5(coalesce(nullif(current_setting('test.identity',true),''),current_setting('test.role')))::uuid $$;
+        create function auth.jwt() returns jsonb language sql as $$
+          select jsonb_build_object('app_metadata',jsonb_build_object('votecast_role',current_setting('test.role'))) $$;
+        create table members(id integer primary key, name text);
+        create table agendas(id integer primary key, order_index integer, title text, type text, votes_yes int default 0,
+            votes_no int default 0, votes_abstain int default 0, vote_snapshot jsonb, declaration text,
+            presentation_source text, start_page int);
+        create table attendance(id serial primary key, meeting_id integer, member_id integer, type text, proxy_name text);
+        create table system_settings(id integer primary key, vote_data jsonb, projector_data jsonb, projector_mode text,
+            active_meeting_id int, current_agenda_id int);
+        insert into system_settings values(1,'{"meetingAdmissionStatus":{"1":"open"},"memberJoinedMeetingId":{"3":5},"tallyConfirmations":{"secret":"hidden"}}','{}','WAITING',1,2);
+        insert into members values (1,'private name'),(2,'B'),(3,'C');
+        insert into agendas(id,order_index,type,title) values
+            (1,1,'folder','A'),(2,2,'majority','one'),(3,3,'majority','two'),(4,4,'election','three'),(5,5,'folder','B');
+    `);
+
+    const dir = new URL('../supabase/migrations/', import.meta.url);
+    await db.exec(await readFile(new URL('../create_written_votes_and_rpc.sql',import.meta.url),'utf8'));
+    for (const file of (await readdir(dir)).filter(f=>f.endsWith('.sql') && f<='20261224095000_desk_paper_issue.sql').sort()) {
+        if (file.startsWith('20261224095000')) {
+            await db.exec(`
+                set test.role='admin';
+                insert into agendas(id,order_index,type,title) values
+                    (25,25,'folder','December'),(32,32,'majority','7-1'),(50,50,'election','Chair');
+                update agendas set secret_ballot=true where id=50;
+                update system_settings set active_meeting_id=25,
+                    vote_data=jsonb_set(vote_data,'{meetingAdmissionStatus,25}','"open"');
+                insert into members values (4,'D'),(5,'E'),(6,'F'),(7,'G'),(8,'H');
+                insert into attendance(meeting_id,member_id,type,has_election,ballot_issued) values (25,1,'direct',true,false);
+            `);
+        }
+        try { await db.exec(await readFile(new URL(file,dir),'utf8')); }
+        catch (e) { throw new Error(file+' '+e.message+' '+e.where); }
+    }
+    const row=async(sql,args)=> (await db.query(sql,args)).rows[0];
+    const assume=role=>db.exec("set role authenticated; set test.role = '"+role+"'");
+    const admit=(member,type,issued,ratification,extra={})=>row(
+        'select public.votecast_admit($1,25,$2,$3,$4,$5,$6,$7,null,$8)',
+        [extra.mode||'new',member,type,extra.election??issued,issued,extra.name??null,
+            JSON.stringify({paperIssue:{ratification,authorized:extra.authorized,reason:extra.reason}}),extra.id??null]);
+    const lookup=id=>row('select * from attendance where meeting_id=25 and member_id=$1',[id]);
+    const legacy=await lookup(1);
+    assert.equal(legacy.ratification_issued,null);
+    assert.equal(legacy.has_election,true);
+    await assume('checkin');
+    await assert.rejects(admit(2,'written',false,null),/신규 접수/);
+    await assert.rejects(admit(2,'proxy',false,true,{name:'A'}),/위임 범위/);
+    await assert.rejects(admit(2,'proxy',true,true,{name:'A',authorized:true}),/신규 접수/);
+    await assert.rejects(admit(2,'direct',false,true,{election:true}),/선거용지/);
+    await assert.rejects(admit(2,'direct',true,null),/추인용지/);
+    await admit(2,'proxy',false,true,{name:'A',authorized:true});
+    const proxy=await lookup(2);
+    assert.equal(proxy.ratification_issued,true);
+    assert.equal(proxy.has_election,false);
+    await assert.rejects(admit(2,'direct',true,true),{code:'VC001'});
+    await assert.rejects(admit(2,null,false,null,{mode:'cancel',id:proxy.id,reason:'test'}),/신규 접수/);
+    await assert.rejects(admit(3,'proxy',false,true,{name:'  ',authorized:true}),/대리인 성명/);
+    await admit(3,'direct',false,false);
+    assert.equal((await lookup(3)).has_election,false);
+    await assume('admin');
+    await assert.rejects(admit(2,'proxy',false,false,{name:'A',mode:'edit',id:proxy.id}),/사유/);
+    await admit(2,'proxy',false,false,{name:'A',mode:'edit',id:proxy.id,reason:'returned'});
+    await assert.rejects(admit(2,'proxy',false,false,{name:'A',mode:'edit',id:proxy.id}),{code:'VC001'});
+    await assert.rejects(admit(1,'direct',false,null,{mode:'edit',id:legacy.id}),/사유/);
+    await admit(1,'direct',false,true,{election:true,mode:'edit',id:legacy.id,reason:'verified'});
+    assert.equal((await lookup(1)).has_election,true);
+    const history=(await row("select public.votecast_count_sheet(25,'admission_history','{}') as events")).events;
+    assert.ok(history.some(e=>e.before?.reason==='returned' && e.before.ratification_issued && !e.after.ratification_issued));
+    await admit(4,'written',false,null,{election:true});
+    const manage=async(action,a)=>(await row('select public.votecast_desks($1,25,$2,$3,$4) as v',
+        [action,a?.id??null,a?.version??null,action==='create'?'["Desk"]':null])).v;
+    await manage('create');
+    const account=async()=> (await manage('list')).accounts[0];
+    const {token}=await manage('issue',await account());
+    const desk=async(action,key,data={})=>(await row('select public.votecast_desk_request($1,$2,$3) as v',
+        [action,key,JSON.stringify(data)])).v;
+    await db.exec('set role anon');
+    const {sessionKey}=await desk('claim',token);
+    await assume('admin');
+    const a=await account();
+    await manage('approve',a);
+    await db.exec('set role anon');
+    const direct={account:a.id,meetingId:25,memberId:5,meetingType:'direct',electionMode:'onsite',
+        ballotIssued:true,papers:{ratification:true}};
+    await assert.rejects(desk('new',sessionKey,{...direct,memberId:4}),{code:'VC001'});
+    await assert.rejects(desk('new',sessionKey,{...direct,meetingType:'written',electionMode:'mail'}),/신규 접수/);
+    await assert.rejects(desk('detail',sessionKey,direct),/선관위/);
+    assert.equal((await desk('new',sessionKey,direct)).status,'saved');
+    const saved=(await desk('read',sessionKey)).attendance.find(r=>r.member_id===5);
+    assert.equal(saved.ballot_issued,true);
+    assert.equal(saved.ratification_issued,true);
+    await assert.rejects(desk('cancel',sessionKey,{...direct,expectedId:saved.id}),/신규 접수/);
+    await assume('admin');
+    await assert.rejects(admit(5,null,false,null,{mode:'cancel',id:saved.id}),/사유/);
+    await admit(5,null,false,null,{mode:'cancel',id:saved.id,reason:'returned'});
+    assert.equal(await lookup(5),undefined);
+    assert.equal((await lookup(4)).has_election,true);
+    await db.exec("update system_settings set active_meeting_id=1 where id=1");
+    await assume('checkin');
+    await row("select public.votecast_admit('new',1,2,'direct',true,false)");
+    assert.equal((await row("select * from attendance where meeting_id=1 and member_id=2")).ratification_issued,null);
+    assert.equal((await row('select count(*)::int n from mail_election_votes')).n,0);
+});

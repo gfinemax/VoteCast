@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from 'react';
 import { Check, CircleAlert, CircleDashed, ClipboardCheck, FilePenLine, List, Mail, TriangleAlert, UserRoundCheck, UsersRound, Vote } from 'lucide-react';
+import { usesPaperDesk, paperTotals, onsite, electionIssueLabel, issuedLabel, paperCorrection } from '@/lib/paperIssue';
 import { useStore } from '@/lib/store';
 import { supabase } from '@/lib/supabase';
 import { electionMode, generalLabels, electionLabels, initialAdmissionVotes, isNamedApprovalGroup, projectedStats, proxyOf, proxyKey, rosterFilters } from '@/lib/admissionRoster';
@@ -12,7 +13,8 @@ import { meetingReportStats, quorumReport } from '@/lib/quorum';
 const mailLabels = {yes:'찬성',no:'반대',abstain:'기권'};
 const time = t => t ? new Date(t).toLocaleString('ko-KR',{timeZone:'Asia/Seoul',month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit',second:'2-digit'}) : '—';
 const operator = e => e?.desk || ({admin:'관리자',commission:'선관위',checkin:'안내데스크'})[e?.duty] || '—';
-const description = r => r ? [generalLabels[r.type || 'none'],proxyOf(r),electionLabels[electionMode(r)],r.ballot_issued && '용지 교부'].filter(Boolean).join(' · ') : '접수 없음';
+const description = r => r ? [generalLabels[r.type || 'none'],proxyOf(r),electionLabels[electionMode(r)],r.ballot_issued && '선거용지 교부',
+    onsite(r.type) && (r.meeting_id==null || usesPaperDesk(r.meeting_id)) && 'ratification_issued' in r && '추인용지 '+issuedLabel(r.ratification_issued),r.authorized && '위임 확인'].filter(Boolean).join(' · ') : '접수 없음';
 
 function Choices({label,options,value,select,disabled}) {
     return <fieldset><legend>{label}</legend><div className="cm-row">
@@ -21,10 +23,11 @@ function Choices({label,options,value,select,disabled}) {
     </div></fieldset>;
 }
 
-function AdmissionReview({row,payload,votes,named,secret,cancel,busy,disabled,error,back,submit}) {
+function AdmissionReview({row,payload,votes,named,secret,cancel,busy,disabled,error,back,submit,correction,reason,setReason}) {
     const mail=!cancel && payload.electionMode==='mail';
     const removingMail=row.election==='mail' && !mail;
-    const returningBallot=row.record?.ballot_issued && (cancel || !payload.ballotIssued);
+    const returningBallot=(row.record?.ballot_issued && (cancel || !payload.ballotIssued))
+        || (row.record?.ratification_issued && (cancel || !payload.papers?.ratification));
     const type=cancel?row.type:payload.meetingType || 'none';
     const mode=cancel?row.election:payload.electionMode;
     const proxy=cancel?row.proxy:payload.proxyName;
@@ -52,6 +55,11 @@ function AdmissionReview({row,payload,votes,named,secret,cancel,busy,disabled,er
             </dl>
             {proxy && <p>대리인　<strong>{proxy}</strong></p>}
             {issued && !cancel && <p>선거 투표용지 교부 완료</p>}
+            {payload.papers && onsite(type) && <p>제7호 추인용지　<b>{issuedLabel(cancel?row.record.ratification_issued:payload.papers.ratification)}</b></p>}
+            {correction && <label>용지 교부 변경·취소 사유
+                <input className="mt-1 block w-full rounded-lg border p-2" required maxLength={200} disabled={busy}
+                    placeholder="실물 확인 결과와 변경 사유" value={reason} onChange={e=>setReason(e.target.value)}/>
+            </label>}
             {cancel && <strong className="cm-review-danger">이 조합원의 일반 참석과 선거 참여를 모두 취소합니다.</strong>}
             {mail && secret && <div className="cm-review-notice">
                 <TriangleAlert size={21} aria-hidden="true"/>
@@ -91,6 +99,14 @@ function AdmissionEditor({row,meeting,report,enabled,done,close,review,setReview
     const [mode,setMode]=useState(record ? row.election : elections.length ? 'mail' : 'none');
     const [name,setName]=useState(row.proxy);
     const [issued,setIssued]=useState(!!record?.ballot_issued);
+    const paperDesk=usesPaperDesk(meeting.id);
+    const [ratification,setRatification]=useState(onsite(record?.type)?record.ratification_issued??null:false);
+    const [authorized,setAuthorized]=useState(false);
+    const [reason,setReason]=useState('');
+    const legacyDirect=record?.type==='direct' && record.has_election && !record.ballot_issued;
+    const directPaper=paperDesk && type==='direct';
+    const verifyProxy=paperDesk && type==='proxy' && ratification &&
+        !(record?.type==='proxy' && record.ratification_issued && name.trim()===row.proxy);
     const [votes,setVotes]=useState(()=>initialAdmissionVotes(row,meeting.id,groups,state.mailElectionVotes));
     const [error,setError]=useState('');
     const stale=record?.id!==report.byMember.get(id)?.id;
@@ -102,6 +118,7 @@ function AdmissionEditor({row,meeting,report,enabled,done,close,review,setReview
     const problem=!type || !mode ? '일반 안건 참석과 선거 참여 방식을 각각 선택하세요.' :
         type==='none' && mode==='none' ? '참석 또는 선거 참여를 선택하세요.' :
         type==='proxy' && !name.trim() ? '대리인 성명을 입력하세요.' :
+        verifyProxy && !authorized ? '제7호 의결권 위임 범위를 확인하세요.' :
         !isElectionModeAllowedForMeetingType(type,mode) ? '참석 방식에 맞는 선거 참여를 선택하세요.' :
         mode==='mail' ? mailProblem(groups,votes) : '';
     const projected=projectedStats(report.stats,record,type,mode);
@@ -111,7 +128,9 @@ function AdmissionEditor({row,meeting,report,enabled,done,close,review,setReview
         proxyName:type==='proxy'?name.trim():null,ballotIssued:mode==='onsite' && issued,
         electionVotes:mode==='mail'?named.map(a=>({agenda_id:a.id,choice:votes[a.id]})):[]};
     const cancel=review==='cancel';
-    const disabled=locked || (cancel?counted:!!problem);
+    if (paperDesk) payload.papers={ratification:onsite(type)?ratification:null,authorized:type==='proxy' && authorized,reason:reason.trim()};
+    const correction=paperDesk && paperCorrection(record,type,payload.ballotIssued,payload.papers.ratification,cancel,mode);
+    const disabled=locked || (cancel?counted:!!problem) || (correction && !reason.trim());
     const unavailable=stale?'접수가 변경되었습니다. 창을 닫고 다시 확인하세요.':!enabled?'현재 접수할 수 없습니다.':'';
     function reviewAction(action) {
         setError('');
@@ -121,14 +140,14 @@ function AdmissionEditor({row,meeting,report,enabled,done,close,review,setReview
         if (!review || disabled) return;
         setBusy(true); setError('');
         try {
-            const result=await (cancel ? actions.cancelCheckInMember(id,meeting.id,record.id) :
+            const result=await (cancel ? actions.cancelCheckInMember(id,meeting.id,record.id,payload.papers) :
                 record ? actions.replaceCheckInMember(id,payload) : actions.checkInMember(id,payload));
             if (!result.ok) throw result.error;
             done(row.label+' · '+(cancel?'접수 취소':'접수 저장')+' 완료');
         } catch(e) { setError(e?.message || '접수를 저장하지 못했습니다.'); }
         finally { setBusy(false); }
     }
-    if (review) return <AdmissionReview {...{row,payload,votes,named,secret,cancel,busy,disabled}}
+    if (review) return <AdmissionReview {...{row,payload,votes,named,secret,cancel,busy,disabled,correction,reason,setReason}}
         error={unavailable || (cancel && counted?'서면 응답이 개표되어 접수를 취소할 수 없습니다.':!cancel && problem) || error}
         back={()=>reviewAction(null)} submit={save}/>;
     return <>
@@ -136,14 +155,36 @@ function AdmissionEditor({row,meeting,report,enabled,done,close,review,setReview
         <fieldset disabled={locked} className="cm-form-fields">
             <Choices label="일반 안건 참석" options={generalLabels} value={type}
                 disabled={key=>counted || (key==='written' && !acceptsWritten)}
-                select={key=>{setType(key); if (!isElectionModeAllowedForMeetingType(key,mode)) setMode('');}}/>
+                select={key=>{
+                    if (type===key) return;
+                    setType(key);
+                    if (paperDesk) {
+                        setAuthorized(false); setReason('');
+                        setIssued(key===record?.type && !!record.ballot_issued);
+                        setRatification(key===record?.type ? record.ratification_issued??null : false);
+                        if (key==='direct') { setMode(key===record?.type?row.election:'none'); return; }
+                        if (key==='proxy' && !record && mode==='mail') { setMode('none'); return; }
+                    }
+                    if (!isElectionModeAllowedForMeetingType(key,mode)) setMode('');
+                }}/>
             {counted && <p className="cm-help">개표된 서면 응답이 있어 참석 방식 변경과 접수 취소가 제한됩니다.</p>}
-            {type==='proxy' && <label>대리인 성명 <input required autoComplete="off" maxLength={100} value={name} onChange={e=>setName(e.target.value)}/>
+            {type==='proxy' && <label>대리인 성명 <input required autoComplete="off" maxLength={100} value={name} onChange={e=>{setName(e.target.value);setAuthorized(false);}}/>
                 {duplicate && <span className="cm-warn"> 다른 조합원에게도 같은 이름이 등록되어 있습니다. 위임장을 확인하세요.</span>}</label>}
-            {!!elections.length && <Choices label="선거 참여" options={electionLabels} value={mode} select={setMode}
+            {!!elections.length && !directPaper && <Choices label="선거 참여" options={electionLabels} value={mode} select={setMode}
                 disabled={key=>!type || !isElectionModeAllowedForMeetingType(type,key)}/>}
             {type==='proxy' && !!elections.length && <p>대리인에게 선거 투표용지를 교부하지 마세요. 우편투표는 조합원 본인의 제출분입니다.</p>}
-            {mode==='onsite' && <label><input type="checkbox" checked={issued} onChange={e=>setIssued(e.target.checked)}/> 선거 투표용지 교부 완료</label>}
+            {directPaper && <label><input type="checkbox" checked={issued}
+                onChange={e=>{setIssued(e.target.checked);setMode(e.target.checked?'onsite':'none');}}/> 선거용지 교부 · 현장 선거 참여</label>}
+            {directPaper && legacyDirect && !issued && <label><input type="checkbox" checked={mode==='onsite'}
+                onChange={e=>setMode(e.target.checked?'onsite':'none')}/> 기존 현장 선거 참여 유지 (교부 체크 없음)</label>}
+            {paperDesk && onsite(type) && <>
+                {type==='proxy' && <label><input type="checkbox" checked={authorized} onChange={e=>setAuthorized(e.target.checked)}/> 제7호 의결권 위임 범위 확인</label>}
+                <Choices label={'제7호 추인용지 1부'+(ratification==null?' · 기존 기록 미확인':'')}
+                    options={{yes:'교부',no:'미교부'}} value={ratification==null?'':ratification?'yes':'no'}
+                    disabled={key=>key==='yes' && type==='proxy' && !authorized && !ratification}
+                    select={key=>setRatification(key==='yes')}/>
+            </>}
+            {!directPaper && mode==='onsite' && <label><input type="checkbox" checked={issued} onChange={e=>setIssued(e.target.checked)}/> 선거 투표용지 교부 완료</label>}
             {mode==='mail' && <>
                 {secret ? <p className="cm-help">{secretMailNotice}</p> :
                     elections.length>named.length && <p>비밀투표는 참여만 기록하며 개인별 선택을 저장하지 않습니다.</p>}
@@ -191,6 +232,7 @@ function AdmissionDialog({row,events,close,...props}) {
         {row.history ? events.filter(e=>e.member===row.id).map(e=><section key={e.id}>
             <strong>{time(e.at)} · {operator(e)} {e.actor && ' · '+e.actor.slice(0,8)}</strong>
             <p>{description(e.before)} → {description(e.after)}</p>
+            {e.before?.reason && <p>변경 사유　{e.before.reason}</p>}
         </section>) : <AdmissionEditor {...{row,close,review,setReview,busy,setBusy,...props}}/>}
     </dialog>;
 }
@@ -255,12 +297,16 @@ export default function AdmissionTable({rows,admissions,filter,setFilter,meeting
     const members=new Set(events.map(e=>e.member));
     const enabled=canManage && admission && !blocked;
     const secret=isSecretElection(meeting.items.filter(a=>a.type==='election'));
+    const papers=usesPaperDesk(meeting.id) && paperTotals(report.byMember.values());
     const mailCount=admissions.filter(r=>r.election==='mail').length;
     function printDetails() {
         const roster=rows.map(r=>{
             const event=latest.get(String(r.record?.id));
-            return [r.label,r.record?generalLabels[r.type]:'미접수',r.proxy || (r.type==='proxy'?'성명 미입력':'—'),
-                electionLabels[r.election],operator(event),time(event?.at || r.record?.created_at)];
+            const general=r.record?generalLabels[r.type]:'미접수';
+            const election=electionLabels[r.election];
+            return [r.label,papers && onsite(r.type)?general+' · 추인 '+issuedLabel(r.record.ratification_issued):general,
+                r.proxy || (r.type==='proxy'?'성명 미입력':'—'),
+                papers && r.type==='direct'?election+' · 용지 '+electionIssueLabel(r.record):election,operator(event),time(event?.at || r.record?.created_at)];
         });
         print({kind:'roster',doc:{title:meeting.title,confirmedAt:new Date().toISOString()},roster});
     }
@@ -272,6 +318,9 @@ export default function AdmissionTable({rows,admissions,filter,setFilter,meeting
             {secret && <span>비밀투표 · 우편 {mailCount}명 · 현장 {report.stats.election-mailCount}명</span>}
             <button className="cm-btn ml-auto" disabled={blocked || !rows.length} onClick={printDetails}>성원 상세 명부 인쇄</button>
         </div>
+        {papers && <p className="cm-help">현장 교부　선거 {papers.election}부 · 제7호 추인 {papers.ratification}부
+            {!!papers.electionUnknown && ' · 선거 교부 확인 필요 '+papers.electionUnknown+'명'}
+            {!!papers.unknown && ' · 추인 미확인 '+papers.unknown+'명'}　기존 접수는 실물을 확인한 후 변경하세요.</p>}
         <RosterFilters {...{admissions,filter,setFilter}}/>
         {!admission ? <p className="cm-help">접수가 닫혀 있습니다. 총회관리에서 접수를 시작하거나 재개하세요.</p> :
             quick ? <p>제출자를 확인하고 서면 접수를 누르세요. 기존 우편투표는 유지됩니다.</p> :
@@ -287,9 +336,11 @@ export default function AdmissionTable({rows,admissions,filter,setFilter,meeting
                         {r.category!=='unregistered' && <Icon size={17} aria-hidden="true"/>}{r.label}
                     </span></th>
                     <td>{r.type==='none' ? (r.record?'미참석':'미접수') : <span className="cm-type-badge">{generalLabels[r.type]}</span>}
+                        {papers && onsite(r.type) && <small>추인용지 {issuedLabel(r.record.ratification_issued)}</small>}
                         {r.type==='written' && <WrittenProgress report={report} id={r.id}/>}</td>
                     <td>{r.proxy || (!r.issue && '—')}{r.issue && <strong className="text-red-700">{r.issue}</strong>}</td>
                     <td>{r.category==='electionOnly'?<span className="cm-type-badge">{electionLabels[r.election]}</span>:electionLabels[r.election]}
+                        {papers && r.type==='direct' && <small>선거용지 {electionIssueLabel(r.record)}</small>}
                         {secret && r.election==='mail' && <small>비밀 · 접수 완료</small>}</td>
                     <td>{operator(e)}<small>{time(e?.at || r.record?.created_at)}</small>
                         {members.has(r.id) && <button className="text-blue-700 underline" onClick={()=>setSelected({...r,history:true})}>이력 보기</button>}</td>

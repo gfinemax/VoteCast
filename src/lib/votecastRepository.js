@@ -196,17 +196,18 @@ export const fetchWrittenVotes = () => fetchAllRows(
     () => supabase.from('written_votes').select('id, meeting_id, agenda_id, member_id, choice', { count: 'exact' })
 );
 
-function saveAdmission(mode, { memberId, meetingId, expectedId, type, hasElection, proxyName, ballotIssued, votes, electionVotes }) {
+// Outside written_count the existing JSON argument carries only the tagged paper metadata.
+function saveAdmission(mode, { papers, memberId, meetingId, expectedId, type, hasElection, proxyName, ballotIssued, votes, electionVotes }) {
     return supabase.rpc('votecast_admit', {
         mode, member: memberId, mid: meetingId, expected_id: expectedId == null ? null : String(expectedId),
         kind: type, election: hasElection,
-        proxy: proxyName, issued: ballotIssued, written: votes, mail: electionVotes
+        proxy: proxyName, issued: ballotIssued, written: papers ? { paperIssue: papers } : votes, mail: electionVotes
     });
 }
 
 export const checkInMember = payload => saveAdmission('new', payload);
 export const replaceCheckInMember = payload => saveAdmission('edit', payload);
-export const cancelCheckInMember = (memberId, meetingId, expectedId) => saveAdmission('cancel', { memberId, meetingId, expectedId });
+export const cancelCheckInMember = (memberId, meetingId, expectedId, papers) => saveAdmission('cancel', { memberId, meetingId, expectedId, papers });
 export const saveWrittenAdmission = (memberId, meetingId, expectedId, cancel) =>
     saveAdmission(cancel ? 'written_cancel' : 'written_register', { memberId, meetingId, expectedId });
 export const saveWrittenCount = (meetingId, votes) =>

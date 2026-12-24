@@ -22,6 +22,8 @@ import {
     isChairContestAgenda
 } from '@/lib/electionRules';
 import { AlertCircle, Check, ChevronDown, ChevronUp, CircleMinus, User, Users, FileText, Loader2, Settings, X } from 'lucide-react';
+import PaperDesk from './PaperDesk';
+import { usesPaperDesk, paperTotals } from '@/lib/paperIssue';
 import DeskRoster from './DeskRoster';
 import { deskChanges, meetingHeading } from './deskView';
 import FlipNumber from '@/components/ui/FlipNumber';
@@ -412,7 +414,10 @@ function CheckInSession() {
     }, [activeMemberIdSet, electionAgendaIdSet, mailElectionVotes, meetingAttendanceRecords]);
 
     const selectedCheckInMember = members.find((member) => member.id === checkInForm.memberId) || null;
-    const dialogOpen = isCheckInModalOpen && !!selectedCheckInMember;
+    const [paperMember,setPaperMember]=useState(null);
+    const paperDesk=usesPaperDesk(displayMeetingId);
+    const papers=paperDesk && paperTotals(attendanceRecordByMemberId.values());
+    const dialogOpen = paperDesk ? !!paperMember : isCheckInModalOpen && !!selectedCheckInMember;
     const chairContestAgendas = useMemo(
         () => electionAgendas.filter((agenda) => !agenda.secret_ballot && isChairContestAgenda(agenda, electionAgendas)),
         [electionAgendas]
@@ -674,6 +679,13 @@ function CheckInSession() {
                                         style={{ width: stats.rate + '%' }} />
                                 </div>
                             </div>
+                            {paperDesk && <div className="flex flex-wrap justify-between gap-1 px-1 pt-2 text-xs font-bold tabular-nums text-slate-700">
+                                {!showingElection && <span className={displayedTotal>=stats.q.target?'text-emerald-800':'text-amber-800'}>
+                                    개회 {displayedTotal>=stats.q.target?'충족':(stats.q.target-displayedTotal)+'명 부족'}</span>}
+                                <span>현장 교부　선거 {papers.election}부 · 추인 {papers.ratification}부</span>
+                                {!!(papers.electionUnknown || papers.unknown) && <span className="w-full text-right text-amber-800">
+                                    교부 확인 필요　선거 {papers.electionUnknown}명 · 추인 {papers.unknown}명</span>}
+                            </div>}
                             {hasElectionAgenda && (
                                 <div className="flex items-center gap-1 text-xs font-bold">
                                     <button aria-pressed={!showingElection} onClick={() => setCounterMode('general')}
@@ -748,12 +760,19 @@ function CheckInSession() {
                 members={activeMembers} records={attendanceRecordByMemberId}
                 electionModes={electionModeByMemberId} hasElection={hasElectionAgenda}
                 enabled={!!displayMeetingId} canRegister={canRegisterForDisplayedMeeting}
-                onCreate={handleOpenCheckInModal} onEdit={handleOpenEditCheckInModal}
+                paperDesk={paperDesk} onCreate={paperDesk?setPaperMember:handleOpenCheckInModal}
+                onEdit={paperDesk?(member,existing)=>setPaperMember({...member,existing}):handleOpenEditCheckInModal}
                 search={searchTerm} receipt={receipt} dialogOpen={dialogOpen}
                 onSearch={value => { setSearchTerm(value); setReceipt(''); }}
-                onFocus={() => { setIsStatsOpen(false); setReceipt(''); }}
+                onFocus={() => { setIsStatsOpen(false); if (!paperDesk) setReceipt(''); }}
             />
-            {dialogOpen && (
+            {paperDesk && paperMember && <PaperDesk member={paperMember} meetingId={displayMeetingId}
+                record={attendanceRecordByMemberId.get(paperMember.id) || paperMember.existing}
+                records={attendanceRecordByMemberId} enabled={canRegisterForDisplayedMeeting} actions={actions}
+                close={()=>setPaperMember(null)} done={message=>{
+                    setPaperMember(null); setReceipt(message); setSearchTerm(''); setIsStatsOpen(false);
+                }}/>}
+            {dialogOpen && !paperDesk && (
                 <div role="dialog" aria-modal="true" aria-labelledby="desk-title" inert={isCancelModalOpen || transitionModal.isOpen}
                     className="desk-overlay z-50 flex items-end justify-center bg-slate-950/50 md:items-center">
                     <div className="flex w-full max-w-lg flex-col overflow-hidden rounded-t-[26px] bg-white shadow-2xl md:rounded-[26px]">

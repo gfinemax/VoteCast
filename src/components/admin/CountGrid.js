@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useRef, useState } from 'react';
+import { usesPaperDesk, paperTotals, paperReference } from '@/lib/paperIssue';
 import { canDecide, canEnter, columns, countAttendance, displacedCounts, duties, inspectCount } from '@/lib/countSheet';
 import './countSheet.css';
 
@@ -63,7 +64,7 @@ function FieldReview({item,close,approve,disabled}) {
     </dialog>;
 }
 
-function AttendanceSummary({audit,mode,disconnected}) {
+function AttendanceSummary({audit,papers,mode,disconnected}) {
     const current=countAttendance(audit);
     const {opening,total,direct,proxy,written,election,onsite,mail}=current;
     const [seen,setSeen]=useState(current);
@@ -76,6 +77,9 @@ function AttendanceSummary({audit,mode,disconnected}) {
         <strong>개회 인정 {opening.included} / {opening.target}명 · {opening.ready?'충족':(opening.target-opening.included)+'명 부족'}</strong>
         <span>일반 출석 <b>{total}명</b> (직접 {direct} · 대리 {proxy} · 서면 {written})</span>
         {audit.electionAgendas.length>0 && <span>선거 참여 <b>{election}명</b> (현장 {onsite} · 우편 {mail})</span>}
+        {papers && <span>현장 교부　선거 <b>{papers.election}부</b> · 제7호 추인 <b>{papers.ratification}부</b>
+            {!!papers.unknown && ' (추인 미확인 '+papers.unknown+'명)'}
+            {papers.election!==onsite && <b className="text-amber-800"> · 현장 선거 참여와 교부 기록 대조 필요</b>}</span>}
         {changes.length>0 && <div className="cs-delta">
             <span>{changes.join(' · ')}. 입력값은 유지됩니다. 변경된 안건을 재검산하세요.</span>
             <button onClick={()=>setSeen(current)}>변경 확인</button>
@@ -83,8 +87,9 @@ function AttendanceSummary({audit,mode,disconnected}) {
     </div>;
 }
 
-function CountRow({item,editable,review,busy,change,save,show,decide,disconnected}) {
+function CountRow({item,papers,editable,review,busy,change,save,show,decide,disconnected}) {
     const {row,stats,server,values,votes,diff,fixed,issue,status,stale,submission,decision,resultLabel,total,contest}=item;
+    const reference=paperReference(row,papers);
     const frozen=row.frozen;
     const mismatch=status==='검산 불일치';
     const hasDraft=status==='입력 중';
@@ -96,6 +101,11 @@ function CountRow({item,editable,review,busy,change,save,show,decide,disconnecte
             <small>{frozen && '확정 당시 기준 · '}{row.thresholdLabel}</small>
             <small>{row.agenda.secret_ballot ? '무기명 통합 · '+(row.isElection ? combinedLabel(stats) : total+'표') :
                 (row.isElection?'우편':'서면')+' '+triple(fixed)+' · 현장 기준 '+(stats.onsite ?? total-fixed.yes-fixed.no-fixed.abstain)+'표'}</small>
+            {reference && <small>교부 대조　{reference.label} {reference.issued}부
+                {row.isElection && row.agenda.secret_ballot && ' (우편 포함)'}
+                {!!reference.unknown && ' + 미확인 '+reference.unknown+'명'}
+                {values.issued!=null && values.issued!=='' && Number(values.issued)!==reference.issued &&
+                    <b className="text-amber-800"> · 교부 기록 확인</b>}</small>}
         </div>
         <div className="cs-numbers">
             {Object.entries(columns).map(([key,label])=><label key={key}>
@@ -160,6 +170,7 @@ export default function CountGrid({board,audit,ballotErrors,getHistory,save,busy
     const editable=canEnter(board);
     const review=canDecide(board);
     const solo=board.mode==='solo';
+    const papers=usesPaperDesk(audit.meetingId) && paperTotals(audit.memberRows.map(r=>r.record));
     const items=audit.agendaResults.filter(row=>board.rows[row.id]).map(row=>
         inspectCount(row,board.rows[row.id],drafts[row.id],audit.electionAgendas,ballotErrors?.[row.id]));
     const problems=items.filter(item=>item.issue || item.status==='검산 불일치');
@@ -208,7 +219,7 @@ export default function CountGrid({board,audit,ballotErrors,getHistory,save,busy
     }
     return <>
         <div className="cs-line cs-toolbar">
-            <AttendanceSummary audit={audit} mode={attendanceMode} disconnected={disconnected}/>
+            <AttendanceSummary papers={papers} audit={audit} mode={attendanceMode} disconnected={disconnected}/>
             <b>{sampleCounts && '리허설 · '}{duties[board.duty]}</b>
             {secretElections.length>0 && <button aria-pressed={filter==='secret'} className={filter==='secret'?'cs-primary':''}
                 onClick={()=>setFilter(filter==='secret'?'all':'secret')}>비밀선거 통합 개표</button>}
@@ -237,7 +248,7 @@ export default function CountGrid({board,audit,ballotErrors,getHistory,save,busy
         {history && <History history={history} close={()=>setHistory(null)}/>}
         <div className="cs-grid">
             {!visible.length && <p>표시할 안건이 없습니다.</p>}
-            {visible.map(item=><CountRow key={[item.row.id,item.server.basis,item.server.seq].join(':')} {...{item,editable,review,busy,change,show,decide,disconnected}} save={submit}/>)}
+            {visible.map(item=><CountRow papers={papers} key={[item.row.id,item.server.basis,item.server.seq].join(':')} {...{item,editable,review,busy,change,show,decide,disconnected}} save={submit}/>)}
         </div>
     </>;
 }

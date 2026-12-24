@@ -69,11 +69,11 @@ export function createAttendanceActions({ getState, getPending, getChannel, refr
         }
         const touchesMail = electionMode === 'mail' || (existing?.has_election && existing.type !== 'direct');
         return persist(meetingId, key, () => {
-            if (desk) return desk.save(mode, { ...payload, memberId, meetingId, expectedId });
+            if (desk) return desk.save(mode, { ...payload, papers:input?.papers, memberId, meetingId, expectedId });
             if (input?.writtenOnly) return saveWrittenAdmission(memberId, meetingId, expectedId, mode === 'cancel');
-            if (mode === 'cancel') return cancelCheckInMember(memberId, meetingId, expectedId);
+            if (mode === 'cancel') return cancelCheckInMember(memberId, meetingId, expectedId, input?.papers);
             const save = mode === 'edit' ? replaceCheckInMember : checkInMember;
-            return save({ memberId, meetingId, expectedId, type: meetingType, hasElection,
+            return save({ papers:input?.papers, memberId, meetingId, expectedId, type: meetingType, hasElection,
                 proxyName: payload.proxyName, ballotIssued: payload.ballotIssued,
                 electionVotes: electionVotes.length ? electionVotes : null });
         }, touchesMail ? 'election' : 'attendance');
@@ -92,7 +92,7 @@ export function createAttendanceActions({ getState, getPending, getChannel, refr
         },
         checkInMember: (...args) => commit('new', ...args),
         replaceCheckInMember: (...args) => commit('edit', ...args),
-        cancelCheckInMember: (memberId, meetingId, expectedId) => commit('cancel', memberId, { meetingId, expectedId }),
+        cancelCheckInMember: (memberId, meetingId, expectedId, papers) => commit('cancel', memberId, { meetingId, expectedId, papers }),
         getCheckInDetails: async (memberId, meetingId = getState().activeMeetingId) => {
             const latest = await refreshBallots();
             if (!latest) throw new Error('접수 내역을 다시 불러오지 못했습니다.');
