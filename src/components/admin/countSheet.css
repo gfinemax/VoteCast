@@ -60,6 +60,11 @@
 .count-sheet .cs-joint input:not([type=checkbox]) {background:#fff;border-radius:7px;border:1px solid #b3c6e1;text-align:center;width:100%;min-width:0;padding:4px 2px;font-size:inherit;font-weight:700;min-height:38px}
 .count-sheet .cs-joint-head input:not([type=checkbox]) {width:3em;min-height:32px}
 .count-sheet .cs-joint input:focus {outline:3px solid #1859ea}
+.cs-joint-field {display:block;position:relative}
+.cs-joint-field small {position:absolute;right:6px;top:50%;transform:translateY(-50%);pointer-events:none;color:#1759b9;font-size:11px;font-weight:600}
+@container (max-width:650px) {
+    .cs-joint-field small {right:3px;top:1px;transform:none;font-size:9px;line-height:1}
+}
 .cs-joint .cs-joint-error,.cs-joint-head>.cs-joint-error {background:#ffe4e6;color:#a11336}
 @container (max-width:560px) {
     .cs-joint th small {display:block}

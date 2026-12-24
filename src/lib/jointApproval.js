@@ -42,11 +42,49 @@ export function approvalReportRows(row) {
         final:c,result:c.elected?'당선':'미선출',key:row.id+'-'+c.name})) || [row];
 }
 
+const numeric=v=>(typeof v==='string' || typeof v==='number') && /^\d{1,8}$/.test(String(v));
+
+// Only drafts track the calculated side. Changing a calculated value makes it
+// the new source, independently for each candidate and each ballot box.
+export function editApprovalField(item,key,value) {
+    const values={...item.values};
+    const automatic={...item.automatic};
+    if (key) values[key]=value;
+    for (const source of Object.keys(sources)) {
+        for (const {id,paper} of candidates) {
+            const prefix=source+'_'+id+'_';
+            const yes=prefix+'yes',no=prefix+'no',abstain=prefix+'abstain';
+            const returned=source+'_'+paper+'_returned';
+            if (key===yes || key===no) {
+                const other=key===yes?no:yes;
+                delete automatic[key];
+                if (value==='') {
+                    if (automatic[other]) values[other]='';
+                    delete automatic[other];
+                    continue;
+                }
+                automatic[other]=true;
+            } else if (!key) {
+                // Existing one-sided drafts predate automatic entry.
+                if (numeric(values[yes]) && values[no]==='') automatic[no]=true;
+                if (numeric(values[no]) && values[yes]==='') automatic[yes]=true;
+            } else if (key!==abstain && key!==returned) continue;
+            const target=automatic[yes]?yes:automatic[no]?no:null;
+            if (!target) continue;
+            const entered=target===yes?no:yes;
+            const rest=[returned,abstain,entered].every(k=>numeric(values[k]))
+                ? Number(values[returned])-Number(values[abstain])-Number(values[entered]) : -1;
+            values[target]=rest>=0?rest:'';
+        }
+    }
+    return {values,automatic};
+}
+
 export function checkApproval(values,stats) {
     const counts={},groups=[];
     function read(key) {
         const v=values[key];
-        const n=(typeof v==='string' || typeof v==='number') && /^\d{1,8}$/.test(String(v)) ? Number(v) : null;
+        const n=numeric(v) ? Number(v) : null;
         counts[key]=n;
         return n;
     }
@@ -59,8 +97,10 @@ export function checkApproval(values,stats) {
         const rows=candidates.map(c=>{
             const paper=papers.find(p=>p.id===c.paper);
             const fields=Object.keys(options).map(k=>read(source+'_'+c.id+'_'+k));
-            const sum=fields.includes(null)?null:fields.reduce((a,b)=>a+b,0);
-            return {...c,sum,returned:paper.returned,ok:paper.ok && sum!==null && sum===paper.returned};
+            const subtotal=fields.reduce((a,b)=>a+(b??0),0);
+            const sum=fields.includes(null)?null:subtotal;
+            const overflow=paper.returned!==null && subtotal>paper.returned;
+            return {...c,sum,overflow,returned:paper.returned,ok:paper.ok && sum!==null && sum===paper.returned};
         });
         groups.push({source,label,target,papers,rows});
     }
@@ -89,9 +129,11 @@ export function inspectApproval(row,server,draft,sourceError) {
     const snapshot=frozen && agenda.vote_snapshot;
     const stats=snapshot?.stats || server.stats;
     const raw=snapshot?.approvalCounts || draft?.values || server.counts;
-    const values=raw && 'written_audit_issued' in raw ? raw : initialApproval(stats);
-    const approval=checkApproval(values,stats);
     const stale=!!draft && (draft.basis!==server.basis || draft.seq!==server.seq);
+    const original=raw && 'written_audit_issued' in raw ? raw : initialApproval(stats);
+    const {values,automatic}=!frozen && draft && !stale && !draft.automatic && !draft.counts
+        ? editApprovalField({values:original}) : {values:original,automatic:draft?.automatic || {}};
+    const approval=checkApproval(values,stats);
     const submitted=!frozen && !!server.counts && !!(server.chairSubmitted || server.first || server.second || server.matched);
     const hasDraft=!frozen && !!draft;
     const issue=frozen?'':server.revision!==agenda.vote_revision?'동기화 대기'
@@ -111,6 +153,6 @@ export function inspectApproval(row,server,draft,sourceError) {
         vote_snapshot:{committeeMode:true,countBasis:server.basis,stats,totalMembers:stats.totalMembers,
             approvalCounts:approval.counts,result:'JOINT_APPROVAL',...result,timestamp:new Date().toISOString()}
     } : null;
-    return {row,server,stats,total:stats.total,values,approval,aggregate:true,issue,stale,submitted,hasDraft,status,
+    return {row,server,stats,total:stats.total,values,automatic,approval,aggregate:true,issue,stale,submitted,hasDraft,status,
         votes:result?.votes,resultLabel:result?.resultLabel,submission,decision};
 }

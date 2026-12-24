@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { approvalReportRows, checkApproval, initialApproval, jointAgenda, candidates } from '../src/lib/jointApproval.js';
+import { approvalReportRows, checkApproval, editApprovalField, initialApproval, jointAgenda, candidates } from '../src/lib/jointApproval.js';
 import { inspectCount } from '../src/lib/countSheet.js';
 import { studioCountPreview } from '../src/lib/studioCount.js';
 import { emptyPractice, practiceBoard, practiceAudit, submitPractice, decidePractice, sampleOnsite } from '../src/lib/rehearsal.js';
@@ -18,6 +18,58 @@ function filled() {
     }
     return values;
 }
+
+test('either side drives the complement, including zero and a change of direction',()=>{
+    let item=inspectCount(row,server);
+    const edit=(key,value)=>{ item=inspectCount(row,server,{basis:'a',seq:null,...editApprovalField(item,key,value)}); };
+    edit('written_kim_yes','29');
+    assert.equal(item.values.written_kim_no,1);
+    edit('written_kim_no','4');
+    assert.equal(item.values.written_kim_yes,26);
+    edit('written_kim_abstain','2');
+    assert.equal(item.values.written_kim_yes,24);
+    assert.equal(item.values.written_kim_no,'4');
+    edit('written_kim_no','');
+    assert.equal(item.values.written_kim_yes,'');
+    edit('written_kim_no','0');
+    assert.equal(item.values.written_kim_yes,28);
+    edit('written_kim_yes','');
+    assert.equal(item.values.written_kim_no,'0');
+    assert.equal(item.values.written_kim_yes,'');
+    edit('written_kim_yes','29');
+    assert.equal(item.values.written_kim_no,'');
+    assert.equal(item.approval.groups[0].rows[0].overflow,true);
+    edit('written_kim_abstain','1');
+    assert.equal(item.values.written_kim_no,0);
+    assert.equal(item.values.onsite_kim_no,'');
+});
+
+test('restore one-sided drafts, isolate ballot types, validate before submitting only counts',()=>{
+    const values={...initialApproval(stats),written_kim_yes:'29',written_choi_yes:'24',written_han_no:'7'};
+    const draft={basis:'a',seq:null,values};
+    let item=inspectCount(row,server,draft);
+    assert.equal(item.values.written_choi_no,6);
+    assert.equal(item.values.written_han_yes,23);
+    assert.equal(values.written_choi_no,'');
+    assert.equal(inspectCount(row,{...server,counts:values}).values.written_kim_no,'');
+    assert.equal(inspectCount(row,server,{...draft,basis:'old'}).values.written_kim_no,'');
+    const edit=(key,value)=>{ item=inspectCount(row,server,{basis:'a',seq:null,...editApprovalField(item,key,value)}); };
+    for (const {id} of candidates) edit('onsite_'+id+'_no','3');
+    assert.equal(item.approval.progress,3);
+    assert.equal(Object.keys(item.submission.counts).length,26);
+    assert.equal(item.submission.counts.onsite_kim_yes,22);
+    edit('written_delegate_returned','28');
+    assert.equal(item.values.written_choi_no,4);
+    assert.equal(item.values.written_han_yes,21);
+    assert.equal(item.values.written_kim_no,1);
+    assert.equal(item.values.onsite_choi_yes,22);
+    assert.ok(!item.submission);
+    edit('written_delegate_returned','30');
+    edit('onsite_choi_abstain','');
+    assert.ok(!item.submission);
+    edit('onsite_choi_abstain','2');
+    assert.equal(item.submission.counts.onsite_choi_yes,20);
+});
 
 test('one shared delegate sheet, two independent rows and separate auditor quantities',()=>{
     assert.equal(jointAgenda(25,row.agenda),true);
