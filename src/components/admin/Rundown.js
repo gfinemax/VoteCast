@@ -75,6 +75,9 @@ export default function Rundown({ meeting, rows, selected, work, live, connected
         const Icon = material ? FileText : icons[key] || Megaphone;
         const active = row.id === live?.id;
         const prepared = selected?.id===row.id;
+        const attachment = row.custom && row.kind==='slides';
+        const status = active ? <span className="vc-live-tag">{connected?'● LIVE':'선택됨'}</span>
+            : prepared ? <span className="ml-auto shrink-0 text-xs text-blue-700">준비</span> : null;
         const open = isChild && (expanded[isChild.id] ?? (current===isChild.id || live?.agendaId===isChild.id));
         return <div key={row.id}>
             {isGroup && <div className={'vc-group '+(current===item.id?'vc-selected':'')}>
@@ -91,13 +94,18 @@ export default function Rundown({ meeting, rows, selected, work, live, connected
                 </button>
             </div>}
             {(!isChild || open) && <div className={'vc-cue '+(material?'vc-material ':'')+(isChild || row.report?'vc-child ':'')+(active?'vc-current':prepared?'vc-selected':past.has(row.report?.id)?'vc-past':'')}>
-                <button className="flex min-w-0 flex-1 items-center gap-2.5 text-left" onClick={()=>choose(row)} aria-pressed={prepared} title={row.label}>
-                    {row.kind==='result' && !item?.vote_snapshot ? <Lock size={15}/> : <Icon size={16}/>}
-                    <span className={row.report || material?'break-keep [overflow-wrap:anywhere]':'truncate'}>{reportTitle?'보고 제목':row.label}</span>
-                    {row.custom && row.kind==='slides' && <span className="shrink-0 text-xs tabular-nums">{pageRangeLabel(row.page || 1,row.endPage)}</span>}
-                    {active ? <span className="vc-live-tag">{connected?'● LIVE':'선택됨'}</span>
-                        : prepared ? <span className="ml-auto shrink-0 text-xs text-blue-700">준비</span>
-                        : null}
+                <button className={'flex min-w-0 flex-1 text-left '+(attachment?'flex-col gap-1':'items-center gap-2.5')} onClick={()=>choose(row)} aria-pressed={prepared} title={row.label}>
+                    {attachment ? <>
+                        <span className="line-clamp-2 break-keep [overflow-wrap:anywhere]">{row.label}</span>
+                        <span className="flex flex-wrap items-center gap-1 text-xs tabular-nums">
+                            <span className="inline-flex items-center gap-1 whitespace-nowrap"><Icon size={14}/>{pageRangeLabel(row.page || 1,row.endPage)}</span>
+                            {status}
+                        </span>
+                    </> : <>
+                        {row.kind==='result' && !item?.vote_snapshot ? <Lock size={15}/> : <Icon size={16}/>}
+                        <span className={row.report?'break-keep [overflow-wrap:anywhere]':'truncate'}>{reportTitle?'보고 제목':row.label}</span>
+                        {status}
+                    </>}
                 </button>
                 {row.custom && <button aria-label="자료 편집" title="자료 편집" disabled={moving} className="p-1 text-slate-500" onClick={()=>edit(row)}><Pencil size={14}/></button>}
                 {material && files.length>1 && <div className="vc-row w-full justify-end pb-1 text-xs text-slate-500">
