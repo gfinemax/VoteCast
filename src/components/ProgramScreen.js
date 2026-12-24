@@ -52,6 +52,15 @@ function Video({ program, audience, preview, onMedia }) {
     </>;
 }
 
+// Keep the quoted agenda and decision clause together when they fit on one line.
+// Leave the published text, including explicit line breaks, unchanged.
+function ResultDeclaration({text}) {
+    const parts = text.split(/(^"[^\r\n]+?"은(?= (?:서면결의서|우편투표)를 포함한)|출석 인원의 [^\r\n.]+)/g);
+    return <p className="w-full min-w-0 text-balance break-keep [overflow-wrap:anywhere]">
+        {parts.map((part,i) => i % 2 ? <span key={i} className="inline-block max-w-full">{part}</span> : part)}
+    </p>;
+}
+
 function Result({ program: p }) {
     const body = useRef(null);
     useEffect(() => {
@@ -67,9 +76,9 @@ function Result({ program: p }) {
     }, [p.body]);
     return <div className="flex h-full w-full flex-col items-center gap-[1.6cqw] bg-slate-50 p-[3cqw] text-center text-slate-950">
         <p className="rounded-full bg-slate-900 px-[2cqw] py-[0.4cqw] text-[1.7cqw] font-bold text-white">투표 결과 보고</p>
-        <h1 className="text-[3.4cqw] leading-tight font-black">{p.title}</h1>
-        <div ref={body} className="grid min-h-0 w-full flex-1 place-items-center overflow-hidden rounded-[1cqw] border border-slate-300 bg-white px-[3cqw] text-[3.1cqw] leading-snug whitespace-pre-wrap break-words">
-            <p>{p.body}</p>
+        <h1 className="max-w-full text-balance break-keep [overflow-wrap:anywhere] text-[3.4cqw] leading-tight font-black">{p.title}</h1>
+        <div ref={body} className="grid min-h-0 w-full flex-1 place-items-center overflow-hidden rounded-[1cqw] border border-slate-300 bg-white px-[3cqw] text-[3.1cqw] leading-snug whitespace-pre-wrap">
+            <ResultDeclaration text={p.body ?? ''}/>
         </div>
         <div className="grid w-full grid-cols-4 gap-[1cqw]">
             {['찬성','반대','기권 / 무효','총 참석'].map((label,i) => <div key={label} className={'rounded-[1cqw] py-[.7cqw] font-bold '+ ['text-blue-800 bg-blue-50','text-rose-700 bg-rose-50','bg-slate-200','bg-slate-100'][i]}>
