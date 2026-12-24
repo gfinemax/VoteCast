@@ -71,7 +71,7 @@
 .cs-row small {color: #50627a; font-size: 13px}
 .cs-sum b {color: #1551ab}
 .cs-numbers {display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 6px}
-.cs-numbers label {display: grid; gap: 6px; text-align: center; font-size: 13px; min-width: 0; color: #4c617e}
+.cs-numbers label,.cs-balance {display: grid; gap: 6px; text-align: center; font-size: 13px; min-width: 0; color: #4c617e}
 .cs-numbers .cs-auto {display:inline-block; margin-left:3px; padding:0 3px; border-radius:4px; background:#dbeafe; color:#164788; font-size:11px; font-weight:600}
 .cs-numbers b {font-size: 17px; color: #182c4b}
 .count-sheet .cs-numbers input {
@@ -83,13 +83,26 @@
 .cs-written,.cs-onsite {padding:9px 10px;border-radius:8px}
 .cs-written {background:#edf4ff;color:#154da2}
 .cs-onsite {background:#eaf8f3;color:#046347}
-.cs-written .cs-numbers {grid-template-columns:repeat(4,minmax(0,1fr))}
+.cs-regular {min-width:0}
+.cs-regular .cs-three {grid-template-columns:repeat(3,minmax(0,1fr))}
+.cs-regular .cs-five {grid-template-columns:repeat(4,minmax(0,1fr)) minmax(96px,1.25fr)}
+.cs-balance output {display:grid; place-items:center; min-height:44px; border-radius:7px; background:#ffffff90; color:#164788; font-size:17px; font-weight:700}
+.cs-onsite .cs-balance output {color:#046347}
+.cs-breakdown {display:flex; align-items:center; justify-content:flex-end; gap:6px; margin-top:5px}
+.cs-breakdown button {padding:4px 7px; font-size:13px; background:transparent; border-color:transparent}
+.cs-breakdown .cs-numbers {grid-template-columns:auto}
+.cs-breakdown label {grid-template-columns:auto 80px; align-items:center}
+@container (max-width:510px) {
+    .cs-regular .cs-five {grid-template-columns:repeat(6,minmax(0,1fr))}
+    .cs-five > * {grid-column:span 2}
+    .cs-five > label:nth-child(-n+2) {grid-column:span 3}
+}
 .cs-subtotal {display:flex;justify-content:space-between;flex-wrap:wrap;gap:5px;margin-bottom:5px;font-size:14px}
 .cs-subtotal span {color:#943908;font-weight:650}
 .cs-subtotal [data-match=true] {color:#056144}
 .cs-separated input {background:white}
 @container (max-width: 980px) {
-    .cs-separated {grid-column:1/-1;grid-row:2}
+    .cs-separated,.cs-row > .cs-regular {grid-column:1/-1;grid-row:2}
     .cs-separated .cs-numbers {grid-row:auto}
 }
 .cs-state {display: flex; flex-wrap: wrap; align-items: center; gap: 3px; color: var(--accent)}

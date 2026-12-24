@@ -34,7 +34,8 @@ test('independent written and onsite checks never offset each other or turn blan
     assert.equal(check({writtenInvalid:'0',writtenAbstain:2}).writtenDiff,0);
     assert.equal(check({writtenNo:4,no:9}).diff,0);
     assert.match(check({writtenNo:4,no:9}).issue,/서면 1표 부족/);
-    assert.match(check({writtenNo:6}).issue,/서면 1표 초과/);
+    assert.match(check({writtenNo:6}).issue,/서면 무효표 수 초과/);
+    assert.match(check({writtenNo:6,writtenInvalid:1,writtenAbstain:1}).issue,/서면 1표 초과/);
     assert.equal(check({writtenNo:4,no:9}).submission,false);
     assert.equal(check({writtenNo:'-1'}).submission,false);
     const saved=inspect({...change,counts:check().submission.counts});
@@ -49,76 +50,96 @@ function enter(item,key,value) {
     return inspectCount(item.row,item.server,JSON.parse(JSON.stringify(next)),[]);
 }
 
-test('regular written and onsite balances advance independently and serialize to the existing sheet',()=>{
-    let item=enter(inspect(separated),'writtenYes','2');
-    assert.equal(item.values.writtenNo,28);
-    item=enter(item,'writtenYes','25');
-    assert.equal(item.values.writtenNo,5);
-    assert.equal(item.values.writtenInvalid,0);
-    assert.equal(item.values.yes,undefined);
+test('regular ballots require both yes and no and calculate independent combined remainders',()=>{
+    let item=enter(inspect(separated),'writtenYes','25');
+    assert.equal(item.values.writtenNo,undefined);
+    assert.equal(item.writtenOther,null);
+    assert.equal(item.writtenDiff,null);
     item=enter(item,'writtenNo','3');
-    assert.equal(item.values.writtenInvalid,2);
-    item=enter(item,'writtenInvalid','1');
-    assert.equal(item.values.writtenAbstain,1);
-    assert.deepEqual(item.autoKeys,['writtenAbstain']);
-    item=enter(item,'yes','15');
-    assert.equal(item.values.no,7);
+    assert.equal(item.writtenOther,2);
+    assert.equal(item.values.writtenInvalid,0);
+    assert.equal(item.values.writtenAbstain,2);
     item=enter(item,'no','4');
-    assert.equal(item.values.invalid,3);
-    item=enter(item,'invalid','2');
-    assert.equal(item.values.onsiteAbstain,1);
+    assert.equal(item.values.yes,undefined);
+    assert.equal(item.onsiteDiff,null);
+    item=enter(item,'yes','15');
+    assert.equal(item.values.abstain,3);
+    assert.equal(item.values.invalid,0);
     assert.equal(item.values.issued,undefined);
     assert.equal(item.values.returned,undefined);
     assert.ok(!item.submission);
     item=enter(enter(item,'issued','22'),'returned','21');
     assert.ok(!item.submission);
     item=enter(item,'returned','22');
+    assert.deepEqual(item.submission.counts,{writtenYes:25,writtenNo:3,writtenInvalid:0,writtenAbstain:2,
+        issued:22,returned:22,yes:15,no:4,invalid:0,abstain:3});
+    item=enter(enter(item,'writtenInvalid','1'),'invalid','2');
+    assert.equal(item.writtenOther,2);
+    assert.equal(item.values.abstain,3);
     assert.deepEqual(item.submission.counts,{writtenYes:25,writtenNo:3,writtenInvalid:1,writtenAbstain:1,
         issued:22,returned:22,yes:15,no:4,invalid:2,abstain:3});
     const saved=inspect({...separated,counts:item.submission.counts});
-    assert.deepEqual(saved.autoKeys,[]);
-    assert.equal(saved.values.onsiteAbstain,1);
     assert.deepEqual(saved.decision.vote_snapshot.votes,{yes:40,no:7,abstain:5});
-    const corrected=enter(saved,'yes','16');
+    assert.equal(saved.decision.vote_snapshot.writtenInvalid,1);
+    assert.equal(saved.decision.vote_snapshot.sheet.invalid,2);
+    const corrected=enter(enter(saved,'yes','16'),'writtenYes','24');
     assert.equal(corrected.values.no,4);
-    assert.equal(corrected.onsiteDiff,1);
-    assert.ok(!corrected.submission);
+    assert.equal(corrected.values.writtenNo,3);
+    assert.equal(corrected.submission.counts.abstain,2);
+    assert.equal(corrected.submission.counts.invalid,2);
+    assert.equal(corrected.submission.counts.writtenInvalid,1);
+    assert.equal(corrected.submission.counts.writtenAbstain,2);
 });
 
-test('cleared fields block submission, excess never creates negative votes, and manual zeros survive edits',()=>{
-    let item=enter(inspect(separated),'writtenYes','31');
-    assert.equal(item.values.writtenNo,0);
-    assert.equal(item.writtenDiff,1);
-    item=enter(item,'writtenYes','');
-    assert.equal(item.writtenDiff,null);
+test('excess invalid votes, blank choices and totals above attendance block submission',()=>{
+    const values={writtenYes:25,writtenNo:3,writtenInvalid:1,writtenAbstain:1,
+        issued:22,returned:22,yes:18,no:2,invalid:1,abstain:2};
+    const saved=inspect({...separated,counts:values});
+    for (const key of ['yes','no','writtenYes','writtenNo']) {
+        const item=enter(saved,key,'');
+        assert.ok(!item.submission);
+        assert.equal(key.startsWith('written')?item.writtenOther:item.onsiteDiff,null);
+    }
+    for (const key of ['invalid','writtenInvalid']) {
+        const item=enter(saved,key,'3');
+        assert.ok(!item.submission);
+        assert.match(item.issue,/무효/);
+        assert.equal(item.writtenOther,2);
+        assert.equal(item.values.abstain,2);
+        assert.ok(enter(item,key,'0').submission);
+    }
+    assert.ok(!enter(saved,'writtenNo','6').submission);
+    assert.ok(!enter(saved,'yes','23').submission);
+    assert.ok(!enter(saved,'writtenYes','27').submission);
+    const allYes=enter(enter(enter(saved,'writtenInvalid','0'),'writtenNo','0'),'writtenYes','30');
+    assert.equal(allYes.writtenOther,0);
+    assert.ok(allYes.submission);
+});
+
+test('legacy drafts keep explicit totals but require re-entry of old automatic opposition counts',()=>{
+    const old={...draft,values:{writtenYes:'25',writtenNo:5,writtenInvalid:0,writtenAbstain:0,
+        issued:22,returned:22,yes:18,no:2,invalid:1,onsiteAbstain:1,abstain:0},autoKeys:['writtenNo']};
+    const item=inspect(separated,old);
     assert.equal(item.values.writtenNo,'');
-    item=enter(enter(item,'writtenYes','25'),'writtenNo','0');
-    item=enter(item,'writtenYes','24');
-    assert.equal(item.values.writtenNo,'0');
-    assert.equal(item.values.writtenInvalid,6);
-    item=enter(enter(item,'writtenInvalid','1'),'writtenAbstain','4');
-    assert.equal(item.writtenDiff,-1);
-    item=enter(enter(enter(item,'issued','22'),'returned','22'),'yes','22');
-    assert.equal(item.onsiteDiff,0);
+    assert.equal(item.writtenOther,null);
+    assert.equal(item.values.abstain,2);
     assert.ok(!item.submission);
-    item=enter(item,'writtenAbstain','5');
-    assert.ok(item.submission);
-    item=enter(item,'invalid','');
-    assert.equal(item.onsiteDiff,null);
-    assert.ok(!item.submission);
+    const next=enter(item,'writtenNo','3');
+    assert.equal(next.submission.counts.writtenAbstain,2);
+    assert.equal(next.submission.counts.invalid,1);
+    assert.equal(enter(next,'yes','17').values.abstain,3);
+    assert.equal(inspect(separated,{...old,autoKeys:['no']}).values.no,'');
 });
 
-test('legacy drafts, named written votes and election sheets keep their own counting rules',()=>{
-    const old=inspect(separated,{...draft,values:{writtenYes:'25',writtenAbstain:0}});
-    assert.equal(enter(enter(old,'writtenNo','3'),'writtenInvalid','1').values.writtenAbstain,1);
-    const named=enter(inspect({counts:null}),'yes','31');
-    assert.equal(named.values.no,3);
+test('named written votes, election sheets and combined ballot boxes keep their own rules',()=>{
+    const named=enter(enter(inspect({counts:null}),'yes','31'),'no','1');
+    assert.equal(named.values.abstain,2);
     assert.equal(named.values.writtenNo,undefined);
     assert.deepEqual(named.fixed,stats.fixed);
     for (const other of [{...row,isElection:true},{...row,agenda:{...row.agenda,secret_ballot:true}}]) {
-        const item=enter(inspectCount(other,{...server,counts:null},null,[other.agenda]),'yes','31');
-        assert.equal(item.values.no,undefined);
-        assert.deepEqual(item.autoKeys,[]);
+        const item=enter(enter(inspectCount(other,{...server,counts:null},null,[other.agenda]),'yes','31'),'no','1');
+        assert.equal(item.values.abstain,undefined);
+        assert.equal(item.values.invalid,undefined);
     }
 });
 
