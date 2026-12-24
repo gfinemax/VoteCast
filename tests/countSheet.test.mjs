@@ -50,12 +50,14 @@ function enter(item,key,value,papers=false) {
     return inspectCount(item.row,item.server,JSON.parse(JSON.stringify(next)),[],null,papers);
 }
 
-test('regular ballots require both yes and no and calculate independent combined remainders',()=>{
+test('written auto-fill and manual onsite votes calculate independent combined remainders',()=>{
     let item=enter(inspect(separated),'writtenYes','25');
-    assert.equal(item.values.writtenNo,undefined);
-    assert.equal(item.writtenOther,null);
-    assert.equal(item.writtenDiff,null);
+    assert.equal(item.values.writtenNo,5);
+    assert.equal(item.writtenOther,0);
+    assert.equal(item.writtenDiff,0);
+    assert.equal(item.automatic.writtenNo,true);
     item=enter(item,'writtenNo','3');
+    assert.equal(item.automatic.writtenNo,undefined);
     assert.equal(item.writtenOther,2);
     assert.equal(item.values.writtenInvalid,0);
     assert.equal(item.values.writtenAbstain,2);
@@ -96,6 +98,74 @@ test('regular ballots require both yes and no and calculate independent combined
     assert.equal(corrected.submission.counts.invalid,2);
     assert.equal(corrected.submission.counts.writtenInvalid,1);
     assert.equal(corrected.submission.counts.writtenAbstain,2);
+});
+
+test('onsite opposition follows the vote count until manually edited, including a zero override',()=>{
+    let item=enter(inspect(separated),'yes','2');
+    assert.equal(Number(item.values.no),20);
+    item=enter(item,'yes','21');
+    assert.equal(Number(item.values.no),1);
+    assert.equal(item.values.abstain,0);
+    item=enter(item,'returned','21');
+    assert.equal(Number(item.values.no),0);
+    assert.ok(!item.submission);
+    item=enter(item,'returned','22');
+    assert.equal(Number(item.values.no),1);
+    item=enter(item,'no','0');
+    assert.equal(item.values.abstain,1);
+    item=enter(item,'yes','20');
+    assert.equal(item.values.no,'0');
+    assert.equal(item.values.abstain,2);
+    item=enter(item,'returned','21');
+    assert.equal(item.values.no,'0');
+    assert.equal(item.values.abstain,1);
+    item=enter(item,'yes','');
+    assert.equal(item.onsiteDiff,null);
+    assert.ok(!item.submission);
+});
+
+test('automatic opposition reserves invalid ballots and never supplies an affirmative vote',()=>{
+    let item=inspect(separated);
+    assert.equal(item.values.yes,undefined);
+    assert.equal(item.values.writtenYes,undefined);
+    assert.ok(!item.submission);
+    item=enter(enter(item,'yes','21'),'writtenYes','25');
+    assert.deepEqual(item.submission.counts,{issued:22,returned:22,yes:21,no:1,invalid:0,abstain:0,
+        writtenYes:25,writtenNo:5,writtenInvalid:0,writtenAbstain:0});
+    item=enter(enter(item,'invalid','1'),'writtenInvalid','2');
+    assert.deepEqual(item.submission.counts,{issued:22,returned:22,yes:21,no:0,invalid:1,abstain:1,
+        writtenYes:25,writtenNo:3,writtenInvalid:2,writtenAbstain:0});
+    item=enter(enter(item,'writtenNo','0'),'writtenYes','24');
+    assert.equal(item.values.writtenNo,'0');
+    assert.equal(item.writtenOther,6);
+    assert.equal(item.submission.counts.writtenAbstain,4);
+    assert.ok(!enter(item,'writtenYes','31').submission);
+    assert.ok(!enter(item,'yes','23').submission);
+    assert.ok(!enter(item,'yes','').submission);
+    assert.ok(!enter(item,'writtenNo','').submission);
+    const cleared=enter(item,'no','');
+    assert.equal(cleared.values.no,'');
+    assert.ok(!cleared.submission);
+    assert.equal(enter(cleared,'yes','19').values.no,2);
+});
+
+test('only active regular entry drafts can fill a missing opposition count',()=>{
+    const old={...draft,values:{issued:22,returned:22,yes:'21',invalid:0,writtenYes:'25',writtenInvalid:0}};
+    const source={...server,...separated};
+    const restored=inspectCount(row,source,old,[],null,false);
+    assert.equal(restored.values.no,1);
+    assert.equal(restored.values.writtenNo,5);
+    assert.equal(old.values.no,undefined);
+    assert.ok(!inspect(separated,old).submission);
+    assert.ok(!inspectCount(row,source,{...old,basis:'old'},[],null,false).submission);
+    const manual=enter(restored,'no','0');
+    assert.equal(manual.values.abstain,1);
+    const submitted=inspect({...separated,counts:manual.submission.counts});
+    assert.deepEqual(submitted.automatic,{});
+    assert.equal(enter(submitted,'yes','20').values.no,0);
+    const candidate={...row,isElection:true,type:'election'};
+    const election=enter(inspectCount(candidate,{...server,counts:null},null,[candidate.agenda]),'yes','21');
+    assert.equal(election.values.no,undefined);
 });
 
 test('only election and ratification rows use packet counts, with mail included once in a secret election',()=>{

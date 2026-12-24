@@ -104,7 +104,9 @@ function CountRow({item,papers,editable,review,busy,change,save,show,decide,disc
                 <span>{basisLabel}</span>
                 <output aria-label={row.title+' '+basisLabel}>{values.issued ?? '—'}</output>
             </div> : <label key={key}>
-            <span>{contest && key==='yes'?'득표':contest && key==='no'?'미선택':label}</span>
+            <span>{contest && key==='yes'?'득표':contest && key==='no'?'미선택':label}
+                {input && item.automatic[key] && values[key]!=='' && <small className="cs-auto">자동</small>}
+            </span>
             {input ? <input aria-label={row.title+' '+prefix+label} inputMode="numeric" autoComplete="off" enterKeyHint="next"
                 disabled={!!stale || busy} value={values[key] ?? ''} maxLength={8}
                 onFocus={e=>e.target.select()}
@@ -183,12 +185,12 @@ function CountRow({item,papers,editable,review,busy,change,save,show,decide,disc
                 {stale ? <button disabled={busy || disconnected || server.revision!==row.agenda.vote_revision}
                     onClick={()=>{
                         if (server.counts && !server.rehearsal && !confirm('최근 제출된 표수가 있습니다. 이 탭의 입력값으로 다시 검산할까요?')) return;
-                        change(item,{values,autoReturned:item.autoReturned});
+                        change(item,{values,automatic:item.automatic,autoReturned:item.autoReturned});
                     }}>입력값 유지·재검산</button> :
                     <button disabled={busy || disconnected || !submission} onClick={()=>save('submit',{[row.id]:submission})}>제출</button>}
                 <button disabled={busy} onClick={()=>change(item,null)}>되돌리기</button></div>}
             {input && server.rehearsal && !hasDraft && !server.chairSubmitted && server.counts &&
-                <button disabled={busy || disconnected} onClick={()=>change(item,{values,autoReturned:item.autoReturned})}>{server.needsRecheck?'입력값 유지·재검산':'기존 표수로 다시 입력'}</button>}
+                <button disabled={busy || disconnected} onClick={()=>change(item,{values,automatic:item.automatic,autoReturned:item.autoReturned})}>{server.needsRecheck?'입력값 유지·재검산':'기존 표수로 다시 입력'}</button>}
             {review && (frozen || server.matched || (server.chairSubmitted && !hasDraft)) &&
                 <button className={frozen?'':'cs-primary'} disabled={busy || disconnected || (!frozen && !decision)}
                     onClick={()=>server.chairSubmitted && !frozen ? setReviewing(true) : decide(item)}>
@@ -287,7 +289,7 @@ export default function CountGrid({board,audit,ballotErrors,getHistory,save,busy
         </div>
         {!board.active && <p role="alert">권한이 변경된 담당자가 있습니다. 관리자가 계정을 다시 배정해 주세요.</p>}
         {editable && <p>투표수는 현장 참석자 수를 기본으로 채웁니다. {papers && '제6호는 선거용지, 제7호는 추인용지 배부 기록을 사용합니다. '}실제 투표수와 다르면 수정하고 차이를 확인하세요.</p>}
-        {editable && visible.some(i=>i.regular) && <p>일반 안건은 <b>찬성·반대</b>를 입력하면 <b>기권·무효</b>가 자동 계산됩니다. 무효표가 있으면 <b>+ 무효표 입력</b>을 눌러 그중 무효표 수를 기록하세요.</p>}
+        {editable && visible.some(i=>i.regular) && <p>일반 안건은 <b>찬성</b>을 입력하면 남은 표가 <b>반대</b>에 자동으로 채워집니다. 실제 반대 표수로 수정하면 나머지는 <b>기권·무효</b>로 계산됩니다. 무효표는 <b>+ 무효표 입력</b>에서 기록하고 제출 전 원본과 대조하세요.</p>}
         {visible.some(i=>i.aggregate) && <p><b>무기명 서면결의</b>와 현장 표는 각각 집계합니다. 현장에는 서면표를 제외하세요.</p>}
         {editable && <p>{solo?'위원장이 표수를 입력하고 제출한 뒤, 옆 위원과 원본을 대조해 현장 검산을 진행하세요.':'두 위원이 각자 원본을 보고 입력합니다.'} Enter로 다음 칸에 이동하세요. 표가 없는 칸에는 0을 입력하세요.
             {Object.keys(drafts).length>0 && <b> 이 탭에 임시 저장 {Object.keys(drafts).length}건{!sampleCounts && ' · 제출 전까지 다른 기기에 반영되지 않습니다.'}</b>}</p>}

@@ -74,26 +74,35 @@ function remainder(target,yes,no) {
         ? Math.max(0,target-Number(yes)-Number(no)) : null;
 }
 
-function onsiteRemainder(values) {
-    return numeric(values.returned) ? remainder(Number(values.returned),values.yes,values.no) ?? '' : '';
+// Work on a draft only. A recorded invalid vote cannot also be opposition.
+// The RPC includes invalid ballots in onsite abstentions but not written ones.
+function balanceVotes(values,stats,written,automatic) {
+    const target=written ? stats.fixedAttendanceCount : numeric(values.returned) ? Number(values.returned) : null;
+    const yes=written ? 'writtenYes' : 'yes';
+    const no=written ? 'writtenNo' : 'no';
+    const invalid=written ? 'writtenInvalid' : 'invalid';
+    values[invalid] ??= 0;
+    if (automatic[no]) values[no]=remainder(target,values[yes],values[invalid]) ?? '';
+    const rest=remainder(target,values[yes],values[no]);
+    if (written) {
+        values.writtenAbstain=rest==null || !numeric(values[invalid])
+            ? '' : Math.max(0,rest-Number(values[invalid]));
+    } else {
+        values.abstain=rest ?? '';
+    }
 }
 
-// Written abstentions exclude invalid votes in the RPC. Onsite abstentions
-// include them. Keep both formats intact and never infer the opposition count.
 export function editCountField(item,key,value) {
-    const {stats,aggregate,regular}=item;
     const values={...item.values,[key]:value};
-    if (aggregate && ['writtenYes','writtenNo','writtenInvalid'].includes(key)) {
-        const rest=remainder(stats.fixedAttendanceCount,values.writtenYes,values.writtenNo);
-        values.writtenInvalid ??= 0;
-        values.writtenAbstain=rest==null || !numeric(values.writtenInvalid)
-            ? '' : Math.max(0,rest-Number(values.writtenInvalid));
+    const automatic={...item.automatic};
+    const written=item.aggregate && ['writtenYes','writtenNo','writtenInvalid'].includes(key);
+    if (written || (item.regular && ['returned','yes','no','invalid'].includes(key))) {
+        const no=written ? 'writtenNo' : 'no';
+        if (key===no) delete automatic[no];
+        if (key===(written?'writtenYes':'yes') && (values[no]==null || values[no]==='')) automatic[no]=true;
+        balanceVotes(values,item.stats,written,automatic);
     }
-    if (regular && ['returned','yes','no','invalid'].includes(key)) {
-        values.invalid ??= 0;
-        values.abstain=onsiteRemainder(values);
-    }
-    return {values,autoReturned:key!=='returned' && item.autoReturned};
+    return {values,automatic,autoReturned:key!=='returned' && item.autoReturned};
 }
 
 export function writtenBreakdown(snapshot) {
@@ -122,6 +131,7 @@ export function inspectCount(row, server, draft, elections, sourceError, papers)
         : agenda.secret_ballot ? '통합 대상' : isElection ? '현장 선거인' : '현장 참석자';
     const liveEntry=!frozen && !stale && (draft ? papers!==undefined : !server.counts);
     const values = regular || liveEntry ? {...raw} : raw;
+    const automatic=regular && !frozen ? {...draft?.automatic} : {};
     const autoReturned=draft?.autoReturned ?? (raw.returned==null || raw.returned==='');
     // Recover the old four-field draft without treating an auto-filled
     // opposition count as an explicit entry in the new form.
@@ -139,10 +149,15 @@ export function inspectCount(row, server, draft, elections, sourceError, papers)
     }
     if (liveEntry) {
         values.issued=reference?.issued ?? stats.onsite;
-        if (autoReturned) {
-            values.returned=values.issued;
-            if (regular && raw.returned!==values.returned && numeric(values.yes) && numeric(values.no))
-                values.abstain=onsiteRemainder(values);
+        if (autoReturned) values.returned=values.issued;
+        if (regular && draft) {
+            // Continue a partially typed pre-upgrade draft. An explicitly
+            // cleared field is an empty string, not a missing value.
+            if (numeric(raw.yes) && raw.no==null) automatic.no=true;
+            if (aggregate && numeric(raw.writtenYes) && raw.writtenNo==null) automatic.writtenNo=true;
+            if (automatic.no || (autoReturned && raw.returned!==values.returned && numeric(values.yes) && numeric(values.no)))
+                balanceVotes(values,stats,false,automatic);
+            if (aggregate && automatic.writtenNo) balanceVotes(values,stats,true,automatic);
         }
     }
     if (aggregate && numeric(raw.writtenInvalid) && raw.writtenAbstain==null) values.writtenAbstain=0;
@@ -206,5 +221,5 @@ export function inspectCount(row, server, draft, elections, sourceError, papers)
                 totalMembers:stats.totalMembers, writtenInvalid, declaration,
                 result:contest?'PENDING':passed?'PASSED':'FAILED',resultLabel,resultReason:'',timestamp:new Date().toISOString() } };
     }
-    return {row,server,stats,fixed,total,values,autoReturned,basisLabel,reference,countWarning,writtenOther,regular,aggregate,writtenDiff,onsiteDiff,votes,diff,status,issue,stale,submission,decision,resultLabel,contest};
+    return {row,server,stats,fixed,total,values,automatic,autoReturned,basisLabel,reference,countWarning,writtenOther,regular,aggregate,writtenDiff,onsiteDiff,votes,diff,status,issue,stale,submission,decision,resultLabel,contest};
 }
