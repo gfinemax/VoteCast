@@ -1,3 +1,5 @@
+import { ratificationAgenda, usesPaperDesk } from './paperIssue.js';
+
 // Cues are private planning data. A program is a detached copy of one cue at publication.
 export function meetingGroups(agendas) {
     const groups = [];
@@ -84,6 +86,25 @@ export function pastReportIds(rows, liveId) {
         if (row.report && row.report.id !== rows[index].report?.id) past.add(row.report.id);
     }
     return past;
+}
+
+// Sidebar only. Keep the flat cue sequence for preview, publication and next/previous.
+export function groupDecisionRows(meetingId, rows) {
+    if (!usesPaperDesk(meetingId)) return rows;
+    const anchors = new Set(rows.filter(row=>!row.custom && ratificationAgenda(row.agenda?.id)).map(row=>row.id));
+    if (!anchors.size) return rows;
+    const folder = { id:'ratification', label:'제7호 안건', children:[], count:0 };
+    const entries = [];
+    for (const row of rows) {
+        if (!anchors.has(row.custom ? row.after : row.id)) {
+            entries.push(row);
+            continue;
+        }
+        if (!folder.children.length) entries.push(folder);
+        if (!row.custom && row.kind==='slides') folder.count++;
+        folder.children.push(row);
+    }
+    return entries;
 }
 
 export function makeRundown(meeting, additions = []) {

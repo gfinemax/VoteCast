@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { Calculator, Check, ChevronDown, ChevronRight, ChevronUp, Coffee, FileText, Flag, Folder, FolderOpen, Gavel, ImageIcon, Lock, Megaphone, Mic, Monitor, Pencil, PlaySquare, Plus, Settings2, Users, Vote } from 'lucide-react';
 import Link from 'next/link';
-import { isDecisionMaterial, pageRangeLabel, pastReportIds } from '@/lib/broadcast';
+import { groupDecisionRows, isDecisionMaterial, pageRangeLabel, pastReportIds } from '@/lib/broadcast';
 
 const icons = { intro:Megaphone, open:Gavel, greet:Mic, vote:Vote, count:Monitor, result:Monitor, quorum:Users, break:Coffee,
     end:Flag, slides:Monitor, video:PlaySquare, image:ImageIcon };
@@ -61,6 +61,25 @@ export default function Rundown({ meeting, rows, selected, work, live, connected
                 {rows.filter(child=>child.report?.id===id).map(renderRow)}
                 {addButton(row)}
             </>}
+        </div>;
+    }
+    function renderFolder({id,label,children,count}) {
+        const open = !folded[id];
+        const active = !open && children.some(row=>row.id===live?.id);
+        const prepared = !open && children.some(row=>row.id===selected?.id);
+        return <div key={id}>
+            <div className={'vc-group '+(active?'vc-current':prepared?'vc-selected':'')}>
+                <button className="vc-row w-full text-left" aria-expanded={open}
+                    onClick={()=>setFolded({...folded,[id]:open})}>
+                    {open?<FolderOpen size={17}/>:<Folder size={17}/>}
+                    <span className="font-semibold">{label}</span>
+                    <span className="mr-auto text-xs text-slate-500">{count}건</span>
+                    {active ? <span className="vc-live-tag">{connected?'● LIVE':'선택됨'}</span>
+                        : prepared && <span className="text-xs text-blue-700">준비</span>}
+                    <span className="p-1">{open?<ChevronDown size={15}/>:<ChevronRight size={15}/>}</span>
+                </button>
+            </div>
+            {open && <div className="ml-3 border-l border-slate-200">{children.map(renderRow)}</div>}
         </div>;
     }
     function renderRow(row) {
@@ -132,6 +151,7 @@ export default function Rundown({ meeting, rows, selected, work, live, connected
                 const heading = reports ? '보고안건' : section==='decisions' ? '의결안건' : null;
                 const items = reports ? meeting?.report_items || [] : meeting?.items || [];
                 if (!meeting || (!heading && !group.length)) return null;
+                const entries = section==='decisions' ? groupDecisionRows(meeting.id,group) : group;
                 return <div key={section}>
                     {heading && <div className="vc-row mt-1 rounded-md bg-slate-100 px-2 py-1 font-bold text-slate-700">
                         <button className="vc-row flex-1 py-2" aria-expanded={!folded[section]}
@@ -143,7 +163,8 @@ export default function Rundown({ meeting, rows, selected, work, live, connected
                         <button className="rounded px-2 py-1 text-xs text-blue-700 hover:bg-blue-100" aria-label={heading+' 관리'}
                             onClick={reports?manageReports:manage}>관리</button>
                     </div>}
-                    {!folded[section] && group.map(row=>{
+                    {!folded[section] && entries.map(row=>{
+                        if (row.children) return renderFolder(row);
                         if (!row.report) return renderRow(row);
                         return !row.custom && row.kind==='notice' ? renderReport(row) : null;
                     })}

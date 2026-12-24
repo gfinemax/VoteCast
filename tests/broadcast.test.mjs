@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { copyReports, isCorrectionFor, liveSlides, makeRundown, materialCueId, meetingGroups, moveMaterial, normalizeMaterials, pageAllowed, pastReportIds, prepareProgram, presentationChoices, programSettings, publishedProgram, showsQuorumFooter } from '../src/lib/broadcast.js';
+import { copyReports, groupDecisionRows, isCorrectionFor, liveSlides, makeRundown, materialCueId, meetingGroups, moveMaterial, normalizeMaterials, pageAllowed, pastReportIds, prepareProgram, presentationChoices, programSettings, publishedProgram, showsQuorumFooter } from '../src/lib/broadcast.js';
 
 const meetings = () => meetingGroups([
     { id:1, type:'folder', title:'A', presentation_source:'master.pdf' },
@@ -20,6 +20,29 @@ test('the agenda sequence supports interludes and separate meeting and election 
     assert.equal(makeRundown(b).some(row=>row.agenda),false);
     a.items.shift();
     assert.equal(makeRundown(a,[cue]).filter(row=>row.id===cue.id).length,1);
+});
+
+test('agenda 7 groups fourteen decisions and their attachments in the sidebar only', () => {
+    const items = Array.from({length:16},(_,i)=>({id:31+i,type:'majority',title:'안건 '+i}));
+    const rows = makeRundown({id:25,items},[
+        {id:'pdf',kind:'slides',after:'25:32:slides',title:'자료'},
+        {id:'extra',kind:'notice',after:'25:45:result',title:'안내'}
+    ]).filter(row=>row.section==='decisions');
+    const ids = rows.map(row=>row.id);
+    const entries = groupDecisionRows(25,rows);
+    const index = entries.findIndex(entry=>entry.children);
+    const folder = entries[index];
+    assert.equal(entries[index-1].id,'25:31:result');
+    assert.equal(entries[index+1].id,'25:46:slides');
+    assert.equal(folder.label,'제7호 안건');
+    assert.equal(folder.count,14);
+    assert.equal(folder.children[0].id,'25:32:slides');
+    assert.equal(folder.children[1].id,'pdf');
+    assert.equal(folder.children.at(-1).id,'extra');
+    assert.deepEqual(entries.flatMap(entry=>entry.children || entry).map(row=>row.id),ids);
+    assert.deepEqual(rows.map(row=>row.id),ids);
+    assert.equal(groupDecisionRows(26,rows),rows);
+    assert.deepEqual(groupDecisionRows(25,[rows[0]]),[rows[0]]);
 });
 
 test('only opening, agenda slides and voting/counting notices show live quorum', () => {
