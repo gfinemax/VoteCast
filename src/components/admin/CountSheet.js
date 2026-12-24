@@ -4,7 +4,8 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { supabase } from '@/lib/supabase';
 import { getExcludedMemberIds, useStore } from '@/lib/store';
 import { buildTallyAudit } from '@/lib/tallyCalculations';
-import { duties, modes } from '@/lib/countSheet';
+import { getMeetingAdmissionStatus } from '@/lib/storeHelpers';
+import { attendanceMatches, duties, modes } from '@/lib/countSheet';
 import CountGrid from './CountGrid';
 import ChairAccountButton from './ChairAccountButton';
 
@@ -104,11 +105,16 @@ function Assignment({board,names,save,busy,directoryVersion,reloadDirectory}) {
 }
 
 export default function CountSheet({mid}) {
+    return <MeetingCountSheet key={mid} mid={mid}/>;
+}
+
+function MeetingCountSheet({mid}) {
     const {state,actions}=useStore();
     const {agendas,members,attendance,writtenVotes,mailElectionVotes,voteData,dataConnectionError}=state;
     const audit=useMemo(()=>buildTallyAudit({meetingId:mid,agendas,members,attendance,writtenVotes,mailElectionVotes,
         inactiveMemberIds:getExcludedMemberIds(voteData,mid,agendas)}),
     [mid,agendas,members,attendance,writtenVotes,mailElectionVotes,voteData]);
+    const admissionStatus=getMeetingAdmissionStatus(voteData,mid);
     const [board,setBoard]=useState(null);
     const [directoryVersion,setDirectoryVersion]=useState(0);
     const reloadDirectory=useCallback(()=>setDirectoryVersion(v=>v+1),[]);
@@ -116,6 +122,8 @@ export default function CountSheet({mid}) {
     const [sync,setSync]=useState('');
     const [notice,setNotice]=useState('');
     const [busy,setBusy]=useState(false);
+    const mismatch=board?.enabled && !attendanceMatches(audit,board);
+    const disconnected=!!sync || !!dataConnectionError || !!mismatch;
     const serial=useRef(0);
     const refresh=useCallback(async()=>{
         const id=++serial.current;
@@ -126,20 +134,30 @@ export default function CountSheet({mid}) {
             if (id===serial.current) setSync(e.message);
         }
     },[mid]);
+    const synchronize=useCallback(()=>Promise.all([refresh(),actions.refreshAttendance()]),[refresh,actions]);
     useEffect(()=>{
         if (busy) return;
         let timeout;
         let stopped=false;
         async function poll() {
-            if (!document.hidden) await refresh();
-            if (!stopped) timeout=setTimeout(poll,6000);
+            clearTimeout(timeout);
+            if (document.hidden || stopped) return;
+            await synchronize();
+            clearTimeout(timeout);
+            if (!stopped) timeout=setTimeout(poll,5000);
         }
         void poll();
-        window.addEventListener('online',refresh);
-        return ()=>{ stopped=true; clearTimeout(timeout);window.removeEventListener('online',refresh); };
-    },[refresh,busy]);
+        window.addEventListener('online',poll);
+        document.addEventListener('visibilitychange',poll);
+        return ()=>{
+            stopped=true;
+            clearTimeout(timeout);
+            window.removeEventListener('online',poll);
+            document.removeEventListener('visibilitychange',poll);
+        };
+    },[synchronize,busy,admissionStatus,attendance]);
     async function save(action,data) {
-        if (busy) return false;
+        if (busy || (action==='submit' && disconnected)) return false;
         serial.current++;
         setBusy(true);setError('');setNotice('');
         try {
@@ -152,7 +170,7 @@ export default function CountSheet({mid}) {
     }
     async function decide({row,decision},checks) {
         const a=row.agenda;
-        if (busy || dataConnectionError || sync) return;
+        if (busy || disconnected) return;
         if (row.frozen) {
             const message=a.title+' 확정을 취소하면 '+(board.mode==='solo'?'위원장이':'두 위원이')+' 다시 입력해야 합니다.';
             decision={id:a.id,vote_snapshot:null};
@@ -179,15 +197,19 @@ export default function CountSheet({mid}) {
     return <section className="count-sheet" aria-label="개표 집계 입력">
         <div className="cs-line">
             <h2>개표 집계 입력</h2>
-            <span>재적 {audit.activeMembers.length}명　직접 {stats.direct} · 대리 {stats.proxy} · 서면 {stats.written}</span>
-            <b>일반 출석 {stats.total}명　선거 참여 {stats.election}명</b>
+            <span>재적 {audit.activeMembers.length}명</span>
+            {!board?.enabled && <>
+                <span>직접 {stats.direct} · 대리 {stats.proxy} · 서면 {stats.written}</span>
+                <b>일반 출석 {stats.total}명　선거 참여 {stats.election}명</b>
+            </>}
             {state.role==='admin' && <a className="inline-flex items-center gap-2 rounded-lg border border-amber-400 bg-amber-50 px-3 py-2 font-bold text-amber-950 hover:bg-amber-100"
                 target="_blank" rel="noopener noreferrer" href={'/admin/rehearsal?meeting='+mid+'&role=chair'}>
                 <span className="rounded bg-amber-200 px-1.5 text-xs">리허설</span>선관위원장 체험 ↗
             </a>}
-            <button disabled={busy} onClick={()=>{reloadDirectory();refresh();}}>새로고침</button>
+            <button disabled={busy} onClick={()=>{reloadDirectory();void synchronize();}}>새로고침</button>
         </div>
         {(sync || dataConnectionError) && <p role="alert">{sync || dataConnectionError} {board?.enabled && '연결 상태를 확인하고 새로고침하세요.'}</p>}
+        {mismatch && !sync && !dataConnectionError && <p role="status">접수 인원과 개표 기준을 맞추고 있습니다. 일치할 때까지 제출과 확정을 잠시 중지합니다.</p>}
         {error && <p role="alert">{error}</p>}
         {notice && <p role="status">{notice}</p>}
         {!board && !sync && <p>검산 기록을 불러오는 중입니다.</p>}
@@ -195,6 +217,6 @@ export default function CountSheet({mid}) {
         {board && !board.admin && !board.enabled && <p>관리자가 선거 관리 → 개표 집계 입력에서 집계 방식과 담당자를 배정하면 시작됩니다.</p>}
         {board?.enabled && <CountGrid key={storageKey} {...{storageKey,board,audit,save,decide}} busy={busy}
             ballotErrors={state.ballotErrors} getHistory={id=>request(mid,'history',{id})}
-            disconnected={!!sync || !!dataConnectionError}/>}
+            attendanceMode={admissionStatus} disconnected={disconnected}/>}
     </section>;
 }

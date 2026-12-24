@@ -413,6 +413,7 @@ export function StoreProvider({ children, role }) {
 
     // Actions
     const actions = React.useMemo(() => ({
+        refreshAttendance: () => refreshBallots(['attendance']),
         // Local Admin View Switcher
         setMeetingId: (id) => {
             setState(prev => ({ ...prev, currentMeetingId: id }));
@@ -1100,7 +1101,7 @@ export function StoreProvider({ children, role }) {
         },
 
         resetHelper: async () => { }
-    }), [runAttendance, refreshSystemSettingsFromDb, broadcastSystemSettingsSync, createStampedVoteData, refreshAgendasFromDb, setAgendaById]); // Actions are stable because they use stateRef to access current state values
+    }), [runAttendance, refreshBallots, refreshSystemSettingsFromDb, broadcastSystemSettingsSync, createStampedVoteData, refreshAgendasFromDb, setAgendaById]); // Actions are stable because they use stateRef to access current state values
 
     const { agendas, members, attendance, writtenVotes, mailElectionVotes, voteData } = state;
     const { inactiveMemberIds, inactiveMemberIdsByMeeting, memberJoinedMeetingId, electionPositions } = voteData;

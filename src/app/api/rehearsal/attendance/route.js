@@ -12,7 +12,12 @@ export async function GET(request) {
     const client = await createClient();
     const { data: { user } } = await client.auth.getUser();
     if (getRole(user) !== 'admin') return reply(null, 403);
+    // Read status first so the first closed snapshot includes the last admission.
+    const {data,error}=await client.from('system_settings')
+        .select('statuses:vote_data->meetingAdmissionStatus').eq('id',1).single();
+    if (error || !data) return reply(null,503);
+    const status=data.statuses?.[meetingId] || 'idle';
     const records = await readDeskAttendance(client, meetingId);
     if (!records) return reply(null, 503);
-    return reply({ meetingId, records, at: new Date().toISOString() });
+    return reply({ meetingId, records, status, at: new Date().toISOString() });
 }

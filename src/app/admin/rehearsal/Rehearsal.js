@@ -3,10 +3,10 @@
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { Check, FileCheck2, FlaskConical, Monitor, RotateCcw, Search, X } from 'lucide-react';
 import { changeAttendance, emptyPractice, practiceAudit, practiceDeclaration, practiceBoard,
-    sampleAttendance, samplePapers, sampleOnsite, submitPractice, decidePractice } from '@/lib/rehearsal';
+    sampleAttendance, samplePapers, sampleOnsite, submitPractice, decidePractice, practiceSnapshot, restorePractice } from '@/lib/rehearsal';
 import CountGrid from '@/components/admin/CountGrid';
 import { getElectionRule } from '@/lib/electionRules';
-import { deskSnapshot, followsDesk } from '@/lib/rehearsalAttendance';
+import { deskSnapshot, followsDesk, nextDeskSnapshot } from '@/lib/rehearsalAttendance';
 
 const button = 'inline-flex items-center justify-center gap-1.5 rounded-lg border border-slate-300 px-3 py-2 font-semibold hover:bg-slate-100 disabled:opacity-40';
 const primary = 'inline-flex items-center justify-center gap-2 rounded-lg bg-blue-700 px-4 py-2.5 font-bold text-white hover:bg-blue-800 disabled:opacity-40';
@@ -38,12 +38,13 @@ export default function Rehearsal(props) {
 
 function Practice({ config, storageKey, version, startAsChair }) {
     const {meeting,items,members,positions} = config;
-    const [saved,setPractice] = useState(()=>load(storageKey,version));
+    const [saved,setPractice] = useState(()=>restorePractice(config,load(storageKey,version)));
     const following=followsDesk(saved);
     const [desk,setDesk]=useState(null);
     const [deskError,setDeskError]=useState('');
     const [locking,setLocking]=useState(false);
     const [refresh,setRefresh]=useState(0);
+    const unavailable=following && (!desk || !!deskError);
     const practice=useMemo(()=>following && desk ? {...saved,...desk} : saved,[following,desk,saved]);
     useEffect(()=>{
         if (!following || locking) return;
@@ -55,7 +56,7 @@ function Practice({ config, storageKey, version, startAsChair }) {
             try {
                 const next=await readDesk(config);
                 if (!stopped) {
-                    setDesk(next);
+                    setDesk(previous=>nextDeskSnapshot(previous,next));
                     setDeskError('');
                 }
             } catch {
@@ -67,7 +68,8 @@ function Practice({ config, storageKey, version, startAsChair }) {
         }
         void poll();
         document.addEventListener('visibilitychange',poll);
-        return ()=>{stopped=true;clearTimeout(timer);document.removeEventListener('visibilitychange',poll);};
+        window.addEventListener('online',poll);
+        return ()=>{stopped=true;clearTimeout(timer);window.removeEventListener('online',poll);document.removeEventListener('visibilitychange',poll);};
     },[config,following,locking,refresh]);
     const [warning,setWarning] = useState(false);
     const [query,setQuery] = useState('');
@@ -88,7 +90,7 @@ function Practice({ config, storageKey, version, startAsChair }) {
     const missingPapers=Object.keys(errors).length;
     function save(changes, reset=false) {
         // A role switch must not persist a live response as a frozen snapshot.
-        const next = reset ? emptyPractice() : {...saved,...changes};
+        const next = reset ? emptyPractice() : {...(following && !practice.open ? practice : saved),...changes};
         setNotice('');
         setPractice(next);
         try {
@@ -110,9 +112,9 @@ function Practice({ config, storageKey, version, startAsChair }) {
         setRefresh(n=>n+1);
         save(null,true);
     }
-    async function startCounting() {
+    async function startCounting(resume=false) {
         if (locking) return;
-        if (!following) {
+        if (!following && !resume) {
             save({open:false,chair:true});
             setChair(true);
             return;
@@ -123,14 +125,14 @@ function Practice({ config, storageKey, version, startAsChair }) {
             const latest=await readDesk(config);
             setDesk(latest);
             setDeskError('');
-            if (!Object.keys(latest.records).length) {
+            if (!resume && !Object.keys(latest.records).length) {
                 setNotice('안내데스크에 접수된 인원이 없습니다.');
                 return;
             }
-            save({...latest,open:false,chair:true});
-            setChair(true);
+            save({...latest,source:'live',open:false,chair:resume?chair:true});
+            if (!resume) setChair(true);
         } catch {
-            setNotice('최신 인원을 확인하지 못해 개표 연습을 시작하지 않았습니다. 다시 시도하세요.');
+            setNotice('최신 인원을 확인하지 못했습니다. 다시 시도하세요.');
         } finally { setLocking(false); }
     }
     function switchRole(next) {
@@ -144,13 +146,14 @@ function Practice({ config, storageKey, version, startAsChair }) {
     }
     function submit(action,entries) {
         try {
-            if (action!=='submit') return false;
+            if (locking || unavailable || action!=='submit') return false;
             save(submitPractice(practice,audit,board,entries));
             setNotice(Object.keys(entries).length+'건 연습 제출 완료 · 각 행의 현장 검산을 눌러 확인하세요.');
             return true;
         } catch (error) { setNotice(error.message);return false; }
     }
     function decide({row},checks) {
+        if (locking || unavailable) return;
         const reason=row.frozen ? prompt(row.title+' · 연습 확정 취소 사유를 입력하세요.') : '';
         if (row.frozen && !reason?.trim()) return;
         try {
@@ -188,31 +191,37 @@ function Practice({ config, storageKey, version, startAsChair }) {
                 </div>
                 <div className="flex flex-wrap items-center gap-3 rounded-xl bg-slate-50 px-4 py-3">
                     <div className="mr-auto space-y-1">
-                        <strong className="text-blue-900">{following ? '안내데스크 출석 자동 연동' :
+                        <strong className="text-blue-900">{following ? (practice.deskStatus==='closed'?'실전 접수 마감 · 재개 대기':'안내데스크 출석 자동 연동') :
                             saved.deskAt ? '개표 연습 · 출석 고정' : '가상 출석 연습'}</strong>
                         {practice.deskAt && <span className="ml-2 text-xs text-slate-600">{deskTime(practice.deskAt)} 기준</span>}
                         <p className="text-slate-600">{following ?
-                            '5초마다 출석과 선거 참여만 반영합니다. 개표 연습을 시작하면 인원이 고정됩니다.' :
+                            '개표 연습 중에도 5초마다 출석과 선거 참여를 갱신합니다. 실전 접수 마감 시 인원을 고정하고 재개 시 다시 연동합니다.' :
                             '안내데스크의 이후 변경은 반영되지 않습니다. 이 탭에서만 연습합니다.'} 실제 투표 선택은 가져오지 않습니다.</p>
                     </div>
-                    {following ? <button className={button+' bg-white'} disabled={locking} onClick={()=>setRefresh(n=>n+1)}>지금 갱신</button> :
+                    {following ? <>
+                        <button className={button+' bg-white'} disabled={locking} onClick={()=>setRefresh(n=>n+1)}>지금 갱신</button>
+                        {!practice.open && <button className={button+' bg-white'} disabled={locking || unavailable}
+                            onClick={()=>save({...desk,source:'fixed'})}>출석 고정</button>}
+                    </> : saved.deskAt ?
+                        <button className={button+' bg-white'} disabled={locking} onClick={()=>startCounting(true)}>실시간 연동 재개</button> :
                         <button className={button+' bg-white'} onClick={reset}>초기화 후 안내데스크 연동</button>}
                 </div>
                 {following && deskError && <p role="alert" className="font-semibold text-red-700">{deskError} {desk && '마지막으로 확인한 집계입니다.'}</p>}
                 <div className="flex flex-wrap gap-2">
                     {practice.open && <button className={primary} disabled={locking || !hasRecords || (following && !!deskError)}
-                        onClick={startCounting}>{locking?'최신 인원 확인 중…':following?'개표 연습 시작':'접수 마감 후 위원장 체험'}</button>}
-                    {following && <button className={button} disabled={locking}
+                        onClick={()=>startCounting()}>{locking?'최신 인원 확인 중…':following?'개표 연습 시작':'접수 마감 후 위원장 체험'}</button>}
+                    {following && practice.open && <button className={button} disabled={locking}
                         onClick={()=>{save({source:'manual',chair:false});setChair(false);}}>빈 명부로 직접 연습</button>}
                     {practice.open && (following || !hasRecords) && <button className={button} disabled={locking || !members.length}
                         onClick={()=>save({source:'manual',records:sample})}>가상 출석 자동 생성 ({Object.keys(sample).length}명)</button>}
-                    {!following && <button className={button} disabled={!hasRecords || !missingPapers}
+                    {(!following || !practice.open) && <button className={button} disabled={locking || !hasRecords || !missingPapers}
                         onClick={generatePapers}>서면·우편투표 자동 생성</button>}
                     {chair && !practice.open && !saved.deskAt && <button className={button} disabled={confirmed>0}
                         onClick={()=>save({open:true})}>접수 재개</button>}
                 </div>
-                <p className="text-slate-600">{following ? (!desk ? (deskError?'':'안내데스크 집계를 불러오는 중입니다…') :
+                <p className="text-slate-600">{following && practice.open ? (!desk ? (deskError?'':'안내데스크 집계를 불러오는 중입니다…') :
                     !hasRecords?'안내데스크 접수를 기다리고 있습니다.':'개표 연습을 시작해도 실전 접수는 그대로 유지됩니다.') :
+                    !hasRecords && following?'안내데스크 접수를 기다리고 있습니다.':
                     !hasRecords?'가상 출석을 생성하거나 관리자 체험에서 직접 출석을 접수하세요.':
                     missingPapers?'서면·우편 응답이 필요한 안건 '+missingPapers+'건입니다. 연습용 응답을 직접 입력하거나 자동 생성하세요.':
                     practice.open?'접수를 마감하면 안건별 표수를 입력하고 검산할 수 있습니다.':
@@ -241,6 +250,7 @@ function Practice({ config, storageKey, version, startAsChair }) {
                 <h2>개표 집계 입력 · 리허설</h2>
                 {practice.open ? <p>{following?'현재 안내데스크 인원으로 연습하려면 위에서 개표 연습 시작을 누르세요.':'출석 접수 중입니다. 위에서 접수를 마감하세요.'}</p> :
                     <CountGrid board={board} audit={audit} ballotErrors={errors} storageKey={draftKey}
+                        busy={locking} disconnected={unavailable} attendanceMode={following?practice.deskStatus:saved.deskAt?'fixed':'manual'}
                         sampleCounts={sampleOnsite} save={submit} decide={decide}
                         getHistory={id=>(practice.history || []).filter(event=>event.aid===id).reverse()}/>}
             </section> : <div className="grid items-start gap-5 lg:grid-cols-[minmax(340px,2fr)_3fr]">
@@ -283,12 +293,12 @@ function Practice({ config, storageKey, version, startAsChair }) {
                         <h2 className="text-lg font-bold">안건별 개표</h2>
                         {positions.map(p=><span key={p.position} className="rounded-full bg-slate-100 px-3 py-1 text-xs">{p.position} {p.seats}명 선출</span>)}
                     </div>
-                    {following ? <p>개표 연습을 시작하면 현재 출석이 고정되고 안건별 입력이 열립니다.</p> : row ? <>
-                        <select className={field+' w-full truncate font-semibold'} aria-label="개표 안건" value={row.id}
+                    {following && practice.open ? <p>개표 연습을 시작하면 안건별 입력이 열립니다.</p> : row ? <>
+                        <select disabled={locking} className={field+' w-full truncate font-semibold'} aria-label="개표 안건" value={row.id}
                             onChange={e=>save({current:Number(e.target.value)})}>
                             {agendaResults.map(r=><option value={r.id} key={r.id}>{practice.confirmed[r.id]?'✓ ':''}{r.title}</option>)}
                         </select>
-                        <CountPanel key={row.id} {...{row,practice,save,audit,decide}} error={errors[row.id]} preview={()=>setPreview(true)}/>
+                        <CountPanel disabled={locking || unavailable} key={row.id} {...{row,practice,save,audit,decide}} error={errors[row.id]} preview={()=>setPreview(true)}/>
                     </> : <p>등록된 안건이 없습니다.</p>}
                 </section>
             </div>}
@@ -366,7 +376,7 @@ function PracticeCertificate({meeting,audit,confirmed,close}) {
     </dialog>;
 }
 
-function CountPanel({row,practice,save,audit,error,preview,decide}) {
+function CountPanel({disabled,row,practice,save,audit,error,preview,decide}) {
     const {id,isElection,agenda,final,onsite} = row;
     const locked = !!practice.confirmed[id];
     const awaitingReview = !locked && !!practice.submissions?.[id];
@@ -384,14 +394,14 @@ function CountPanel({row,practice,save,audit,error,preview,decide}) {
     }
     function confirmResult() {
         if (locked) return decide({row});
-        save({confirmed:{...practice.confirmed,[id]:true}});
+        save({confirmed:{...practice.confirmed,[id]:practiceSnapshot(row,audit)}});
     }
     const problem = error || (row.mismatch?'인정 출석과 개표 합계가 다릅니다.':!row.attendanceCount?'참석자를 먼저 접수하세요.':
         !row.quorumSatisfied?'의결 정족수 미달입니다.':'');
     return <>
         <h3 className="font-semibold">{row.title}</h3>
         {agenda.secret_ballot ? <p>비밀투표입니다. 신원과 분리한 투표지를 섞어 한 번만 집계하세요.</p> :
-            fixed.length>0 && <fieldset disabled={locked} className="rounded-lg bg-slate-50 p-3">
+            fixed.length>0 && <fieldset disabled={disabled || locked} className="rounded-lg bg-slate-50 p-3">
                 <div className="flex flex-wrap items-center gap-2">
                     <strong className="mr-auto">{row.fixedLabel} {fixed.length}명</strong>
                     {choices.map((key,i)=><button key={key} className={button+' bg-white !p-1.5 text-xs'} onClick={()=>fill(Object.fromEntries(fixed.map(r=>[r.member.id,key])))}>모두 {labels[i]}</button>)}
@@ -403,7 +413,7 @@ function CountPanel({row,practice,save,audit,error,preview,decide}) {
                         </select>
                     </label>)}</div>
             </fieldset>}
-        <fieldset disabled={locked} className="grid grid-cols-3 gap-3">
+        <fieldset disabled={disabled || locked} className="grid grid-cols-3 gap-3">
             <legend className="mb-2 font-semibold">{agenda.secret_ballot?'무기명 통합 개표':'현장 집계'} · 대상 {agenda.secret_ballot ? row.attendanceCount : isElection ? audit.meetingStats.election-fixed.length : audit.meetingStats.direct+audit.meetingStats.proxy}명</legend>
             {choices.map((key,i)=><label className="min-w-0" key={key}>{labels[i]}
                 <input type="number" className={field+' mt-1 w-full'} min="0" step="1" value={onsite[key] || ''} placeholder="0" onChange={e=>count(key,e.target.value)}/>
@@ -416,7 +426,7 @@ function CountPanel({row,practice,save,audit,error,preview,decide}) {
             {!problem && <p className="leading-6">{practiceDeclaration(row,audit.electionAgendas)}</p>}
         </div>
         <div className="flex flex-wrap gap-2">
-            <button className={primary} disabled={awaitingReview || (!locked && (practice.open || !!problem))} onClick={confirmResult}><Check size={16}/>{locked?'연습 확정 취소':'연습 결과 확정'}</button>
+            <button className={primary} disabled={disabled || awaitingReview || (!locked && (practice.open || !!problem))} onClick={confirmResult}><Check size={16}/>{locked?'연습 확정 취소':'연습 결과 확정'}</button>
             <button className={button} disabled={!locked} onClick={preview}><Monitor size={16}/>결과 화면 연습</button>
         </div>
         {practice.open && <p className="text-xs text-slate-600">출석 접수를 마감하면 결과를 확정할 수 있습니다.</p>}

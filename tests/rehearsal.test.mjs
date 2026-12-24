@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { deskSnapshot, followsDesk, readDeskAttendance } from '../src/lib/rehearsalAttendance.js';
-import { rehearsalConfig, practiceAudit, emptyPractice, changeAttendance, practiceDeclaration,
+import { deskSnapshot, followsDesk, nextDeskSnapshot, readDeskAttendance } from '../src/lib/rehearsalAttendance.js';
+import { attendanceMatches, countAttendance, displacedCounts, inspectCount } from '../src/lib/countSheet.js';
+import { restorePractice, rehearsalConfig, practiceAudit, emptyPractice, changeAttendance, practiceDeclaration,
     sampleAttendance, samplePapers, sampleOnsite, practiceBoard, submitPractice, decidePractice } from '../src/lib/rehearsal.js';
 
 const agendas = [
@@ -97,7 +98,7 @@ test('desk imports only this meeting’s attendance, keeping election-only parti
     assert.equal(await readDeskAttendance(client,25),null);
 });
 
-test('desk follows only empty rehearsals, preserving manual sessions and frozen counts',()=>{
+test('manual and explicitly fixed rehearsals stay separate from live attendance',()=>{
     const p=emptyPractice();
     assert.equal(followsDesk(p),true);
     assert.equal(followsDesk({...p,chair:true}),true);
@@ -105,6 +106,63 @@ test('desk follows only empty rehearsals, preserving manual sessions and frozen 
         {deskAt:'2026-12-24'},{history:[{}]},{counts:{26:{yes:1}}},{papers:{26:{1:'no'}}}])
         assert.equal(followsDesk({...p,...saved}),false);
 });
+test('live count follows admissions after starting and resumes after closing or manual freeze',()=>{
+    const legacy={...emptyPractice(),deskAt:'old',open:false};
+    assert.equal(followsDesk(legacy),true);
+    assert.equal(followsDesk({...legacy,source:'fixed'}),false);
+    assert.equal(followsDesk({...legacy,source:'live'}),true);
+    const closed={deskAt:'closed',deskStatus:'closed',records:{1:{type:'direct'}}};
+    assert.equal(nextDeskSnapshot(null,closed),closed);
+    assert.equal(nextDeskSnapshot(closed,{...closed,records:{}}),closed);
+    const reopened={deskStatus:'open',records:{}};
+    assert.equal(nextDeskSnapshot(closed,reopened),reopened);
+});
+
+test('desk updates 28 to 29 and 25 to 26 with separate thresholds and stale drafts',()=>{
+    const setup={...full,items:full.items.map(item=>item.type==='election'?{...item,secret_ballot:true}:item)};
+    const records=Object.fromEntries(Array.from({length:32},(_,i)=>[i+1,{
+        type:i<19?'direct':i===19?'proxy':i<28?'written':null,election:i<18 || i>=28 || (i>=20 && i<23)
+    }]));
+    const p={...emptyPractice(),open:false,deskAt:'now',records};
+    const before=practiceAudit(setup,p);
+    const old=practiceBoard(setup,p,before);
+    const updated={...p,records:{...records,33:{type:'written',election:true}}};
+    const audit=practiceAudit(setup,updated);
+    const board=practiceBoard(setup,updated,audit);
+    assert.equal(countAttendance(before).total,28);
+    assert.equal(countAttendance(before).election,25);
+    const {opening,...stats}=countAttendance(audit);
+    assert.deepEqual(stats,{total:29,direct:19,proxy:1,written:9,election:26,onsite:18,mail:8});
+    assert.equal(opening.target-opening.included,14);
+    assert.equal(attendanceMatches(audit,old),false);
+    assert.equal(attendanceMatches(audit,board),true);
+    assert.equal(board.rows[50].stats.onsite,26);
+    assert.equal(board.rows[26].stats.onsite,20);
+    assert.notEqual(audit.agendaResults[0].thresholdLabel,before.agendaResults[0].thresholdLabel);
+    const row=audit.agendaResults.find(r=>r.id===50);
+    const values=sampleOnsite(row,old.rows[50].stats);
+    old.rows[50].counts=values;
+    const draft=displacedCounts(old,board)[50];
+    const item=inspectCount(row,board.rows[50],draft,audit.electionAgendas);
+    assert.equal(item.stale,true);
+    assert.equal(item.values,values);
+    assert.ok(!item.submission && !item.decision);
+    assert.deepEqual(displacedCounts(old,{...board,duty:'observer'}),{});
+    assert.deepEqual(updated.papers,{});
+});
+
+test('legacy confirmed totals stay fixed during desk changes while pending agendas update',()=>{
+    const p=session();
+    const restored=restorePractice(full,{...p,deskAt:'old',counts:{26:{yes:45,no:0,abstain:0}},confirmed:{26:true}});
+    const changed=sheet({...restored,records:{...p.records,61:{type:'direct',election:true}}});
+    const row=changed.audit.agendaResults[0];
+    assert.equal(row.frozen,true);
+    assert.equal(row.attendanceCount,60);
+    assert.equal(row.final.yes,57);
+    assert.equal(row.changedSinceConfirmation,true);
+    assert.equal(changed.audit.agendaResults[2].attendanceCount,61);
+});
+
 function session() {
     const p={...emptyPractice(),records:sampleAttendance(full),open:false};
     p.papers=samplePapers(full,p);

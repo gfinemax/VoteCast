@@ -81,6 +81,27 @@ export function practiceDeclaration(row, electionAgendas) {
     });
 }
 
+// Keep the attendance and the result that were reviewed, even as the desk changes.
+export function practiceSnapshot(row,audit) {
+    const {direct,proxy,written}=audit.meetingStats;
+    const onsite=audit.memberRows.filter(r=>r.hasElection && r.attendanceType==='direct').length;
+    const total=row.attendanceCount;
+    return {votes:row.final,onsite:row.onsite,fixed:row.fixed,resultLabel:row.result,
+        declaration:practiceDeclaration(row,audit.electionAgendas),totalMembers:audit.activeMembers.length,
+        stats:{total,direct:row.isElection?onsite:direct,proxy:row.isElection?0:proxy,
+            fixedAttendanceCount:row.isElection?total-onsite:written,quorumRule:configuredRule(audit.meeting,row.agenda)}};
+}
+
+export function restorePractice(config,practice) {
+    if (!Object.values(practice.confirmed).includes(true)) return practice;
+    const audit=practiceAudit(config,practice);
+    const confirmed={...practice.confirmed};
+    for (const row of audit.agendaResults) {
+        if (confirmed[row.id]===true) confirmed[row.id]=practiceSnapshot(row,audit);
+    }
+    return {...practice,confirmed};
+}
+
 // Scale the 40 direct / 5 proxy / 15 written example to the selected roster.
 export function sampleAttendance({members,items}) {
     const size=members.length;
@@ -151,6 +172,7 @@ export function practiceBoard(config,practice,audit) {
         const submitted=practice.submissions?.[id];
         const valid=submitted?.basis===basis && !row.frozen;
         rows[id]={rehearsal:true,revision:agenda.vote_revision,stats,basis,quorum:row.quorumSatisfied,
+            needsRecheck:!!submitted && !valid && !row.frozen,
             seq:valid?submitted.seq:null,chairSubmitted:valid,counts:practice.counts[id] || null};
     }
     return {mode:'solo',active:true,duty:'chair',rows};

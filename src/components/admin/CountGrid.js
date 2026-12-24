@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useRef, useState } from 'react';
-import { canDecide, canEnter, columns, duties, inspectCount } from '@/lib/countSheet';
+import { canDecide, canEnter, columns, countAttendance, displacedCounts, duties, inspectCount } from '@/lib/countSheet';
 import './countSheet.css';
 
 const triple = v => v ? [v.yes,v.no,v.abstain].join(' / ') : '—';
@@ -63,6 +63,26 @@ function FieldReview({item,close,approve,disabled}) {
     </dialog>;
 }
 
+function AttendanceSummary({audit,mode,disconnected}) {
+    const current=countAttendance(audit);
+    const {opening,total,direct,proxy,written,election,onsite,mail}=current;
+    const [seen,setSeen]=useState(current);
+    const changes=Object.entries({total:'일반 출석',direct:'직접',proxy:'대리',written:'서면',election:'선거 참여',onsite:'현장',mail:'우편'})
+        .filter(([key])=>seen[key]!==current[key])
+        .map(([key,name])=>name+' '+seen[key]+' → '+current[key]+'명');
+    const label={open:'접수 중 · 자동 연동',closed:'접수 마감',fixed:'출석 고정',manual:'가상 출석'};
+    return <div className="cs-attendance" aria-live="polite">
+        <b>{disconnected?'동기화 대기':label[mode] || '접수 대기'}</b>
+        <strong>개회 인정 {opening.included} / {opening.target}명 · {opening.ready?'충족':(opening.target-opening.included)+'명 부족'}</strong>
+        <span>일반 출석 <b>{total}명</b> (직접 {direct} · 대리 {proxy} · 서면 {written})</span>
+        {audit.electionAgendas.length>0 && <span>선거 참여 <b>{election}명</b> (현장 {onsite} · 우편 {mail})</span>}
+        {changes.length>0 && <div className="cs-delta">
+            <span>{changes.join(' · ')}. 입력값은 유지됩니다. 변경된 안건을 재검산하세요.</span>
+            <button onClick={()=>setSeen(current)}>변경 확인</button>
+        </div>}
+    </div>;
+}
+
 function CountRow({item,editable,review,busy,change,save,show,decide,disconnected}) {
     const {row,stats,server,values,votes,diff,fixed,issue,status,stale,submission,decision,resultLabel,total,contest}=item;
     const frozen=row.frozen;
@@ -73,7 +93,7 @@ function CountRow({item,editable,review,busy,change,save,show,decide,disconnecte
     return <article className="cs-row" data-color={issue || mismatch?'warn':frozen || server.matched && !hasDraft?'ok':''}>
         <div className="cs-heading">
             <strong>{row.title}</strong>
-            <small>{row.thresholdLabel}</small>
+            <small>{frozen && '확정 당시 기준 · '}{row.thresholdLabel}</small>
             <small>{row.agenda.secret_ballot ? '무기명 통합 · '+(row.isElection ? combinedLabel(stats) : total+'표') :
                 (row.isElection?'우편':'서면')+' '+triple(fixed)+' · 현장 기준 '+(stats.onsite ?? total-fixed.yes-fixed.no-fixed.abstain)+'표'}</small>
         </div>
@@ -103,10 +123,15 @@ function CountRow({item,editable,review,busy,change,save,show,decide,disconnecte
             <b>{status}</b>
             {issue && <span>{issue}</span>}
             {input && hasDraft && <div>
-                <button disabled={busy || disconnected || !submission} onClick={()=>save('submit',{[row.id]:submission})}>제출</button>
+                {stale ? <button disabled={busy || disconnected || server.revision!==row.agenda.vote_revision}
+                    onClick={()=>{
+                        if (server.counts && !server.rehearsal && !confirm('최근 제출된 표수가 있습니다. 이 탭의 입력값으로 다시 검산할까요?')) return;
+                        change(item,values);
+                    }}>입력값 유지·재검산</button> :
+                    <button disabled={busy || disconnected || !submission} onClick={()=>save('submit',{[row.id]:submission})}>제출</button>}
                 <button disabled={busy} onClick={()=>change(item,null)}>되돌리기</button></div>}
             {input && server.rehearsal && !hasDraft && !server.chairSubmitted && server.counts &&
-                <button onClick={()=>change(item,values)}>기존 표수로 다시 입력</button>}
+                <button disabled={busy || disconnected} onClick={()=>change(item,values)}>{server.needsRecheck?'입력값 유지·재검산':'기존 표수로 다시 입력'}</button>}
             {review && (frozen || server.matched || (server.chairSubmitted && !hasDraft)) &&
                 <button className={frozen?'':'cs-primary'} disabled={busy || disconnected || (!frozen && !decision)}
                     onClick={()=>server.chairSubmitted && !frozen ? setReviewing(true) : decide(item)}>
@@ -119,10 +144,16 @@ function CountRow({item,editable,review,busy,change,save,show,decide,disconnecte
     </article>;
 }
 
-export default function CountGrid({board,audit,ballotErrors,getHistory,save,busy,storageKey,decide,disconnected,sampleCounts}) {
+export default function CountGrid({board,audit,ballotErrors,getHistory,save,busy,storageKey,decide,disconnected,sampleCounts,attendanceMode}) {
     const [drafts,setDrafts]=useState(()=>{
         try { return JSON.parse(sessionStorage.getItem(storageKey)) || {}; } catch { return {}; }
     });
+    const [previous,setPrevious]=useState(board);
+    if (previous!==board) {
+        setPrevious(board);
+        const displaced=displacedCounts(previous,board);
+        if (Object.keys(displaced).length) setDrafts({...displaced,...drafts});
+    }
     const [warning,setWarning]=useState('');
     const [filter,setFilter]=useState('all');
     const [history,setHistory]=useState(null);
@@ -140,19 +171,19 @@ export default function CountGrid({board,audit,ballotErrors,getHistory,save,busy
     const count=Object.keys(toSend).length;
     const visible=filter==='secret'?secretElections:filter==='issues'?problems:items.filter(i=>filter==='all' || (filter==='pending' && !i.row.frozen)
         || (filter==='election' && i.row.isElection) || (filter==='regular' && !i.row.isElection));
-    function store(next) {
-        setDrafts(next);
+    useEffect(()=>{
         try {
-            if (Object.keys(next).length) sessionStorage.setItem(storageKey,JSON.stringify(next));
+            if (Object.keys(drafts).length) sessionStorage.setItem(storageKey,JSON.stringify(drafts));
             else sessionStorage.removeItem(storageKey);
-            setWarning('');
-        } catch { setWarning('브라우저 임시 저장이 차단됐습니다. 이 탭을 닫기 전에 제출하세요.'); }
-    }
+        } catch {
+            queueMicrotask(()=>setWarning('브라우저 임시 저장이 차단됐습니다. 이 탭을 닫기 전에 제출하세요.'));
+        }
+    },[drafts,storageKey]);
     function change({row,server},values) {
         const next={...drafts};
         if (values) next[row.id]={basis:server.basis,seq:server.seq,values};
         else delete next[row.id];
-        store(next);
+        setDrafts(next);
     }
     const blank=items.filter(i=>!i.row.frozen && !drafts[i.row.id] && !i.server.counts);
     function fillSamples() {
@@ -160,13 +191,13 @@ export default function CountGrid({board,audit,ballotErrors,getHistory,save,busy
         for (const {row,server} of blank) {
             next[row.id]={basis:server.basis,seq:server.seq,values:sampleCounts(row,server.stats)};
         }
-        store(next);
+        setDrafts(next);
     }
     async function submit(action,entries) {
         if (await save(action,entries)) {
             const next={...drafts};
             for (const id of Object.keys(entries)) delete next[id];
-            store(next);
+            setDrafts(next);
         }
     }
     async function show(row) {
@@ -177,6 +208,7 @@ export default function CountGrid({board,audit,ballotErrors,getHistory,save,busy
     }
     return <>
         <div className="cs-line cs-toolbar">
+            <AttendanceSummary audit={audit} mode={attendanceMode} disconnected={disconnected}/>
             <b>{sampleCounts && '리허설 · '}{duties[board.duty]}</b>
             {secretElections.length>0 && <button aria-pressed={filter==='secret'} className={filter==='secret'?'cs-primary':''}
                 onClick={()=>setFilter(filter==='secret'?'all':'secret')}>비밀선거 통합 개표</button>}

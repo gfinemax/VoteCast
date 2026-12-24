@@ -27,11 +27,19 @@ export function deskSnapshot(config, data) {
         if (entry) records[id] = { type: entry.type, election: entry.election };
         if (entry?.type==='proxy') records[id].proxyName=entry.proxyName || '';
     }
-    return { records, deskAt: data.at };
+    return { records, deskAt: data.at, deskStatus:data.status || 'idle' };
+}
+
+export function nextDeskSnapshot(previous, latest) {
+    // Continue polling for reopening while the closing roster stays fixed.
+    if (previous?.deskStatus==='closed' && latest.deskStatus==='closed') return previous;
+    return latest;
 }
 
 // Older tabs can have manual practice data but no explicit source.
 export function followsDesk(practice) {
+    if (practice.source) return practice.source==='live';
+    if (!practice.open && practice.deskAt) return true;
     return practice.open && !practice.deskAt && practice.source !== 'manual'
         && ['records','papers','counts','submissions','confirmed','revisions'].every(key =>
             !Object.keys(practice[key] || {}).length) && !practice.history?.length;
