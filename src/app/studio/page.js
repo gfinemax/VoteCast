@@ -6,7 +6,7 @@ import Link from 'next/link';
 import { Check, Clock3, PanelLeft, Power, Settings, UserCheck, Users, X } from 'lucide-react';
 import { useStore, useProjectorFeed } from '@/lib/store';
 import { supabase } from '@/lib/supabase';
-import { isDecisionMaterial, makeRundown, meetingGroups, moveMaterial, normalizeMaterials, publishedProgram } from '@/lib/broadcast';
+import { isDecisionMaterial, makeRundown, meetingGroups, moveMaterial, normalizeMaterials, presentationChoices, publishedProgram } from '@/lib/broadcast';
 import { getMeetingAdmissionStatus } from '@/lib/storeHelpers';
 import { useProjector } from '@/components/admin/ProjectorContext';
 import VoteControl from '@/components/admin/VoteControl';
@@ -206,7 +206,8 @@ export default function StudioPage() {
         setNext(cue?.id || old?.after || null);
         close();
     };
-    const addMaterial = row => setPanel({kind:'edit',meetingId:meeting.id,folder:row});
+    const addMaterial = row => setPanel({kind:'edit',meetingId:meeting.id,folder:row,
+        presentations:presentationChoices(meeting,additions,rows)});
     const manageReports = () => setPanel({kind:'reports',meeting});
     const saveReports = async (original, reports) => {
         const result = await actions.updateAgenda({id:original.id,report_items:reports},original.vote_revision);
@@ -301,7 +302,8 @@ export default function StudioPage() {
             <ReportEditor meeting={panel.meeting} groups={groups} save={saveReports} close={close}/>
         </Modal>}
         {panel?.kind==='edit' && meeting && <Modal title={(panel.folder?.agenda?'의결안건 발표 자료':panel.folder?'보고 발표 자료':'안내 및 자료')+(panel.row?' 편집':' 추가')} onClose={close}>
-            <CueEditor initial={panel.row} folder={panel.folder} rows={rows} after={selected?.after || selected?.id} onSave={saveCue} onClose={close}/>
+            <CueEditor initial={panel.row} folder={panel.folder} presentations={panel.presentations}
+                rows={rows} after={selected?.after || selected?.id} onSave={saveCue} onClose={close}/>
         </Modal>}
         {panel?.kind==='finish' && <Modal title="출석 접수 마감" onClose={close}>
             <div className="space-y-4 p-5 text-sm">

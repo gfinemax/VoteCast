@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { copyReports, isCorrectionFor, makeRundown, materialCueId, meetingGroups, moveMaterial, normalizeMaterials, pastReportIds, prepareProgram, programSettings, publishedProgram, showsQuorumFooter } from '../src/lib/broadcast.js';
+import { copyReports, isCorrectionFor, makeRundown, materialCueId, meetingGroups, moveMaterial, normalizeMaterials, pastReportIds, prepareProgram, presentationChoices, programSettings, publishedProgram, showsQuorumFooter } from '../src/lib/broadcast.js';
 
 const meetings = () => meetingGroups([
     { id:1, type:'folder', title:'A', presentation_source:'master.pdf' },
@@ -72,6 +72,45 @@ test('reports have independent numbering and optional PDF cues before voting, wi
     const empty = makeRundown(meeting,[cue]);
     assert.equal(empty.some(row=>row.section==='reports' || row.id==='1:deliberation'),false);
     assert.equal(empty.at(-2).id,cue.id);
+});
+
+test('a presentation can be reused across folders with independent starting pages', () => {
+    const [meeting,other] = meetings();
+    meeting.report_items = copyReports([{title:'사업 보고'},{title:'결산 보고'}]);
+    const rows = makeRundown(meeting);
+    const [a,b] = rows.filter(row=>row.report);
+    const decision = rows.find(row=>row.agenda);
+    const file = {id:materialCueId(b,'slides'),kind:'slides',after:b.id,title:'총회 자료',page:3,src:'https://example.org/deck.pdf'};
+    const [choice] = presentationChoices(meeting,[file],rows);
+    assert.deepEqual(choice,{src:file.src,title:file.title,context:'제02호 보고'});
+    const reuse = (anchor,page) => ({id:materialCueId(anchor,'slides'),kind:'slides',after:anchor.id,
+        title:choice.title,src:choice.src,page});
+    const additions = [file,reuse(a,12),reuse(decision,21)];
+    const updated = makeRundown(meeting,additions);
+    const programs = updated.filter(row=>row.custom).map(row=>prepareProgram(row,meeting));
+    assert.deepEqual(programs.map(p=>p.page),[12,3,21]);
+    assert.ok(programs.every(p=>p.src===file.src));
+    assert.equal(new Set(programs.map(p=>p.id)).size,3);
+    assert.equal(presentationChoices(meeting,additions,updated).length,1);
+    assert.deepEqual(presentationChoices(other,additions,makeRundown(other)),[]);
+});
+
+test('presentation choices prefer the last added active PDF and ignore deleted folders and unrelated files', () => {
+    const [meeting] = meetings();
+    meeting.presentation_source = 'https://example.org/meeting.PDF?version=1';
+    meeting.report_items = copyReports([{title:'보고'}]);
+    const rows = makeRundown(meeting);
+    const after = rows.find(row=>row.report).id;
+    const first = {kind:'slides',title:'첫 자료',after:'1:2:slides',src:'https://example.org/first.pdf'};
+    const last = {...first,after,title:'새 자료',src:'https://example.org/public?id=5'};
+    const added = [first,last,{...last,src:'https://example.org/image.jpg',kind:'image'},
+        {...last,src:'http://example.org/unsafe.pdf'},{...last,src:'https://example.org/file.pptx'}];
+    const urls = () => presentationChoices(meeting,added,makeRundown(meeting,added)).map(item=>item.src);
+    assert.deepEqual(urls(),[last.src,first.src,meeting.presentation_source]);
+    meeting.report_items = [];
+    assert.deepEqual(urls(),[first.src,meeting.presentation_source]);
+    meeting.presentation_source = first.src;
+    assert.deepEqual(urls(),[first.src]);
 });
 
 test('report folders keep their materials across reordering and progress follows the live cue', () => {

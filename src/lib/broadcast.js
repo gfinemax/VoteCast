@@ -12,6 +12,24 @@ export function materialFor(agenda, meeting) {
     return agenda?.presentation_source || meeting?.presentation_source || '';
 }
 
+// The saved additions keep insertion order even when report folders move.
+export function presentationChoices(meeting, additions, rows) {
+    const anchors = new Map(rows.filter(row=>!row.custom).map(row=>[row.id,row]));
+    const choices = new Map();
+    for (let i=additions.length-1; i>=0; i--) {
+        const {kind,src,title,after} = additions[i];
+        const parent = anchors.get(after);
+        if (!parent || kind!=='slides' || !title || choices.has(src)) continue;
+        if (!/^https:\/\/[^\s]+$/i.test(src) || /\.pptx?([?#]|$)/i.test(src)) continue;
+        choices.set(src,{src,title,context:parent.report ? parent.body : parent.agenda?.title || parent.label});
+    }
+    const src = meeting.presentation_source;
+    if (/^https:\/\/[^\s?#]+\.pdf([?#]\S*)?$/i.test(src) && !choices.has(src)) {
+        choices.set(src,{src,title:'총회 통합 PDF',context:meeting.title});
+    }
+    return [...choices.values()];
+}
+
 export function reportNumber(index) {
     return '제' + String(index + 1).padStart(2, '0') + '호 보고';
 }

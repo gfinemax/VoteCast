@@ -12,13 +12,22 @@ const types = {
     video: ['동영상', 'video/mp4,video/webm']
 };
 
-export default function CueEditor({ rows, initial, folder, after, onSave, onClose }) {
+export default function CueEditor({ rows, initial, folder, presentations=[], after, onSave, onClose }) {
     const [kind, setKind] = useState(folder ? 'slides' : initial?.kind || 'notice');
+    const [selected, setSelected] = useState(presentations[0]?.src || '');
+    const reused = presentations.find(item=>item.src===selected);
     const [src, setSrc] = useState(initial?.src || '');
     const [busy, setBusy] = useState(false);
     const [error, setError] = useState('');
     const [progress,setProgress] = useState('');
     const titleInput = useRef(null);
+    const pageInput = useRef(null);
+    useEffect(()=>{
+        if (!reused) return;
+        // The parent dialog opens after this form mounts.
+        const frame = requestAnimationFrame(()=>pageInput.current?.focus());
+        return ()=>cancelAnimationFrame(frame);
+    },[reused]);
     const saveCurrent = useRef(null);
     useEffect(()=>{
         // Conversion may take time while another operator updates the rundown.
@@ -31,16 +40,17 @@ export default function CueEditor({ rows, initial, folder, after, onSave, onClos
     async function save(event) {
         event.preventDefault();
         const form = new FormData(event.currentTarget);
-        const title = form.get('title').trim();
+        const title = reused ? reused.title : form.get('title').trim();
         if (!title) return setError('제목을 입력하세요.');
         const parent = folder || anchors.find(row=>row.id===form.get('after'));
         if (!parent) return setError('자료를 넣을 위치를 확인하세요.');
-        const page = Number(form.get('page')) || 1;
+        const page = Number(form.get('page') ?? 1);
+        if (!Number.isSafeInteger(page) || page<1) return setError('시작 페이지를 1 이상의 정수로 입력하세요.');
         setProgress('');
         setError('');
         setBusy(true);
         try {
-            let url = src.trim();
+            let url = reused ? reused.src : src.trim();
             const file = form.get('file');
             if (kind !== 'notice' && file?.size) {
                 const slides = kind==='slides';
@@ -76,18 +86,28 @@ export default function CueEditor({ rows, initial, folder, after, onSave, onClos
                 {Object.entries(types).map(([value,[name]])=><option value={value} key={value}>{name}</option>)}
             </select></label>
         </>}
-        <label>제목<input ref={titleInput} name="title" defaultValue={initial?.title} maxLength={36} disabled={busy} required
-            placeholder={kind==='slides'?'파일 선택 시 자동 입력':'예시 · 휴식 후 2부를 시작합니다'}/></label>
+        {presentations.length>0 && <label className="min-w-0">발표 자료
+            <select value={selected} disabled={busy} onChange={e=>{setSelected(e.target.value);setError('');}}>
+                {presentations.map(item=><option key={item.src} value={item.src}>{item.title} · {item.context}</option>)}
+                <option value="">＋ 새 파일 또는 PDF 주소 등록</option>
+            </select>
+        </label>}
+        {!reused && <label>제목<input ref={titleInput} name="title" defaultValue={initial?.title} maxLength={36} disabled={busy} required
+            placeholder={kind==='slides'?'파일 선택 시 자동 입력':'예시 · 휴식 후 2부를 시작합니다'}/></label>}
         {kind==='notice' ? <label>안내 문구<textarea name="body" maxLength={80} rows={3} defaultValue={initial?.body} /></label> : <>
+            {!reused && <>
             <label>{kind==='slides'?'발표 자료 (PPT · PPTX · PDF)':'자료 파일'}<input key={kind} type="file" name="file" disabled={busy} accept={types[kind][1]} onChange={e=>{
                 const file = e.target.files?.[0];
                 if (file && kind==='slides' && !titleInput.current.value.trim()) titleInput.current.value=file.name.replace(/\.[^.]+$/,'').slice(0,36);
             }}/></label>
             <label>{kind==='slides'?'또는 공개 PDF 주소':'또는 공개 파일 주소'}<input type="url" disabled={busy} value={src} onChange={e=>setSrc(e.target.value)} placeholder="https://…"/></label>
-            {kind==='slides' && <label>시작 페이지<input type="number" name="page" disabled={busy} min="1" step="1" defaultValue={initial?.page || 1}/></label>}
+            </>}
+            {kind==='slides' && <label>시작 페이지<input key={selected} ref={pageInput} type="number" name="page" required
+                disabled={busy} min="1" step="1" placeholder="페이지 번호 입력" defaultValue={reused?'':initial?.page || 1}/></label>}
+            {reused ? <p className="text-xs text-slate-600">등록된 자료를 그대로 사용합니다. 시작 페이지만 입력하고 Enter를 누르세요.</p> :
             <p className="text-xs leading-relaxed text-slate-600">공개 송출이 가능한 파일만 등록하세요. 기기에 저장한 파일을 선택하면 주소보다 우선합니다.
                 {kind==='slides' && ' PowerPoint는 브라우저에서 정지 화면 PDF로 변환해 공개 저장소에 올립니다. 애니메이션·동영상은 재생되지 않으며 글꼴과 배치가 달라질 수 있습니다. 송출 전 미리보기를 확인하세요.'}
-                {kind==='video' && ' 송출창에서 브라우저의 소리 재생 허용을 확인하세요.'}</p>
+                {kind==='video' && ' 송출창에서 브라우저의 소리 재생 허용을 확인하세요.'}</p>}
         </>}
         {error && <p role="alert" className="text-sm text-red-700">{error}</p>}
         <div className="flex items-center justify-end gap-3 text-sm font-semibold">

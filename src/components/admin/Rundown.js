@@ -94,13 +94,13 @@ export default function Rundown({ meeting, rows, selected, work, live, connected
                 <button className="flex min-w-0 flex-1 items-center gap-2.5 text-left" onClick={()=>choose(row)} aria-pressed={prepared} title={row.label}>
                     {row.kind==='result' && !item?.vote_snapshot ? <Lock size={15}/> : <Icon size={16}/>}
                     <span className={row.report || material?'break-keep [overflow-wrap:anywhere]':'truncate'}>{reportTitle?'보고 제목':row.label}</span>
+                    {row.custom && row.kind==='slides' && row.page && <span className="shrink-0 text-xs tabular-nums">{row.page}쪽</span>}
                     {active ? <span className="vc-live-tag">{connected?'● LIVE':'선택됨'}</span>
                         : prepared ? <span className="ml-auto shrink-0 text-xs text-blue-700">준비</span>
                         : null}
                 </button>
                 {row.custom && <button aria-label="자료 편집" title="자료 편집" disabled={moving} className="p-1 text-slate-500" onClick={()=>edit(row)}><Pencil size={14}/></button>}
                 {material && files.length>1 && <div className="vc-row w-full justify-end pb-1 text-xs text-slate-500">
-                    <span className="mr-auto">{row.page || 1}쪽부터</span>
                     <button aria-label={row.title+' 위로 이동'} title="위로 이동" disabled={moving || row===files[0]}
                         onClick={()=>reorder(row.id,-1)}><ChevronUp size={16}/></button>
                     <button aria-label={row.title+' 아래로 이동'} title="아래로 이동" disabled={moving || row===files.at(-1)}
