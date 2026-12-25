@@ -135,6 +135,7 @@ function DeskSession({ onEnd, invite }) {
             refreshBallots: () => refresh(),
             desk: {
                 save: (mode,payload) => operation(mode,payload),
+                detail: (memberId,meetingId,expectedId) => operation('detail',{memberId,meetingId,expectedId}),
                 mail: async (memberId,meetingId,expectedId) =>
                     (await operation('detail',{memberId,meetingId,expectedId})).mail
             }

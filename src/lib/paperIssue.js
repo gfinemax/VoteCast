@@ -58,6 +58,6 @@ export function admissionPapers(record,type) {
 export function fieldPayload(meetingId,type,proxyName) {
     return {
         meetingId,meetingType:type,proxyName:type==='proxy'?proxyName.trim():null,
-        electionMode:'none',ballotIssued:false,papers:admissionPapers(null,type)
+        electionMode:'none',ballotIssued:false,papers:{...admissionPapers(null,type),fieldDesk:true}
     };
 }

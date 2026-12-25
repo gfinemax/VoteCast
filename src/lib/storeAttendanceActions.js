@@ -2,7 +2,8 @@ import { normalizeCheckInPayload } from './storeNormalizers';
 import { announceAttendance } from './attendanceSignals';
 import { getAgendaIdsForMeeting, isElectionModeAllowedForMeetingType } from './voteCalculations';
 import { getExcludedMemberIds, getMeetingAdmissionStatus, isWrittenCountingOpen } from './storeHelpers';
-import { checkInMember, replaceCheckInMember, cancelCheckInMember, saveWrittenAdmission, saveWrittenCount } from './votecastRepository';
+import { usesPaperDesk } from './paperIssue';
+import { fetchDeskReceipt, checkInMember, replaceCheckInMember, cancelCheckInMember, saveWrittenAdmission, saveWrittenCount } from './votecastRepository';
 
 function validateBallots(agendas, rows) {
     const ids = new Set(agendas.map(a => a.id));
@@ -11,7 +12,7 @@ function validateBallots(agendas, rows) {
     ) && ids.size === 0;
 }
 
-export function createAttendanceActions({ getState, getPending, getChannel, refreshBallots, desk }) {
+export function createAttendanceActions({ getState, getPending, getChannel, refreshBallots, desk, role }) {
     async function persist(meetingId, key, request, change) {
         const pending = getPending();
         if (pending.has(key)) return { ok: false, error: new Error('이미 처리 중입니다.') };
@@ -40,8 +41,11 @@ export function createAttendanceActions({ getState, getPending, getChannel, refr
         const meetingId = payload.meetingId || state.activeMeetingId;
         const key = meetingId + ':' + memberId;
         const fail = message => ({ ok: false, error: new Error(message) });
-        if (!meetingId || state.activeMeetingId !== meetingId
-            || getMeetingAdmissionStatus(state.voteData, meetingId) !== 'open') {
+        const status = getMeetingAdmissionStatus(state.voteData, meetingId);
+        const correction = !desk && usesPaperDesk(meetingId) && status === 'closed'
+            && (role === 'admin' || role === 'commission') && (mode === 'edit' || mode === 'cancel')
+            && input?.papers?.committeeCorrection === true && !input.papers.fieldDesk;
+        if (!meetingId || (!correction && (state.activeMeetingId !== meetingId || status !== 'open'))) {
             return fail('현재 접수 중인 총회가 아닙니다.');
         }
         if (state.dataConnectionError) return fail(state.dataConnectionError);
@@ -93,6 +97,7 @@ export function createAttendanceActions({ getState, getPending, getChannel, refr
         checkInMember: (...args) => commit('new', ...args),
         replaceCheckInMember: (...args) => commit('edit', ...args),
         cancelCheckInMember: (memberId, meetingId, expectedId, papers) => commit('cancel', memberId, { meetingId, expectedId, papers }),
+        getDeskReceipt: desk ? desk.detail : fetchDeskReceipt,
         getCheckInDetails: async (memberId, meetingId = getState().activeMeetingId) => {
             const latest = await refreshBallots();
             if (!latest) throw new Error('접수 내역을 다시 불러오지 못했습니다.');

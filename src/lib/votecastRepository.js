@@ -205,6 +205,14 @@ function saveAdmission(mode, { papers, memberId, meetingId, expectedId, type, ha
     });
 }
 
+export async function fetchDeskReceipt(memberId,meetingId,expectedId) {
+    const {data,error}=await supabase.rpc('votecast_desk_receipt',{
+        p_mid:meetingId,p_member:memberId,p_expected:String(expectedId)
+    });
+    if (error) throw error;
+    return data;
+}
+
 export const checkInMember = payload => saveAdmission('new', payload);
 export const replaceCheckInMember = payload => saveAdmission('edit', payload);
 export const cancelCheckInMember = (memberId, meetingId, expectedId, papers) => saveAdmission('cancel', { memberId, meetingId, expectedId, papers });

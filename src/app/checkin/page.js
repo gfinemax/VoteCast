@@ -768,7 +768,7 @@ function CheckInSession() {
                 onFocus={() => { setIsStatsOpen(false); if (!paperDesk) setReceipt(''); }}
             />
             {paperDesk && paperMember && <PaperDesk member={paperMember} meetingId={displayMeetingId}
-                record={attendanceRecordByMemberId.get(paperMember.id) || paperMember.existing}
+                deskLabel={state.deskLabel}
                 records={attendanceRecordByMemberId} enabled={canRegisterForDisplayedMeeting} actions={actions}
                 close={()=>setPaperMember(null)} done={message=>{
                     setPaperMember(null); setReceipt(message); setSearchTerm(''); setIsStatsOpen(false);

@@ -55,7 +55,7 @@ test('onsite payload separates attendance from delivery and never sends vote cho
         const actual=fieldPayload(25,type,' A ',true,true,true);
         assert.deepEqual(actual,{
             meetingId:25,meetingType:type,proxyName:type==='proxy'?'A':null,ballotIssued:false,
-            electionMode:'none',papers:{ratification:false}
+            electionMode:'none',papers:{ratification:false,fieldDesk:true}
         });
     }
 });
@@ -82,6 +82,8 @@ test('paper desk enforces both QR and signed-in admission rules and preserves le
           select md5(r)::uuid, r || '@example.com', jsonb_build_object('votecast_role',r)
           from unnest(array['admin','commission','projector','checkin']) r;
         insert into auth.users(id,email,raw_app_meta_data) values(md5('new')::uuid,'new@example.com','{"provider":"google"}');
+        insert into auth.users(id,email,raw_app_meta_data) values(md5('second')::uuid,'second@example.com','{"votecast_role":"checkin"}'),
+          (md5('unassigned')::uuid,'other@example.com','{"votecast_role":"commission"}');
         insert into auth.users(id,email,email_confirmed_at) values(md5('pending')::uuid,'pending@example.com',null);
         create function auth.uid() returns uuid language sql as $$
           select md5(coalesce(nullif(current_setting('test.identity',true),''),current_setting('test.role')))::uuid $$;
@@ -102,7 +104,7 @@ test('paper desk enforces both QR and signed-in admission rules and preserves le
 
     const dir = new URL('../supabase/migrations/', import.meta.url);
     await db.exec(await readFile(new URL('../create_written_votes_and_rpc.sql',import.meta.url),'utf8'));
-    for (const file of (await readdir(dir)).filter(f=>f.endsWith('.sql') && f<='20261225190617_remove_admission_reason_requirement.sql').sort()) {
+    for (const file of (await readdir(dir)).filter(f=>f.endsWith('.sql') && f<='20261225191402_allow_owned_desk_corrections.sql').sort()) {
         if (file.startsWith('20261224095000')) {
             await db.exec(`
                 set test.role='admin';
@@ -131,7 +133,8 @@ test('paper desk enforces both QR and signed-in admission rules and preserves le
     const admit=(member,type,issued,ratification,extra={})=>row(
         'select public.votecast_admit($1,25,$2,$3,$4,$5,$6,$7,null,$8)',
         [extra.mode||'new',member,type,extra.election??issued,issued,extra.name??null,
-            JSON.stringify({paperIssue:{ratification,authorized:extra.authorized,reason:extra.reason}}),extra.id??null]);
+            JSON.stringify({paperIssue:{ratification,authorized:extra.authorized,reason:extra.reason,
+                fieldDesk:extra.fieldDesk,committeeCorrection:extra.committeeCorrection}}),extra.id??null]);
     const lookup=id=>row('select * from attendance where meeting_id=25 and member_id=$1',[id]);
     const migrated=(await row('select public.votecast_paper_check(25) as v')).v;
     assert.equal(migrated.stale,false);
@@ -141,9 +144,9 @@ test('paper desk enforces both QR and signed-in admission rules and preserves le
     assert.equal(legacy.ratification_issued,true);
     assert.equal(legacy.has_election,true);
     await assume('checkin');
-    await assert.rejects(admit(2,'written',false,null),/신규 접수/);
+    await assert.rejects(admit(2,'written',false,null),/출석만/);
     await assert.rejects(admit(2,'proxy',false,true,{name:'A'}),/제7호/);
-    await assert.rejects(admit(2,'proxy',true,true,{name:'A',authorized:true}),/신규 접수/);
+    await assert.rejects(admit(2,'proxy',true,true,{name:'A',authorized:true}),/출석만/);
     await assert.rejects(admit(2,'direct',false,true,{election:true}),/선거용지/);
     await assert.rejects(admit(2,'direct',true,null),/출석만/);
     await assert.rejects(admit(2,'proxy',false,true,{name:'A',authorized:true}),/제7호/);
@@ -152,14 +155,29 @@ test('paper desk enforces both QR and signed-in admission rules and preserves le
     assert.equal(proxy.ratification_issued,null);
     assert.equal(proxy.has_election,false);
     await assert.rejects(admit(2,'direct',true,true),{code:'VC001'});
-    await assert.rejects(admit(2,null,false,null,{mode:'cancel',id:proxy.id,reason:'test'}),/신규 접수/);
+    const receipt=async(m,id)=>(await row('select public.votecast_desk_receipt(25,$1,$2) as r',[m,id])).r;
+    assert.equal((await receipt(2,proxy.id)).canCorrect,true);
+    await db.exec("set test.identity='second'");
+    assert.deepEqual(await receipt(2,proxy.id),{canCorrect:false});
+    await assert.rejects(admit(2,null,false,null,{mode:'cancel',id:proxy.id}),{code:'42501'});
+    await db.exec("reset test.identity");
     await assert.rejects(admit(3,'proxy',false,true,{name:'  ',authorized:true}),/대리인 성명/);
     await row("select public.votecast_admit('new',25,3,'direct',false,false)");
-    assert.equal((await lookup(3)).has_election,false);
+    const first=await lookup(3);
+    assert.equal(first.has_election,false);
+    await admit(3,'proxy',false,false,{mode:'edit',id:first.id,name:'B'});
+    await assert.rejects(admit(3,null,false,null,{mode:'cancel',id:first.id}),{code:'VC001'});
+    await admit(3,null,false,null,{mode:'cancel',id:(await lookup(3)).id});
+    assert.equal(await lookup(3),undefined);
     await assume('admin');
     await assert.rejects(admit(2,'proxy',false,true,{name:'A',mode:'edit',id:proxy.id,reason:'test'}),/제7호/);
     await admit(2,'direct',false,false,{mode:'edit',id:proxy.id});
     await assert.rejects(admit(2,'direct',false,false,{mode:'edit',id:proxy.id}),{code:'VC001'});
+    const takenOver=(await lookup(2)).id;
+    await assume('checkin');
+    assert.equal((await receipt(2,takenOver)).canCorrect,false);
+    await assert.rejects(admit(2,null,false,null,{mode:'cancel',id:takenOver}),{code:'42501'});
+    await assume('admin');
     await admit(1,'direct',false,null,{election:true,mode:'edit',id:legacy.id});
     assert.equal((await lookup(1)).has_election,true);
     assert.equal((await lookup(1)).ratification_issued,true);
@@ -168,8 +186,9 @@ test('paper desk enforces both QR and signed-in admission rules and preserves le
     const history=(await row("select public.votecast_count_sheet(25,'admission_history','{}') as events")).events;
     assert.ok(history.some(e=>e.before?.type==='proxy' && e.before.reason===null && e.after.type==='direct'));
     await admit(4,'written',false,null,{election:true});
+    const mailed=(await lookup(4)).id;
     const manage=async(action,a)=>(await row('select public.votecast_desks($1,25,$2,$3,$4) as v',
-        [action,a?.id??null,a?.version??null,action==='create'?'["Desk"]':null])).v;
+        [action,a?.id??null,a?.version??null,action==='create'?'["Desk","Desk2"]':null])).v;
     await manage('create');
     const account=async()=> (await manage('list')).accounts[0];
     const {token}=await manage('issue',await account());
@@ -180,34 +199,66 @@ test('paper desk enforces both QR and signed-in admission rules and preserves le
     await assume('admin');
     const a=await account();
     await manage('approve',a);
+    const second=async()=> (await manage('list')).accounts.find(ac=>ac.id!==a.id);
+    const {token:nextToken}=await manage('issue',await second());
+    await db.exec('set role anon');
+    const {sessionKey:otherKey}=await desk('claim',nextToken);
+    await assume('admin');
+    const other=await second();
+    await manage('approve',other);
     await db.exec('set role anon');
     const direct={account:a.id,memberId:5,...fieldPayload(25,'direct','')};
     await assert.rejects(desk('new',sessionKey,{...direct,papers:{ratification:true}}),/제7호/);
     await assert.rejects(desk('new',sessionKey,{...direct,electionMode:'onsite',ballotIssued:true}),/출석만/);
     await assert.rejects(desk('new',sessionKey,{...direct,memberId:4}),{code:'VC001'});
-    await assert.rejects(desk('new',sessionKey,{...direct,meetingType:'written',electionMode:'mail'}),/신규 접수/);
-    await assert.rejects(desk('detail',sessionKey,direct),/선관위/);
+    await assert.rejects(desk('new',sessionKey,{...direct,meetingType:'written',electionMode:'mail'}),/출석만/);
+    await assert.rejects(receipt(2,proxy.id),{code:'42501'});
+    assert.deepEqual(await desk('detail',sessionKey,direct),{status:'detail',canCorrect:false});
     assert.equal((await desk('new',sessionKey,direct)).status,'saved');
     const saved=(await desk('read',sessionKey)).attendance.find(r=>r.member_id===5);
     assert.equal(saved.ballot_issued,false);
     assert.equal(saved.has_election,false);
     assert.equal(saved.ratification_issued,null);
-    await assert.rejects(desk('cancel',sessionKey,{...direct,expectedId:saved.id}),/신규 접수/);
+    const mailData={...direct,memberId:4,expectedId:mailed};
+    assert.deepEqual(await desk('detail',sessionKey,mailData),{status:'detail',canCorrect:false});
+    await assert.rejects(desk('cancel',sessionKey,mailData),{code:'42501'});
+    const original={...direct,expectedId:saved.id};
+    const otherData={...original,account:other.id,papers:{desk_owner:a.id,committeeCorrection:true}};
+    const detail=await desk('detail',sessionKey,original);
+    assert.ok(detail.canCorrect && detail.at);
+    assert.deepEqual(Object.keys(detail).sort(),['at','canCorrect','status']);
+    assert.deepEqual(await desk('detail',otherKey,otherData),{status:'detail',canCorrect:false});
+    await assert.rejects(desk('cancel',otherKey,original),/계정/);
+    await assert.rejects(desk('edit',otherKey,otherData),{code:'42501'});
+    await assert.rejects(desk('cancel',otherKey,otherData),{code:'42501'});
+    await assert.rejects(desk('edit',sessionKey,{...original,electionMode:'onsite',ballotIssued:true}),/출석만/);
+    const read5=async()=> (await desk('read',sessionKey)).attendance.find(r=>r.member_id===5);
+    // A ballot recorded outside this dialog must also block a stale desk.
+    await db.exec("reset role; update attendance set ballot_issued=true where member_id=5; set role anon");
+    assert.equal((await desk('detail',sessionKey,original)).canCorrect,false);
+    await assert.rejects(desk('cancel',sessionKey,original),{code:'42501'});
+    await db.exec("reset role; update attendance set ballot_issued=false where member_id=5; set role anon");
+    await desk('edit',sessionKey,{...original,...fieldPayload(25,'proxy','A')});
+    assert.equal((await read5()).proxy_name,'A');
+    await assert.rejects(desk('cancel',sessionKey,original),{code:'VC001'});
+    await desk('edit',sessionKey,{...original,...fieldPayload(25,'proxy','B'),expectedId:(await read5()).id});
+    assert.equal((await read5()).proxy_name,'B');
+    await desk('edit',sessionKey,{...original,expectedId:(await read5()).id});
+    await desk('cancel',sessionKey,{...original,expectedId:(await read5()).id});
     await assume('admin');
-    await admit(5,null,false,null,{mode:'cancel',id:saved.id});
     assert.equal(await lookup(5),undefined);
     const cancelled=(await row("select public.votecast_count_sheet(25,'admission_history','{}') as events")).events;
-    assert.ok(cancelled.some(e=>e.member===5 && e.before?.type==='direct' && e.before.reason===null && !e.after));
+    assert.ok(cancelled.some(e=>e.member===5 && e.duty==='desk' && e.desk===a.label && e.before?.type==='direct' && e.before.reason===null && !e.after));
     assert.equal((await lookup(4)).has_election,true);
     const returns=async(save=null,mid=25)=>(await row('select public.votecast_paper_check($1,$2) as result',
         [mid,save?JSON.stringify(save):null])).result;
     const prior=(await db.query('select * from attendance order by id')).rows;
-    const original=await returns();
-    assert.equal(original.writable,true);
-    assert.deepEqual(original.totals,paperTotals(prior));
-    assert.equal(original.stale,true);
-    assert.deepEqual(original.received,{election:0,mail:0});
-    const data={seq:original.seq,basis:original.basis,received:{election:0,mail:1}};
+    const inventory=await returns();
+    assert.equal(inventory.writable,true);
+    assert.deepEqual(inventory.totals,paperTotals(prior));
+    assert.equal(inventory.stale,true);
+    assert.deepEqual(inventory.received,{election:0,mail:0});
+    const data={seq:inventory.seq,basis:inventory.basis,received:{election:0,mail:1}};
     await assert.rejects(returns(null,1),{code:'42501'});
     await assert.rejects(returns({...data,received:{mail:1}}),/정수/);
     await assert.rejects(returns({...data,received:{...data.received,election:-1}}),/정수/);
@@ -253,12 +304,46 @@ test('paper desk enforces both QR and signed-in admission rules and preserves le
     const changed=await returns();
     assert.equal(changed.stale,true);
     await assert.rejects(returns({...data,seq:savedCheck.seq}),{code:'VC001'});
-    await db.exec("update system_settings set vote_data=jsonb_set(vote_data,'{meetingAdmissionStatus,25}','\"closed\"') where id=1");
+    // An old QR label is insufficient. Committee corrections end desk ownership.
+    await db.exec('set role anon');
+    await desk('new',sessionKey,direct);
+    const oldId=(await read5()).id;
+    await db.exec("reset role; update votecast_private.admission_events set desk_owner=null where member_id=5; set role anon");
+    await assert.rejects(desk('cancel',sessionKey,{...direct,expectedId:oldId}),{code:'42501'});
+    await assume('admin');
+    await admit(5,null,false,null,{mode:'cancel',id:oldId});
+    await admit(5,'direct',false,false,{fieldDesk:true});
+    assert.ok((await receipt(5,(await lookup(5)).id)).canCorrect);
+    await admit(5,'proxy',false,false,{mode:'edit',name:'D',id:(await lookup(5)).id});
+    assert.equal((await receipt(5,(await lookup(5)).id)).canCorrect,false);
+    await assume('checkin');
+    await admit(3,'direct',false,false);
+    const own=(await lookup(3)).id;
+    await assume('admin');
+    await db.exec("update system_settings set active_meeting_id=null,vote_data=jsonb_set(vote_data,'{meetingAdmissionStatus,25}','\"closed\"') where id=1");
     await assert.rejects(admit(7,'direct',false,false),/마감/);
+    const closed={mode:'edit',name:'C',id:own,committeeCorrection:true};
+    await assert.rejects(admit(7,'direct',false,false,{committeeCorrection:true}),/마감/);
+    await assert.rejects(admit(3,'proxy',false,false,{...closed,fieldDesk:true}),/마감/);
+    await assert.rejects(admit(3,'proxy',false,false,{...closed,committeeCorrection:false}),/마감/);
+    await assume('checkin');
+    assert.equal((await receipt(3,own)).canCorrect,false);
+    await assert.rejects(admit(3,'proxy',false,false,closed),/마감/);
+    await db.exec('set role anon');
+    assert.equal((await desk('cancel',sessionKey,original)).status,'waiting');
     await assume('commission');
     assert.equal((await lookup(6)).type,'direct');
     await assume('admin');
-    assert.equal((await returns({...data,seq:changed.seq,basis:changed.basis})).stale,false);
+    assert.equal((await returns({...data,seq:changed.seq,basis:(await returns()).basis})).stale,false);
+    await assume('commission');
+    await db.exec("set test.identity='unassigned'");
+    await assert.rejects(admit(3,'proxy',false,false,closed),{code:'42501'});
+    await db.exec("reset test.identity");
+    await admit(3,'proxy',false,false,closed);
+    assert.equal((await lookup(3)).proxy_name,'C');
+    await assume('admin');
+    await admit(3,null,false,null,{...closed,id:(await lookup(3)).id,mode:'cancel'});
+    assert.equal(await lookup(3),undefined);
     await db.exec(`reset role; update system_settings set vote_data=vote_data || '{"meetingDataVersions":{"25":"reset"}}' where id=1`);
     await assume('admin');
     assert.equal((await returns()).received,null);

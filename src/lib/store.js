@@ -407,13 +407,14 @@ export function StoreProvider({ children, role }) {
 
     const runAttendance = React.useCallback((method, args) => {
         const handlers = createAttendanceActions({
+            role,
             getState: () => stateRef.current,
             getPending: () => pendingAttendanceOpsRef.current,
             getChannel: () => attendanceSyncChannelRef.current,
             refreshBallots
         });
         return handlers[method](...args);
-    }, [refreshBallots]);
+    }, [refreshBallots, role]);
 
     // Actions
     const actions = React.useMemo(() => ({
@@ -514,6 +515,7 @@ export function StoreProvider({ children, role }) {
         saveWrittenCount: (...args) => runAttendance('saveWrittenCount', args),
         replaceCheckInMember: (...args) => runAttendance('replaceCheckInMember', args),
         cancelCheckInMember: (...args) => runAttendance('cancelCheckInMember', args),
+        getDeskReceipt: (...args) => runAttendance('getDeskReceipt', args),
         getCheckInDetails: (...args) => runAttendance('getCheckInDetails', args),
         addAgenda: async (newAgenda, insertAfterOrderIndex = null) => {
             // Optimistic ID (temp) - ensuring it doesn't collide with real IDs (usually small integers)

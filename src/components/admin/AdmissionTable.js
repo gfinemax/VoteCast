@@ -83,7 +83,7 @@ function AdmissionReview({row,payload,votes,named,secret,cancel,busy,disabled,er
     </>;
 }
 
-function AdmissionEditor({row,meeting,report,enabled,done,close,review,setReview,busy,setBusy}) {
+function AdmissionEditor({row,meeting,report,enabled,closed,done,close,review,setReview,busy,setBusy}) {
     const {state,actions}=useStore();
     const {record,id}=row;
     const elections=meeting.items.filter(a=>a.type==='election');
@@ -116,7 +116,10 @@ function AdmissionEditor({row,meeting,report,enabled,done,close,review,setReview
         proxyName:type==='proxy'?name.trim():null,ballotIssued:mode==='onsite' && issued,
         electionVotes:mode==='mail'?named.map(a=>({agenda_id:a.id,choice:votes[a.id]})):[]};
     const cancel=review==='cancel';
-    if (paperDesk) payload.papers=admissionPapers(record,type);
+    if (paperDesk) {
+        payload.papers=admissionPapers(record,type);
+        if (closed && record) payload.papers.committeeCorrection=true;
+    }
     const disabled=locked || (cancel?counted:!!problem);
     const unavailable=stale?'접수가 변경되었습니다. 창을 닫고 다시 확인하세요.':!enabled?'현재 접수할 수 없습니다.':'';
     function reviewAction(action) {
@@ -288,7 +291,7 @@ function useNewAdmissions(byMember) {
     return body;
 }
 
-export default function AdmissionTable({rows,admissions,filter,setFilter,meeting,report,admission,blocked,canManage,done,print,openWritten}) {
+export default function AdmissionTable({rows,admissions,filter,setFilter,meeting,report,admission,closed,blocked,canManage,done,print,openWritten}) {
     const body=useNewAdmissions(report.byMember);
     const [quick,setQuick]=useState(false);
     const [paperFilter,setPaperFilter]=useState('전체');
@@ -307,7 +310,8 @@ export default function AdmissionTable({rows,admissions,filter,setFilter,meeting
     const events=log || [];
     const latest=new Map(events.filter(e=>e.record).map(e=>[e.record,e]));
     const members=new Set(events.map(e=>e.member));
-    const enabled=canManage && admission && !blocked;
+    const closedCorrection=closed && usesPaperDesk(meeting.id);
+    const canChange=row=>canManage && !blocked && (admission || (closedCorrection && !!row.record));
     const secret=isSecretElection(meeting.items.filter(a=>a.type==='election'));
     const papers=usesPaperDesk(meeting.id) && paperTotals(report.byMember.values());
     const {visible,counts}=papers ? paperRoster(rows,paperFilter) : {visible:rows};
@@ -335,7 +339,8 @@ export default function AdmissionTable({rows,admissions,filter,setFilter,meeting
         </div>
         <RosterFilters {...{admissions,filter,setFilter}}/>
         {papers && <PaperSummary papers={papers} counts={counts} filter={paperFilter} select={setPaperFilter}/>}
-        {!admission ? <p className="cm-help">접수가 닫혀 있습니다. 총회관리에서 접수를 시작하거나 재개하세요.</p> :
+        {closedCorrection && !quick ? <p className="cm-help">접수 마감 · 관리자와 배정된 위원장만 기존 접수를 변경·취소할 수 있습니다. 신규 접수는 접수 재개 후 가능합니다.</p> :
+            !admission ? <p className="cm-help">접수가 닫혀 있습니다. 총회관리에서 접수를 시작하거나 재개하세요.</p> :
             quick ? <p>제출자를 확인하고 서면 접수를 누르세요. 기존 우편투표는 유지됩니다.</p> :
             !canManage && <p className="cm-help">관리자와 이 총회에 배정된 위원장이 접수를 변경할 수 있습니다. 서면 제출은 ‘서면 일괄 접수’에서 처리하세요.</p>}
         {log===false && <p role="alert">접수 이력을 불러오지 못했습니다. 접수 시각과 담당자를 확인할 수 없습니다.</p>}
@@ -363,9 +368,9 @@ export default function AdmissionTable({rows,admissions,filter,setFilter,meeting
                     <td className="cm-operator">{operator(e)}<small>{time(e?.at || r.record?.created_at)}</small>
                         {members.has(r.id) && <button className="text-blue-700 underline" onClick={()=>setSelected({...r,history:true})}>이력 보기</button>}</td>
                     <td>{quick ? <button className="cm-btn" disabled={blocked || !admission || r.disabled} onClick={r.select}>{r.detail}</button> :
-                        canManage ? <button className="cm-btn" disabled={!enabled} onClick={()=>setSelected(r)}>{r.record?'변경':'접수하기'}</button> : '조회 전용'}</td></tr>;
+                        canManage ? <button className="cm-btn" disabled={!canChange(r)} onClick={()=>setSelected(r)}>{r.record?'변경':'접수하기'}</button> : '조회 전용'}</td></tr>;
             })}</tbody></table>}
-        {selected && <AdmissionDialog {...{meeting,report,enabled,events}} row={selected} close={()=>setSelected(null)}
+        {selected && <AdmissionDialog enabled={canChange(selected)} {...{meeting,report,closed,events}} row={selected} close={()=>setSelected(null)}
             done={message=>{setSelected(null);done(message);}}/>}
     </>;
 }
