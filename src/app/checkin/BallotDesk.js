@@ -74,7 +74,7 @@ function BallotConfirmation({entry,phase,record,actions,refresh,blocked,manage,c
 }
 
 export default function BallotDesk({members,records,phase,refresh,actions,blocked,manage=false}) {
-    const [filter,setFilter]=useState(manage?'issued':'ready');
+    const [filter,setFilter]=useState(manage?'issued':'eligible');
     const [search,setSearch]=useState('');
     const [entry,setEntry]=useState(null);
     const [receipt,setReceipt]=useState('');
@@ -113,13 +113,20 @@ export default function BallotDesk({members,records,phase,refresh,actions,blocke
                 placeholder="조합원 번호 또는 성명" aria-label="교부 명부 검색" autoComplete="off"/>
         </div>
         {receipt && <p role="status" className="rounded-lg bg-blue-100 p-2 text-sm font-bold text-blue-950">{receipt}</p>}
-        {!manage ? <div className="flex min-h-11 shrink-0 items-center justify-between gap-2 text-sm">
-            <strong className={returning?'text-red-800':'text-blue-900'} aria-live="polite">
-                {returning?'내 교부 내역':'교부 가능'} {visible.length}명
-            </strong>
-            {search.trim() && <button className="min-h-11 font-semibold text-blue-700" onClick={()=>setSearch('')}>검색 지우기</button>}
+        {!manage ? <div className="flex min-h-11 shrink-0 flex-wrap items-center justify-between gap-2 text-sm">
+            {returning || search.trim() ? <>
+                <strong className={returning?'text-red-800':'text-blue-900'} aria-live="polite">
+                    {returning?'내 교부 내역':filter==='ready'?'미교부':'교부 대상'} {visible.length}명
+                </strong>
+                {search.trim() && <button className="min-h-11 font-semibold text-blue-700" onClick={()=>setSearch('')}>검색 지우기</button>}
+            </> : <div className="flex flex-1 gap-1 rounded-xl bg-slate-200 p-1">
+                {[['eligible','교부 대상',denominator],['ready','미교부',counts.ready]].map(([key,title,count])=>
+                    <button key={key} aria-pressed={filter===key} onClick={()=>setFilter(key)}
+                        className="min-h-11 flex-1 rounded-lg font-bold text-slate-700 aria-pressed:bg-white aria-pressed:text-blue-800">
+                        {title} {count}명</button>)}
+            </div>}
             {(returning || phase.mine?.length>0) && <button className="min-h-11 rounded-xl border border-slate-300 bg-white px-3 font-semibold"
-                onClick={()=>{setFilter(returning?'ready':'mine');setSearch('');setReceipt('');}}>
+                onClick={()=>{setFilter(returning?'eligible':'mine');setSearch('');setReceipt('');}}>
                 {returning?'교부 목록으로':'내 교부 취소'}
             </button>}
         </div> : search.trim()?<div className="flex min-h-11 items-center justify-between text-sm font-bold">
@@ -133,17 +140,17 @@ export default function BallotDesk({members,records,phase,refresh,actions,blocke
         <div ref={list} className="min-h-0 flex-1 divide-y divide-slate-200 overflow-y-auto overscroll-contain">
             {!visible.length && <p className="py-8 text-center text-slate-600">
                 {manage?'해당하는 조합원이 없습니다.':returning?'취소할 교부 내역이 없습니다.':
-                    search.trim()?'검색 결과에 교부 가능한 조합원이 없습니다.':'현재 교부 가능한 조합원이 없습니다.'}
+                    search.trim()?'검색 결과가 없습니다.':filter==='ready'?'미교부자가 없습니다.':'교부 대상자가 없습니다.'}
             </p>}
             {visible.map(row=>{
                 const {member,status,reason,own}=row;
                 const canIssue=status==='ready' && (phase.open || (manage && phase.revision!=='idle'));
-                const canReturn=status==='issued' && (manage || own);
+                const canReturn=status==='issued' && (manage || (returning && own));
                 const action=canReturn?'교부 취소':phase.open?'교부하기':'교부 정정';
                 return <div key={member.id} className="flex min-h-16 items-center gap-3 py-2">
                     <span className="font-semibold text-slate-600">{member.unit}</span>
                     <div className="min-w-0 flex-1 break-all"><strong className="text-lg">{member.name}</strong>
-                        <p className="text-xs text-slate-600">{reason}{own?' · 내 교부':''}</p></div>
+                        <p className="text-xs text-slate-600">{status==='issued' && !canReturn?'직접 참석':reason}{own?' · 내 교부':''}</p></div>
                     {canIssue || canReturn ? <button disabled={blocked} onClick={()=>setEntry({...row,revision:phase.revision})}
                         aria-label={member.unit+' '+action}
                         className={'min-h-11 shrink-0 rounded-xl px-4 text-sm font-bold disabled:opacity-50 '+(canReturn?
@@ -154,6 +161,6 @@ export default function BallotDesk({members,records,phase,refresh,actions,blocke
             })}
         </div>
         {entry && <BallotConfirmation {...{entry,phase,actions,refresh,blocked,manage,counts}} record={records.get(entry.member.id)}
-            close={()=>setEntry(null)} done={message=>{setEntry(null);setSearch('');setReceipt(message);if (returning) setFilter('ready');}}/>}
+            close={()=>setEntry(null)} done={message=>{setEntry(null);setSearch('');setReceipt(message);if (returning) setFilter('eligible');}}/>}
     </section>;
 }

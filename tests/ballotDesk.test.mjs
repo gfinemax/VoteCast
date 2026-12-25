@@ -18,7 +18,11 @@ const phase={open:true,admission:'open',mine:['2'],blocked:['6'],revision:'phase
 test('issuance separates ready, unresolved, mail and delivered sets and searches member identity only',()=>{
     const {visible,counts}=ballotRoster(members,records,phase);
     assert.deepEqual(counts,{all:8,direct:4,ready:1,issued:1,unknown:2,mail:1,election:3});
-    assert.deepEqual(visible.map(r=>r.member.id),[1]);
+    assert.deepEqual(visible.map(r=>r.member.id),[1,2]);
+    assert.equal(visible.length,counts.ready+counts.issued);
+    assert.deepEqual(ballotRoster([...members].reverse(),records,phase).visible.map(r=>r.status),['ready','issued']);
+    assert.deepEqual(ballotRoster(members,records,phase,'eligible','102').visible.map(r=>r.status),['issued']);
+    assert.equal(ballotRoster(members,records,phase,'eligible','103').visible.length,0);
     assert.equal(ballotRoster(members,records,phase,'issued').visible[0].own,true);
     assert.equal(ballotRoster(members,records,{...phase,mine:[]},'issued').visible[0].own,false);
     assert.equal(ballotRoster(members,records,phase,'ready','위임').visible.length,0);
@@ -28,7 +32,7 @@ test('issuance separates ready, unresolved, mail and delivered sets and searches
         ['ready','issued','mail','absent','unknown','unknown','absent','absent']);
 });
 
-test('desk searches keep only ready members and returns show only the issuing account',()=>{
+test('pending searches keep only ready members and returns show only the issuing account',()=>{
     for (const search of ['','조합원','10','조합원 1']) {
         assert.deepEqual(ballotRoster(members,records,phase,'ready',search).visible.map(r=>r.member.id),[1]);
     }
@@ -38,7 +42,8 @@ test('desk searches keep only ready members and returns show only the issuing ac
     assert.deepEqual(ballotRoster(members,records,phase,'mine','조합원').visible.map(r=>r.member.id),[2]);
     assert.equal(ballotRoster(members,records,{...phase,mine:[]},'mine','102').visible.length,0);
     const after=new Map(records).set(1,{id:9,type:'direct',has_election:true,ballot_issued:true});
-    assert.equal(ballotRoster(members,after,phase).visible.length,0);
+    assert.equal(ballotRoster(members,after,phase).visible.length,2);
+    assert.equal(ballotRoster(members,after,phase,'ready').visible.length,0);
     assert.equal(ballotRoster(members,after,phase,'mine').visible.length,1);
 });
 
