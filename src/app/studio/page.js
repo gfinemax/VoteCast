@@ -210,7 +210,13 @@ export default function StudioPage() {
             throw new Error('총회 또는 진행 순서가 변경되었습니다. 다시 열어 주세요.');
         }
         const old = panel.row;
-        if (old && !additions.some(item=>item.id===old.id)) throw new Error('자료가 삭제되었습니다. 진행 순서를 확인하세요.');
+        if (old) {
+            const current = additions.find(item=>item.id===old.id);
+            if (!current) throw new Error('자료가 삭제되었습니다. 진행 순서를 확인하세요.');
+            if (['after','kind','title','src','body','page','endPage'].some(key=>current[key]!==old[key])) {
+                throw new Error('다른 PC에서 이 자료를 수정했습니다. 창을 닫고 최신 자료를 다시 열어 주세요.');
+            }
+        }
         const updated = additions.filter(item=>item.id!==old?.id);
         if (cue) {
             const pos = old && old.after===cue.after ? additions.findIndex(item=>item.id===old.id) : updated.length;
@@ -220,8 +226,7 @@ export default function StudioPage() {
         setNext(cue?.id || old?.after || null);
         close();
     };
-    const addMaterial = row => setPanel({kind:'edit',meetingId:meeting.id,folder:row,
-        presentations:presentationChoices(meeting,additions,rows)});
+    const addMaterial = row => setPanel({kind:'edit',meetingId:meeting.id,folder:row});
     const manageReports = () => setPanel({kind:'reports',meeting});
     const saveReports = async (original, reports) => {
         const result = await actions.updateAgenda({id:original.id,report_items:reports},original.vote_revision);
@@ -259,6 +264,7 @@ export default function StudioPage() {
         {committee ? <CommitteeDesk key={meeting?.id+':'+dataVersion} {...{meeting,work,status,live,collapsed,voteControl,modeStatus,selectWork,step}}
             online={connected && !offline && !!feed}/> : <div className="vc-columns">
             {!collapsed && <Rundown key={'rundown-'+meeting?.id} {...{meeting,rows,selected,work,live,choose,tallyUrl,manageReports,addMaterial,reorder,moving}} connected={connected && !offline && !!feed}
+                sync={state.materialSync} syncError={state.dataConnectionError} refreshMaterials={actions.refreshMaterials}
                 edit={row=>setPanel({kind:'edit',row,meetingId:meeting.id,
                     folder:row?.kind==='slides' && (row.report || isDecisionMaterial(row)) ? rows.find(r=>r.id===row.after) : null})}
                 manage={()=>setPanel({kind:'manage',originalId:currentAgendaId})}/>}
@@ -325,7 +331,8 @@ export default function StudioPage() {
             <ReportEditor meeting={panel.meeting} groups={groups} save={saveReports} close={close}/>
         </Modal>}
         {panel?.kind==='edit' && meeting && <Modal title={(panel.folder?.memberIntro?'조합원 협조 요청사항 발표 자료':panel.folder?.agenda?'의결안건 발표 자료':panel.folder?'보고 발표 자료':'안내 및 자료')+(panel.row?' 편집':' 추가')} onClose={close}>
-            <CueEditor initial={panel.row} folder={panel.folder} presentations={panel.presentations}
+            <CueEditor initial={panel.row} folder={panel.folder}
+                presentations={panel.folder && !panel.row ? presentationChoices(meeting,additions,rows) : undefined}
                 rows={rows} after={selected?.after || selected?.id} onSave={saveCue} onClose={close}/>
         </Modal>}
         {panel?.kind==='finish' && <Modal title="출석 접수 마감" onClose={close}>

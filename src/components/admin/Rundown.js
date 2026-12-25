@@ -1,14 +1,31 @@
 'use client';
 
 import { useEffect, useRef, useState } from 'react';
-import { Calculator, Check, ChevronDown, ChevronRight, ChevronUp, Coffee, FileText, Flag, Folder, FolderOpen, Gavel, ImageIcon, Lock, Megaphone, Mic, Monitor, Pencil, PlaySquare, Plus, Settings2, Users, Vote } from 'lucide-react';
+import { Calculator, Check, ChevronDown, ChevronRight, ChevronUp, Coffee, FileText, Flag, Folder, FolderOpen, Gavel, ImageIcon, Lock, Megaphone, Mic, Monitor, Pencil, PlaySquare, Plus, RefreshCw, Settings2, Users, Vote } from 'lucide-react';
 import Link from 'next/link';
 import { groupDecisionRows, isDecisionMaterial, pageRangeLabel, pastReportIds } from '@/lib/broadcast';
 
 const icons = { intro:Megaphone, open:Gavel, greet:Mic, vote:Vote, count:Monitor, result:Monitor, quorum:Users, break:Coffee,
     end:Flag, slides:Monitor, video:PlaySquare, image:ImageIcon };
 
-export default function Rundown({ meeting, rows, selected, work, live, connected, choose, edit, manage, tallyUrl,
+function MaterialStatus({ sync, syncError, refreshMaterials }) {
+    const failed = sync?.failed || syncError;
+    const time = sync?.checkedAt && new Date(sync.checkedAt).toLocaleTimeString('ko-KR',{hour12:false});
+    return <div className="vc-row justify-between border-b border-slate-200 px-3 py-1.5 text-xs">
+        <div>
+            <span role="status" className={failed ? 'font-semibold text-rose-700' : 'font-semibold text-emerald-800'}>
+                {sync?.busy ? '자료 동기화 중…' : failed ? '자료 동기화 확인 필요' : '자료 목록 동기화 완료'}
+            </span>
+            {time && <div className="tabular-nums text-slate-500">마지막 확인 {time}</div>}
+        </div>
+        <button className="vc-icon text-blue-700" type="button" aria-label="발표 자료 목록 새로고침"
+            title="발표 자료 목록 새로고침" onClick={refreshMaterials} disabled={sync?.busy}>
+            <RefreshCw size={16} className={sync?.busy ? 'animate-spin' : ''}/>
+        </button>
+    </div>;
+}
+
+export default function Rundown({ meeting, rows, selected, work, live, connected, choose, edit, manage, tallyUrl, sync, syncError, refreshMaterials,
     manageReports, addMaterial, reorder, moving }) {
     const [expanded,setExpanded] = useState({});
     const [folded,setFolded] = useState({});
@@ -42,6 +59,8 @@ export default function Rundown({ meeting, rows, selected, work, live, connected
         const active = liveRow?.report?.id===id;
         const prepared = selected?.report?.id===id;
         const open = expanded[id] ?? (active || prepared);
+        const children = rows.filter(child=>child.report?.id===id);
+        const files = children.filter(child=>child.kind==='slides').length;
         const state = active ? 'vc-current' : prepared ? 'vc-selected' : past.has(id) ? 'vc-past' : '';
         return <div key={row.id}>
             <div className={'vc-group vc-report '+state}>
@@ -49,6 +68,7 @@ export default function Rundown({ meeting, rows, selected, work, live, connected
                     onClick={()=>{setExpanded({...expanded,[id]:true});choose(row);}}>
                     {open ? <FolderOpen size={16}/> : <Folder size={16}/>}
                     <span className="min-w-0 flex-1 break-keep [overflow-wrap:anywhere]">{row.label}</span>
+                    {!open && files>0 && <span className="shrink-0 text-xs text-blue-700">자료 {files}</span>}
                     {!open && active && <span className="vc-live-tag">{connected?'● LIVE':'선택됨'}</span>}
                     {!open && !active && prepared && <span className="shrink-0 text-xs text-blue-700">준비</span>}
                 </button>
@@ -58,7 +78,7 @@ export default function Rundown({ meeting, rows, selected, work, live, connected
                 </button>
             </div>
             {open && <>
-                {rows.filter(child=>child.report?.id===id).map(renderRow)}
+                {children.map(renderRow)}
                 {addButton(row)}
             </>}
         </div>;
@@ -152,6 +172,7 @@ export default function Rundown({ meeting, rows, selected, work, live, connected
             <button className="vc-icon" title="총회 및 안건 관리" aria-label="총회 및 안건 관리" onClick={manage}><Settings2 size={18}/></button>
             <button className="vc-icon text-blue-700" title="안내 및 자료 추가" aria-label="안내 및 자료 추가" disabled={!meeting} onClick={()=>edit()}><Plus size={20}/></button>
         </div>
+        {refreshMaterials && <MaterialStatus {...{sync,syncError,refreshMaterials}}/>}
         <div ref={list} className="min-h-0 flex-1 overflow-y-auto px-2">
             {!meeting && <button className="vc-small w-full" onClick={manage}>총회 추가</button>}
             {['opening','reports','decisions','closing'].map(section=>{

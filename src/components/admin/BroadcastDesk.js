@@ -70,8 +70,8 @@ export default function BroadcastDesk({ meeting, rows, selected, work, live, fee
     const preview = prepareProgram(selected,meeting,page);
     const broadcast = liveSlides(live,state.projectorData?.program);
     const [liveMax,onLiveCount] = usePageCount(live);
-    const [nextMax,onPreviewCount] = usePageCount(preview);
-    const previewReady = preview?.kind!=='slides' || pageAllowed(preview,preview.page,nextMax);
+    const [nextMax,onPreviewCount,pdfError,retryPdf] = usePageCount(preview);
+    const previewReady = preview?.kind!=='slides' || (!pdfError && pageAllowed(preview,preview.page,nextMax));
     const previewStats = preview?.kind==='quorum' || showsQuorumFooter(preview)
         ? quorumPreview(state,meeting,selected.agenda) : null;
     const external = preview?.kind==='video' || preview?.kind==='image';
@@ -198,7 +198,7 @@ export default function BroadcastDesk({ meeting, rows, selected, work, live, fee
                     {preview?.kind==='slides' ? <>
                         <PageControls program={preview} max={nextMax} change={value=>selected.memberNotice && !selected.custom
                             ? select(memberPage(value)) : setPage({id:selected.id,src:selected.src,start:selected.page,end:selected.endPage,page:value})}/>
-                        {nextMax>0 && !previewReady && <p role="alert" className="text-xs text-amber-300">전체 {nextMax}쪽입니다. 발표 범위를 수정하세요.</p>}
+                        {!pdfError && nextMax>0 && !previewReady && <p role="alert" className="text-xs text-amber-300">전체 {nextMax}쪽입니다. 발표 범위를 수정하세요.</p>}
                         {selected.custom && selected.endPage==null && <p className="text-xs text-amber-300">종료 쪽 미설정 · 시작 쪽만 송출합니다.</p>}
                     </> :
                         <p className="mt-1 text-xs text-slate-300">{!mediaReady?mediaMessage:resultLocked?'확정 후 송출 가능':selected?.report?'보고 제목':preview?.kind==='result'?'확정 결과':preview?.kind==='quorum'?'실시간 출석 집계':preview?.title !== label ? preview?.title : ''}</p>}
@@ -206,6 +206,10 @@ export default function BroadcastDesk({ meeting, rows, selected, work, live, fee
                 <button className="vc-send" disabled={!preview || !mediaReady || locked || !previewReady}
                     onClick={()=>send(preview)}>{resultLocked?<Lock size={15}/>:<Play size={15}/>}{busy?'저장 중…':selected?.kind==='result'?'결과 송출':'화면 송출'}</button>
             </div>
+            {preview?.kind==='slides' && pdfError && <div role="alert" className="vc-row mt-2 text-sm text-amber-200">
+                <span className="flex-1 break-keep">{pdfError}</span>
+                <button type="button" onClick={retryPdf}>다시 불러오기</button>
+            </div>}
         </section>
         <div className="vc-quick">
             <button disabled={!quorum} title="성원 현황 준비 · 3 키로 즉시 송출" onClick={()=>select(quorum)}><Users/>성원 현황</button>
@@ -221,6 +225,8 @@ export default function BroadcastDesk({ meeting, rows, selected, work, live, fee
 function usePageCount(program) {
     const [current,setCount] = useState(null);
     const key = JSON.stringify([program?.src,program?.version]);
-    const report = useCallback(count=>setCount(old=>old?.key===key && old.count===count ? old : {key,count}),[key,setCount]);
-    return [current?.key===key ? current.count : 0,report];
+    const report = useCallback((count,error,retry)=>setCount(old=>
+        old?.key===key && old.count===count && old.error===error && old.retry===retry ? old : {key,count,error,retry}
+    ),[key]);
+    return current?.key===key ? [current.count,report,current.error,current.retry] : [0,report];
 }

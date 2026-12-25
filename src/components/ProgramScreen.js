@@ -117,7 +117,8 @@ export default function ProgramScreen({ program, stats, audience = false, previe
     const report = p?.kind === 'notice' && p.id?.includes(':report:');
     return <div className="flex h-full w-full flex-col overflow-hidden bg-black text-white" style={{containerType:'size'}}>
         <div className="relative flex min-h-0 w-full flex-1 items-center justify-center overflow-hidden">
-            {p?.kind === 'slides' && pageAllowed(p,page) && <PDFViewer url={p.src} cacheVersion={p.version} pageNumber={p.page} preloadPages={nearby} onPageCount={onPageCount}/>}
+            {p?.kind === 'slides' && pageAllowed(p,page) && <PDFViewer key={p.src} url={p.src} cacheVersion={p.version}
+                pageNumber={p.page} preloadPages={nearby} onPageCount={onPageCount} audience={audience} compact={preview && !!onPageCount}/>}
             {p?.kind === 'video' && <Video key={p.src + (p.sentAt || 0)} program={p} audience={audience} preview={preview} onMedia={onMedia}/>}
             {p?.kind === 'image' && <Image key={p.src} src={p.src} alt={p.title} fill unoptimized loading="eager"
                 onLoad={()=>onMedia?.(true)} onError={()=>onMedia?.(false)} className="object-contain"/>}

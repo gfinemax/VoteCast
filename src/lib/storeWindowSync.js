@@ -48,6 +48,7 @@ const safelySendChannelMessage = (channel, message, errorLabel) => {
 
 export const broadcastSystemSettingsMessage = ({
     overrides = {},
+    materials = false,
     windowSyncIdRef,
     stateRef,
     broadcastChannelRef,
@@ -73,12 +74,16 @@ export const broadcastSystemSettingsMessage = ({
         'Failed to write localStorage sync message:'
     );
 
+    notifySettingsChange(systemSettingsChannelRef.current, materials);
+};
+
+export const notifySettingsChange = (channel, materials = false) => {
     safelySendChannelMessage(
-        systemSettingsChannelRef.current,
+        channel,
         {
             type: 'broadcast',
             event: 'system_settings_sync',
-            payload: { changed: true }
+            payload: materials ? { changed: true, materials: true } : { changed: true }
         },
         'Failed to send Supabase system settings sync message:'
     );

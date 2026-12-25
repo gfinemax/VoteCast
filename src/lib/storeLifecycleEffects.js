@@ -6,7 +6,7 @@ import { fetchMembers } from './votecastRepository';
 import { areAgendaListsEqual } from './storeNormalizers';
 
 // A suspended mobile tab can miss the admission status, roster and ballot broadcasts.
-export function useAttendancePollingFallback({ isInitialized, refreshBallots, refreshSystemSettingsFromDb, setState }) {
+export function useAttendancePollingFallback({ isInitialized, refreshBallots, refreshSystemSettingsFromDb, setState, trackMaterials }) {
     const [notice, setNotice] = useState(null);
     useEffect(() => {
         if (!isInitialized) return;
@@ -34,7 +34,14 @@ export function useAttendancePollingFallback({ isInitialized, refreshBallots, re
                     setNotice('최신 총회 정보를 확인할 수 없습니다. 연결을 확인하세요. 자동 재시도 중입니다.');
                     return;
                 }
-                setState(prev => areAgendaListsEqual(prev.members, members) ? prev : { ...prev, members });
+                const checkedAt = Date.now();
+                setState(prev => {
+                    const same = areAgendaListsEqual(prev.members, members);
+                    const checked = trackMaterials && ballots.agendas && !prev.materialSync?.busy;
+                    if (same && !checked) return prev;
+                    return { ...prev, members: same ? prev.members : members,
+                        materialSync: checked ? { checkedAt } : prev.materialSync };
+                });
                 setNotice(null);
             } finally {
                 busy = false;
@@ -59,6 +66,6 @@ export function useAttendancePollingFallback({ isInitialized, refreshBallots, re
             window.removeEventListener('online', resume);
             window.removeEventListener('offline', offline);
         };
-    }, [isInitialized, refreshBallots, refreshSystemSettingsFromDb, setState]);
+    }, [isInitialized, refreshBallots, refreshSystemSettingsFromDb, setState, trackMaterials]);
     return notice;
 }

@@ -22,7 +22,9 @@ export function useInitialStoreData({ setState, setIsInitialized, refreshBallots
             }
             const defaultMeetingId = ballots?.agendas?.find(a => a.type === 'folder')?.id;
             applySystemSettingsToState(settings, { defaultMeetingId, allowLegacyVersion: true });
-            setState(prev => ({ ...prev, members, dataConnectionError: null }));
+            const checkedAt = Date.now();
+            setState(prev => ({ ...prev, members, dataConnectionError: null,
+                materialSync: ballots?.agendas ? { checkedAt } : prev.materialSync }));
             setIsInitialized(true);
         };
         load();

@@ -15,6 +15,7 @@ export const useStoreRealtimeSubscriptions = ({
     stateRef,
     setState,
     applySystemSettingsToState,
+    refreshMaterials,
     refreshSystemSettingsFromDb,
     refreshBallots
 }) => {
@@ -39,7 +40,11 @@ export const useStoreRealtimeSubscriptions = ({
             timer = setTimeout(flush,120);
         };
         const channel = supabase.channel('room_common')
-            .on('broadcast', { event: 'system_settings_sync' }, () => {
+            .on('broadcast', { event: 'system_settings_sync' }, ({payload}) => {
+                if (payload?.materials === true && refreshMaterials) {
+                    void refreshMaterials();
+                    return;
+                }
                 refreshSystemSettingsFromDb({ preserveCurrentMeetingId: true });
             })
             .on('postgres_changes', { event: 'UPDATE', schema: 'public', table: 'system_settings' }, (payload) => {
@@ -145,6 +150,7 @@ export const useStoreRealtimeSubscriptions = ({
         attendanceSyncChannelRef,
         isReorderingAgendasRef,
         refreshBallots,
+        refreshMaterials,
         refreshSystemSettingsFromDb,
         setState,
         stateRef,

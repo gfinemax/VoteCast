@@ -4,6 +4,7 @@ import React, { useState, useEffect, useRef } from 'react';
 import { usesPaperDesk } from './paperIssue';
 import AdmissionCloseReview from '@/components/admin/AdmissionCloseReview';
 import { programSettings } from './broadcast';
+import { createMaterialRefresh } from './materialSync';
 import { announceAttendance } from './attendanceSignals';
 import { configuredRule, evaluateQuorum } from './quorum';
 import { notifyProgramSaved, useProjectorFeed } from './useProjectorFeed';
@@ -31,6 +32,7 @@ import { createAttendanceActions } from './storeAttendanceActions';
 import {
     broadcastAgendaRowsMessage,
     broadcastSystemSettingsMessage,
+    notifySettingsChange,
     useAgendaRowsWindowSync,
     useSystemSettingsWindowSync
 } from './storeWindowSync';
@@ -221,9 +223,10 @@ export function StoreProvider({ children, role, deskOnly = false }) {
         return () => window.removeEventListener('votecast-settings-conflict', recover);
     }, [refreshSystemSettingsFromDb]);
 
-    const broadcastSystemSettingsSync = React.useCallback((overrides = {}) => {
+    const broadcastSystemSettingsSync = React.useCallback((overrides = {}, materials = false) => {
         broadcastSystemSettingsMessage({
             overrides,
+            materials,
             windowSyncIdRef,
             stateRef,
             broadcastChannelRef,
@@ -314,6 +317,16 @@ export function StoreProvider({ children, role, deskOnly = false }) {
         return () => { stopped = true; clearTimeout(retry); };
     }, [deskOnly, isInitialized, refreshBallots]);
     const ready = isInitialized && (!deskOnly || loadedDesk?.reader === refreshBallots);
+    const trackMaterials = role === 'admin' && !deskOnly;
+    const refreshMaterials = React.useMemo(() => {
+        if (!trackMaterials) return null;
+        const refresh = createMaterialRefresh();
+        return () => refresh(
+            () => refreshSystemSettingsFromDb({ preserveCurrentMeetingId: true, retries: 0 }),
+            () => refreshBallots(['agenda']),
+            patch => setState(prev => ({ ...prev, materialSync: { ...prev.materialSync, ...patch } }))
+        );
+    }, [trackMaterials, refreshSystemSettingsFromDb, refreshBallots]);
 
     useStoreRealtimeSubscriptions({
         enabled: !deskOnly || isInitialized,
@@ -325,11 +338,12 @@ export function StoreProvider({ children, role, deskOnly = false }) {
         stateRef,
         setState,
         applySystemSettingsToState,
+        refreshMaterials,
         refreshBallots,
         refreshSystemSettingsFromDb
     });
     const syncNotice = useAttendancePollingFallback({
-        isInitialized: ready, refreshBallots, refreshSystemSettingsFromDb, setState
+        isInitialized: ready, refreshBallots, refreshSystemSettingsFromDb, setState, trackMaterials
     });
 
     const setAgendaById = React.useCallback(async (id) => {
@@ -434,6 +448,7 @@ export function StoreProvider({ children, role, deskOnly = false }) {
     // Actions
     const actions = React.useMemo(() => ({
         refreshAgendas: refreshAgendasFromDb,
+        refreshMaterials,
         notifyCountChange: mid => announceAttendance(attendanceSyncChannelRef.current,mid,'count'),
         refreshAttendance: () => refreshBallots(['attendance']),
         // Local Admin View Switcher
@@ -643,6 +658,9 @@ export function StoreProvider({ children, role, deskOnly = false }) {
             }));
             if (Object.hasOwn(fields, 'vote_snapshot')) {
                 notifyProgramSaved(attendanceSyncChannelRef.current);
+            }
+            if (Object.hasOwn(fields, 'report_items') || Object.hasOwn(fields, 'presentation_source')) {
+                notifySettingsChange(systemSettingsChannelRef.current, true);
             }
             return { ok: true, data };
         },
@@ -948,7 +966,7 @@ export function StoreProvider({ children, role, deskOnly = false }) {
             const { error, data } = await updateSystemSettings({ vote_data: newVoteData });
             if (error || !data) throw error || new Error('저장된 설정을 확인할 수 없습니다.');
             setState(prev => ({ ...prev, voteData: newVoteData }));
-            broadcastSystemSettingsSync({ vote_data: newVoteData });
+            broadcastSystemSettingsSync({ vote_data: newVoteData }, field === 'broadcastCues');
         },
 
         publishProgram: async program => {
@@ -1141,7 +1159,7 @@ export function StoreProvider({ children, role, deskOnly = false }) {
         },
 
         resetHelper: async () => { }
-    }), [runAttendance, refreshBallots, refreshSystemSettingsFromDb, broadcastSystemSettingsSync, createStampedVoteData, refreshAgendasFromDb, setAgendaById]); // Actions are stable because they use stateRef to access current state values
+    }), [runAttendance, refreshBallots, refreshMaterials, refreshSystemSettingsFromDb, broadcastSystemSettingsSync, createStampedVoteData, refreshAgendasFromDb, setAgendaById]); // Actions are stable because they use stateRef to access current state values
 
     const { agendas, members, attendance, writtenVotes, mailElectionVotes, voteData } = state;
     const { inactiveMemberIds, inactiveMemberIdsByMeeting, memberJoinedMeetingId, electionPositions } = voteData;

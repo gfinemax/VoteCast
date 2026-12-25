@@ -17,6 +17,7 @@ export default function CueEditor({ rows, initial, folder, presentations=[], aft
     const [kind, setKind] = useState(folder ? 'slides' : initial?.kind || 'notice');
     const [selected, setSelected] = useState(presentations[0]?.src || '');
     const reused = presentations.find(item=>item.src===selected);
+    const removed = !!selected && !reused;
     const [src, setSrc] = useState(initial?.src || '');
     const [busy, setBusy] = useState(false);
     const [error, setError] = useState('');
@@ -24,22 +25,26 @@ export default function CueEditor({ rows, initial, folder, presentations=[], aft
     const titleInput = useRef(null);
     const pageInput = useRef(null);
     useEffect(()=>{
-        if (!reused) return;
+        if (!reused?.src) return;
         // The parent dialog opens after this form mounts.
         const frame = requestAnimationFrame(()=>pageInput.current?.focus());
         return ()=>cancelAnimationFrame(frame);
-    },[reused]);
+    },[reused?.src]);
     const saveCurrent = useRef(null);
     useEffect(()=>{
         // Conversion may take time while another operator updates the rundown.
-        saveCurrent.current = onSave;
+        saveCurrent.current = cue => {
+            if (removed) throw new Error('삭제된 자료입니다. 파일을 다시 선택하세요.');
+            return onSave(cue);
+        };
         return ()=>{ saveCurrent.current = null; };
-    },[onSave]);
+    },[onSave,removed]);
     const anchors = rows.filter(row => !row.custom);
     const anchor = anchors.find(row => row.id === (initial?.after || after)) || anchors[0];
 
     async function save(event) {
         event.preventDefault();
+        if (removed) return;
         const form = new FormData(event.currentTarget);
         const title = reused ? reused.title : form.get('title').trim();
         if (!title) return setError('제목을 입력하세요.');
@@ -83,6 +88,7 @@ export default function CueEditor({ rows, initial, folder, presentations=[], aft
                 await checkPdfEndPage(url,endPage);
             }
             if (!saveCurrent.current) return;
+            setProgress('진행 순서에 저장 중…');
             await saveCurrent.current({id:materialCueId(parent,kind,initial?.id), kind, title, body:form.get('body')?.trim() || '',
                 after:parent.id, src:kind==='notice'?'':url, page, ...(kind==='slides'?{endPage}:{})});
         } catch (e) {
@@ -100,11 +106,13 @@ export default function CueEditor({ rows, initial, folder, presentations=[], aft
                 {Object.entries(types).map(([value,[name]])=><option value={value} key={value}>{name}</option>)}
             </select></label>
         </>}
-        {presentations.length>0 && <label className="min-w-0">발표 자료
+        {(presentations.length>0 || removed) && <label className="min-w-0">발표 자료
             <select value={selected} disabled={busy} onChange={e=>{setSelected(e.target.value);setError('');}}>
+                {removed && <option value={selected} disabled>목록에서 삭제된 자료</option>}
                 {presentations.map(item=><option key={item.src} value={item.src}>{item.title} · {item.context}</option>)}
                 <option value="">＋ 새 파일 또는 PDF 주소 등록</option>
             </select>
+            {removed && <span role="alert" className="text-sm text-red-700">자료 목록이 변경되었습니다. 파일을 다시 선택하세요.</span>}
         </label>}
         {!reused && <label>제목<input ref={titleInput} name="title" defaultValue={initial?.title} maxLength={36} disabled={busy} required
             placeholder={kind==='slides'?'파일 선택 시 자동 입력':'예시 · 휴식 후 2부를 시작합니다'}/></label>}
@@ -144,7 +152,7 @@ export default function CueEditor({ rows, initial, folder, presentations=[], aft
                 try { await onSave(null); } catch(e) {setError(e.message);setBusy(false);}
             }}>순서에서 삭제</button>}
             <button type="button" onClick={onClose} disabled={busy}>취소</button>
-            <button className="rounded-lg bg-blue-600 px-4 py-2 text-white" disabled={busy}>{busy?progress || '저장 중…':'순서에 저장'}</button>
+            <button className="rounded-lg bg-blue-600 px-4 py-2 text-white" disabled={busy || !!removed}>{busy?progress || '저장 중…':'순서에 저장'}</button>
         </div>
     </form>;
 }
