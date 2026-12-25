@@ -46,17 +46,25 @@ test('only the three duplicate election folders and their cues are omitted from 
         .some(row=>row.section==='decisions'),false);
 });
 
-test('member requests follow agenda 11 as seven non-voting pages in this meeting only', () => {
+test('member requests follow agenda 11 with a native title and seven non-voting pages', () => {
     const items = [48,49,50].map(id=>({id,type:id===50?'election':'majority',title:'안건 '+id}));
     const meeting = {id:25,items,presentation_source:'master.pdf'};
     const rows = makeRundown(meeting);
     const index = rows.findIndex(row=>row.id==='25:49:result');
-    const pages = rows.slice(index+1,index+8);
-    assert.equal(rows[index+8].id,'25:break');
+    const intro = rows[index+1];
+    const title = prepareProgram(intro,meeting);
+    assert.deepEqual([title.kind,title.title,title.body],['notice','조합원 협조 요청사항','안건 설명']);
+    assert.equal(title.agendaId,25);
+    assert.equal(title.src,undefined);
+    assert.ok(showsQuorumFooter(title));
+    assert.equal(programSettings(title).projector_mode,'IDLE');
+    const pages = rows.slice(index+2,index+9);
+    assert.equal(rows[index+9].id,'25:break');
     const entries = groupDecisionRows(25,rows.filter(row=>row.section==='decisions'));
     assert.equal(entries.at(-2).id,'25:49:result');
     assert.equal(entries.at(-1).label,'조합원 협조 요청사항');
-    assert.deepEqual(entries.at(-1).children,pages);
+    assert.equal(entries.at(-1).count,7);
+    assert.deepEqual(entries.at(-1).children,[intro,...pages]);
     assert.equal(rows.filter(row=>row.kind==='result').length,2);
     pages.forEach((row,i)=>{
         const program = prepareProgram(row,meeting);
@@ -70,6 +78,25 @@ test('member requests follow agenda 11 as seven non-voting pages in this meeting
     });
     assert.equal(makeRundown({...meeting,id:26}).some(row=>row.memberNotice),false);
     assert.equal(makeRundown({...meeting,items:[items[0]]}).some(row=>row.memberNotice),false);
+    const withoutKey = makeRundown(meeting,[{id:'extra',kind:'notice',after:'25:members:1'}],false);
+    assert.deepEqual(withoutKey.filter(row=>row.memberNotice),[intro]);
+    assert.equal(withoutKey[index+2].id,'25:break');
+    assert.ok(!withoutKey.some(row=>row.id==='extra'));
+    assert.equal(groupDecisionRows(25,withoutKey.filter(row=>row.section==='decisions')).at(-1).count,0);
+});
+
+test('member presentation attachments stay between the title and the built-in pages', () => {
+    const meeting = {id:25,items:[{id:49,type:'majority',title:'제11호'}]};
+    const intro = makeRundown(meeting).find(row=>row.memberIntro);
+    const file = {id:materialCueId(intro,'slides'),after:intro.id,kind:'slides',page:5,endPage:7,
+        title:'협조 자료',src:'https://example.org/members.pdf'};
+    const group = makeRundown(meeting,[file]).filter(row=>row.section==='decisions');
+    const folder = groupDecisionRows(25,group).at(-1);
+    assert.deepEqual(folder.children.slice(0,3).map(row=>row.id),[intro.id,file.id,'25:members:1']);
+    assert.ok(isDecisionMaterial(folder.children[1]));
+    const pdf = prepareProgram(folder.children[1],meeting);
+    assert.deepEqual([pdf.agendaId,pdf.src,pdf.startPage,pdf.endPage],[25,file.src,5,7]);
+    assert.ok(showsQuorumFooter(pdf));
 });
 
 test('agenda 7 groups fourteen decisions and their attachments in the sidebar only', () => {

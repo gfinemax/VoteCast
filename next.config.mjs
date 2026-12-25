@@ -29,6 +29,7 @@ const nextConfig = {
     NEXT_PUBLIC_APP_VERSION: process.env.NEXT_PUBLIC_APP_VERSION || packageJson.version,
     NEXT_PUBLIC_APP_COMMIT_COUNT: process.env.NEXT_PUBLIC_APP_COMMIT_COUNT || gitCommitCount,
     NEXT_PUBLIC_APP_COMMIT_HASH: process.env.NEXT_PUBLIC_APP_COMMIT_HASH || gitCommitHash,
+    NEXT_PUBLIC_MEMBER_SLIDES_AVAILABLE: process.env.MEMBER_REQUESTS_2026_KEY ? 'yes' : 'no',
   },
   turbopack: {
     root: __dirname,

@@ -80,7 +80,8 @@ export default function StudioPage() {
     const stored = admin && cuesByMeeting[meeting?.id] || noCues;
     const additions = useMemo(() => normalizeMaterials(stored), [stored]);
     const [moving,setMoving] = useState(false);
-    const rows = useMemo(() => admin ? makeRundown(meeting,additions) : [], [admin,meeting,additions]);
+    const rows = useMemo(() => admin ? makeRundown(meeting,additions,
+        process.env.NEXT_PUBLIC_MEMBER_SLIDES_AVAILABLE==='yes') : [], [admin,meeting,additions]);
     const live = publishedProgram(feed);
     const index = rows.findIndex(row=>row.id===live.id);
     const selected = rows.find(row=>row.id===next) || rows[index+1] || rows[0];
@@ -319,7 +320,7 @@ export default function StudioPage() {
         {panel?.kind==='reports' && <Modal title="보고안건 관리" onClose={close}>
             <ReportEditor meeting={panel.meeting} groups={groups} save={saveReports} close={close}/>
         </Modal>}
-        {panel?.kind==='edit' && meeting && <Modal title={(panel.folder?.agenda?'의결안건 발표 자료':panel.folder?'보고 발표 자료':'안내 및 자료')+(panel.row?' 편집':' 추가')} onClose={close}>
+        {panel?.kind==='edit' && meeting && <Modal title={(panel.folder?.memberIntro?'조합원 협조 요청사항 발표 자료':panel.folder?.agenda?'의결안건 발표 자료':panel.folder?'보고 발표 자료':'안내 및 자료')+(panel.row?' 편집':' 추가')} onClose={close}>
             <CueEditor initial={panel.row} folder={panel.folder} presentations={panel.presentations}
                 rows={rows} after={selected?.after || selected?.id} onSave={saveCue} onClose={close}/>
         </Modal>}

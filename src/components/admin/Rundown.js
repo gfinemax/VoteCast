@@ -64,20 +64,28 @@ export default function Rundown({ meeting, rows, selected, work, live, connected
         </div>;
     }
     function renderFolder({id,label,children,count,unit='건'}) {
+        const intro = children.find(row=>row.memberIntro && !row.custom);
         const open = !(folded[id] ?? (id==='member-notices' && !selected?.memberNotice && !liveRow?.memberNotice));
         const active = !open && children.some(row=>row.id===live?.id);
         const prepared = !open && children.some(row=>row.id===selected?.id);
         return <div key={id}>
             <div className={'vc-group '+(active?'vc-current':prepared?'vc-selected':'')}>
-                <button className="vc-row w-full text-left" aria-expanded={open}
-                    onClick={()=>setFolded({...folded,[id]:open})}>
+                <button className="vc-row min-w-0 flex-1 text-left" aria-expanded={intro?undefined:open}
+                    onClick={()=>{
+                        setFolded({...folded,[id]:intro?false:open});
+                        if (intro) choose(intro);
+                    }}>
                     {open?<FolderOpen size={17}/>:<Folder size={17}/>}
                     <span className="break-keep font-semibold">{label}</span>
-                    <span className="mr-auto shrink-0 text-xs text-slate-500">{count}{unit}</span>
+                    <span className="mr-auto shrink-0 text-xs text-slate-500">{count>0 && count+unit}</span>
                     {active ? <span className="vc-live-tag">{connected?'● LIVE':'선택됨'}</span>
                         : prepared && <span className="text-xs text-blue-700">준비</span>}
-                    <span className="p-1">{open?<ChevronDown size={15}/>:<ChevronRight size={15}/>}</span>
+                    {!intro && <span className="p-1">{open?<ChevronDown size={15}/>:<ChevronRight size={15}/>}</span>}
                 </button>
+                {intro && <button className="p-1" aria-expanded={open} aria-label={label+(open?' 접기':' 펼치기')}
+                    onClick={()=>setFolded({...folded,[id]:open})}>
+                    {open?<ChevronDown size={15}/>:<ChevronRight size={15}/>}
+                </button>}
             </div>
             {open && <div className="ml-3 border-l border-slate-200">{children.map(renderRow)}</div>}
         </div>;
@@ -85,14 +93,14 @@ export default function Rundown({ meeting, rows, selected, work, live, connected
     function renderRow(row) {
         const item = row.agenda;
         const reportTitle = row.report && !row.custom && row.kind==='notice';
-        const intro = row.ratificationIntro && !row.custom;
+        const intro = (row.ratificationIntro || row.memberIntro) && !row.custom;
         const isGroup = item && !row.custom && row.kind==='slides';
         const files = materials.get(isGroup || intro ? row.id : row.after);
         const material = isDecisionMaterial(row);
         const addAfter = (isGroup || intro) && !files ? row : material && row===files.at(-1) ? rows.find(r=>r.id===row.after) : null;
         const isChild = item || (row.custom && rows.find(r=>r.id===row.after)?.agenda);
         const key = row.custom || row.report || row.memberNotice ? row.kind : row.id.split(':').at(-1);
-        const Icon = material ? FileText : icons[key] || Megaphone;
+        const Icon = material ? FileText : intro ? Monitor : icons[key] || Megaphone;
         const active = row.id === live?.id;
         const prepared = selected?.id===row.id;
         const attachment = row.custom && row.kind==='slides';
@@ -135,7 +143,7 @@ export default function Rundown({ meeting, rows, selected, work, live, connected
                         onClick={()=>reorder(row.id,1)}><ChevronDown size={16}/></button>
                 </div>}
             </div>}
-            {(open || row.ratificationIntro) && addAfter && addButton(addAfter)}
+            {(open || row.ratificationIntro || row.memberIntro) && addAfter && addButton(addAfter)}
         </div>;
     }
     return <aside className="vc-rundown">

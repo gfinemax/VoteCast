@@ -82,7 +82,8 @@ export default function BroadcastDesk({ meeting, rows, selected, work, live, fee
     const locked = !supported || busy || offline || !!state.dataConnectionError;
     const label = selected?.agenda ? selected.agenda.title+' · '+selected.label : selected?.label;
     const memberPage = page=>rows.find(row=>row.memberNotice && !row.custom && row.page===page);
-    const slides = selected?.memberNotice ? (selected.custom ? memberPage(1) : selected)
+    const slides = selected?.memberNotice ? (selected.kind==='slides' ? selected
+        : rows.find(row=>row.memberIntro && isDecisionMaterial(row)) || memberPage(1))
         : selected?.section==='reports'
         ? selected.kind==='slides' ? selected : rows.find(row=>row.kind==='slides' && row.report && row.report.id===selected.report?.id)
         : selected && isDecisionMaterial(selected) ? selected

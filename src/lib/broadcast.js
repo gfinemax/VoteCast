@@ -49,7 +49,7 @@ export function copyReports(reports) {
 // The projector RPC recognises this existing PDF cue format. The published
 // agendaId, not the "report" token, selects the meeting or decision quorum.
 export function materialCueId(anchor, kind, previousId) {
-    const folderSlide = kind === 'slides' && (anchor.report || anchor.ratificationIntro || (anchor.agenda && anchor.kind === 'slides'));
+    const folderSlide = kind === 'slides' && (anchor.report || anchor.ratificationIntro || anchor.memberIntro || (anchor.agenda && anchor.kind === 'slides'));
     const wasFolderSlide = previousId?.includes(':report:') && previousId.endsWith(':pdf');
     if (folderSlide) {
         if (wasFolderSlide) return previousId;
@@ -99,11 +99,12 @@ export function groupDecisionRows(meetingId, rows) {
     const anchors = new Set(rows.filter(row=>!row.custom && ratificationAgenda(row.agenda?.id)).map(row=>row.id));
     if (!anchors.size && !rows.some(row=>row.memberNotice)) return rows;
     const folder = { id:'ratification', label:'제7호 안건', children:[], count:0 };
-    const notices = { id:'member-notices', label:memberSlides[0], children:[], count:memberSlides.length, unit:'장' };
+    const notices = { id:'member-notices', label:memberSlides[0], children:[], count:0, unit:'장' };
     const entries = [];
     for (const row of rows) {
         if (row.memberNotice) {
             if (!notices.children.length) entries.push(notices);
+            if (!row.custom && row.kind==='slides') notices.count++;
             notices.children.push(row);
             continue;
         }
@@ -118,7 +119,7 @@ export function groupDecisionRows(meetingId, rows) {
     return entries;
 }
 
-export function makeRundown(meeting, additions = []) {
+export function makeRundown(meeting, additions = [], memberSlidesAvailable = true) {
     if (!meeting) return [];
     const rows = [];
     // Meeting 25 presents all three candidates together in agenda 6. Keep the
@@ -175,12 +176,16 @@ export function makeRundown(meeting, additions = []) {
         push(item.id + ':count', '개표 안내', 'notice', '개표가 진행 중입니다', '집계가 끝날 때까지 잠시 기다려 주세요.', item);
         push(item.id + ':result', '투표 결과', 'result', item.title, '', item);
         if (meeting.id===25 && item.id===49) {
-            // One PDF with a selectable cue per page, after agenda 11. No vote or quorum.
+            // Reserve slot 0 for a non-voting title. The projector uses the meeting
+            // for attendance, and the title works independently of the slide file.
+            push('0:slides', '조합원 협조 요청사항 · 안건 설명', 'notice', memberSlides[0],
+                '안건 설명', null, null, {memberNotice:true,memberIntro:true});
+            if (!memberSlidesAvailable) continue;
             memberSlides.forEach((title,index)=>{
                 const page = index+1;
                 const slide = push('members:'+page, page+'쪽 · '+title, 'slides', title, '', null, null, {memberNotice:true});
                 Object.assign(slide,{src:'/projector/member-requests',page,endPage:memberSlides.length,
-                    updated_at:'member-requests-2026-v1'});
+                    updated_at:'member-requests-2026-v2'});
             });
         }
     }
@@ -190,6 +195,7 @@ export function makeRundown(meeting, additions = []) {
     // Preserve custom announcements if their original parent agenda was removed.
     const known = new Set(rows.map(row => row.id));
     for (const cue of additions) {
+        if (!memberSlidesAvailable && cue.after?.startsWith('25:members:')) continue;
         // Don't move a hidden candidate's notices or media into closing.
         const [mid,agendaId] = (cue.after || '').split(':');
         if (mid===String(meeting.id) && omitted.has(Number(agendaId))) continue;
