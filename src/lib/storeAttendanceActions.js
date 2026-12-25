@@ -3,7 +3,7 @@ import { announceAttendance } from './attendanceSignals';
 import { getAgendaIdsForMeeting, isElectionModeAllowedForMeetingType } from './voteCalculations';
 import { getExcludedMemberIds, getMeetingAdmissionStatus, isWrittenCountingOpen } from './storeHelpers';
 import { usesPaperDesk } from './paperIssue';
-import { fetchDeskReceipt, checkInMember, replaceCheckInMember, cancelCheckInMember, saveWrittenAdmission, saveWrittenCount } from './votecastRepository';
+import { ballotOperation, fetchDeskReceipt, checkInMember, replaceCheckInMember, cancelCheckInMember, saveWrittenAdmission, saveWrittenCount } from './votecastRepository';
 
 function validateBallots(agendas, rows) {
     const ids = new Set(agendas.map(a => a.id));
@@ -97,6 +97,15 @@ export function createAttendanceActions({ getState, getPending, getChannel, refr
         checkInMember: (...args) => commit('new', ...args),
         replaceCheckInMember: (...args) => commit('edit', ...args),
         cancelCheckInMember: (memberId, meetingId, expectedId, papers) => commit('cancel', memberId, { meetingId, expectedId, papers }),
+        saveBallot: (meetingId,action,data) => {
+            const state=getState();
+            if (state.dataConnectionError || !usesPaperDesk(meetingId) ||
+                (desk && (meetingId!==state.mid || !state.ballotWindow?.open || !['issue','return'].includes(action)))) {
+                return Promise.resolve({ok:false,error:new Error('교부 상태와 연결을 확인하세요.')});
+            }
+            return persist(meetingId,meetingId+':'+(data.memberId??'window'),()=>
+                desk ? desk.save(action,{...data,meetingId}) : ballotOperation(meetingId,action,data),'attendance');
+        },
         getDeskReceipt: desk ? desk.detail : fetchDeskReceipt,
         getCheckInDetails: async (memberId, meetingId = getState().activeMeetingId) => {
             const latest = await refreshBallots();

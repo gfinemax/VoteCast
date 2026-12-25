@@ -23,11 +23,13 @@ export function mergeDeskSnapshot(previous, result) {
             throw new Error('접수 자료를 다시 확인합니다.');
         }
     }
-    if (current && ['members','agendas','attendance','mailElectionVotes','label','meeting','currentAgendaId','expires']
+    if (current && JSON.stringify(current.ballotWindow)===JSON.stringify(next.ballotWindow) && ['members','agendas','attendance','mailElectionVotes','label','meeting','currentAgendaId','expires']
         .every(key => next[key] === current[key])) return current;
+    const admission=result.ballotWindow?.admission ?? 'open';
     return {
-        ...next, role:'checkin', deskLabel:result.label, activeMeetingId:result.mid,
-        voteData: current?.voteData ?? { meetingAdmissionStatus: { [result.mid]: 'open' } },
+        ...next, role:'checkin', deskLabel:result.label, activeMeetingId:admission==='open'?result.mid:null,
+        voteData: current?.voteData?.meetingAdmissionStatus[result.mid]===admission ? current.voteData :
+            { meetingAdmissionStatus: { [result.mid]: admission } },
         writtenVotes: [], lastDataSyncAt: new Date().toISOString()
     };
 }

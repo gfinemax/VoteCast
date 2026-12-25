@@ -125,7 +125,7 @@ export default function CommitteeOverview({meeting,report,state,status,control,n
                 {joint && <section className="cm-over-card">
                     <div className="cm-row"><h2>제6호 감사·대의원 선출</h2>
                         <button className="cm-btn" onClick={()=>navigate('register')}>접수·성원 <ArrowRight size={16}/></button></div>
-                    <p>선거 참석 확인은 조회 전용입니다. 실제 교부는 별도 대장에 기록하고, 개표 집계 입력에서 감사용지와 대의원용지를 각각 대조하세요.</p>
+                    <p>선거 참석 확인은 조회 전용입니다. 안내데스크에서 선거용지를 교부하고, 개표 집계 입력에서 감사용지와 대의원용지를 각각 대조하세요.</p>
                 </section>}
                 {papers && (!joint || separateElection) && <ReturnCheck mid={meeting.id} papers={papers} disabled={!!state.dataConnectionError || status==='idle'} control={control}/>}
                 <section className="cm-over-card"><div className="cm-row"><h2>접수 마감 점검</h2>

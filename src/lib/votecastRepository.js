@@ -205,6 +205,10 @@ function saveAdmission(mode, { papers, memberId, meetingId, expectedId, type, ha
     });
 }
 
+export const ballotOperation = (meetingId,action,data={}) => supabase.rpc('votecast_ballots',{
+    p_mid:meetingId,p_action:action,p_data:data
+});
+
 export async function fetchDeskReceipt(memberId,meetingId,expectedId) {
     const {data,error}=await supabase.rpc('votecast_desk_receipt',{
         p_mid:meetingId,p_member:memberId,p_expected:String(expectedId)

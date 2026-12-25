@@ -93,7 +93,7 @@ test('paper desk enforces both QR and signed-in admission rules and preserves le
         create table agendas(id integer primary key, order_index integer, title text, type text, votes_yes int default 0,
             votes_no int default 0, votes_abstain int default 0, vote_snapshot jsonb, declaration text,
             presentation_source text, start_page int);
-        create table attendance(id serial primary key, meeting_id integer, member_id integer, type text, proxy_name text);
+        create table attendance(id bigint generated always as identity primary key, meeting_id integer, member_id integer, type text, proxy_name text);
         create table system_settings(id integer primary key, vote_data jsonb, projector_data jsonb, projector_mode text,
             active_meeting_id int, current_agenda_id int);
         insert into system_settings values(1,'{"meetingAdmissionStatus":{"1":"open"},"memberJoinedMeetingId":{"3":5},"tallyConfirmations":{"secret":"hidden"}}','{}','WAITING',1,2);
@@ -104,7 +104,7 @@ test('paper desk enforces both QR and signed-in admission rules and preserves le
 
     const dir = new URL('../supabase/migrations/', import.meta.url);
     await db.exec(await readFile(new URL('../create_written_votes_and_rpc.sql',import.meta.url),'utf8'));
-    for (const file of (await readdir(dir)).filter(f=>f.endsWith('.sql') && f<='20261225191402_allow_owned_desk_corrections.sql').sort()) {
+    for (const file of (await readdir(dir)).filter(f=>f.endsWith('.sql') && f<='20261225195726_unified_ballot_window.sql').sort()) {
         if (file.startsWith('20261224095000')) {
             await db.exec(`
                 set test.role='admin';
@@ -134,7 +134,7 @@ test('paper desk enforces both QR and signed-in admission rules and preserves le
         'select public.votecast_admit($1,25,$2,$3,$4,$5,$6,$7,null,$8)',
         [extra.mode||'new',member,type,extra.election??issued,issued,extra.name??null,
             JSON.stringify({paperIssue:{ratification,authorized:extra.authorized,reason:extra.reason,
-                fieldDesk:extra.fieldDesk,committeeCorrection:extra.committeeCorrection}}),extra.id??null]);
+                fieldDesk:extra.fieldDesk,committeeCorrection:extra.committeeCorrection,recovered:extra.recovered}}),extra.id??null]);
     const lookup=id=>row('select * from attendance where meeting_id=25 and member_id=$1',[id]);
     const migrated=(await row('select public.votecast_paper_check(25) as v')).v;
     assert.equal(migrated.stale,false);
@@ -288,17 +288,44 @@ test('paper desk enforces both QR and signed-in admission rules and preserves le
     await assert.rejects(admit(6,'direct',true,false),/출석만/);
     await admit(6,'direct',false,false);
     const registered=await lookup(6);
-    await admit(6,'direct',true,false,{mode:'edit',id:registered.id,reason:'verified'});
+    const ballot=async(action='status',data={})=>(await row("select public.votecast_ballots(25,$1,$2) as v",[action,JSON.stringify(data)])).v;
+    assert.equal((await ballot()).open,false);
+    const request={memberId:6,expectedId:registered.id,verified:true,revision:'idle'};
+    await assert.rejects(ballot('issue',request),{code:'42501'});
+    await assert.rejects(admit(6,'direct',true,false,{mode:'edit',id:registered.id}),/교부 화면/);
+    await assume('checkin');
+    await assert.rejects(ballot('open',request),{code:'42501'});
+    await db.exec('set role anon');
+    await assert.rejects(ballot(),{code:'42501'});
+    await assert.rejects(row("select votecast_private.ballots(25,'status','{}',null,null)"),{code:'42501'});
+    await assume('admin');
+    await ballot('open',request);
+    const firstWindow=await ballot();
+    assert.ok(firstWindow.open);
+    request.revision=firstWindow.revision;
+    await assume('checkin');
+    await assert.rejects(ballot('issue',{...request,verified:false}),/본인/);
+    await ballot('issue',request);
+    await assert.rejects(ballot('issue',request),{code:'VC001'});
+    const delivered=(await lookup(6)).id;
+    assert.deepEqual((await ballot()).mine,[String(delivered)]);
+    await db.exec("set test.identity='second'");
+    await assert.rejects(ballot('return',{...request,expectedId:delivered,recovered:true,supervise:true}),{code:'42501'});
+    await db.exec('reset test.identity');
+    await assume('admin');
+    await assert.rejects(admit(6,null,false,null,{mode:'cancel',id:delivered}),/회수 확인/);
+    assert.equal((await ballot()).desks[0].amount,1);
     assert.equal((await returns()).totals.election,1);
     await assume('commission');
-    await admit(6,'direct',false,null,{mode:'edit',id:(await lookup(6)).id});
+    await assert.rejects(ballot('return',{...request,expectedId:delivered,supervise:true}),/회수/);
+    await ballot('return',{...request,expectedId:delivered,recovered:true,supervise:true});
     const corrected=await lookup(6);
     assert.equal(corrected.type,'direct');
     assert.equal(corrected.has_election,false);
     assert.equal(corrected.ballot_issued,false);
     const log=(await row("select public.votecast_count_sheet(25,'admission_history','{}') as events")).events;
-    assert.ok(log.some(e=>e.member===6 && e.before?.reason==='verified' && e.after.ballot_issued));
-    assert.ok(log.some(e=>e.member===6 && e.before?.ballot_issued && e.before.reason===null &&
+    assert.ok(log.some(e=>e.member===6 && e.after?.ballotAction==='issue' && e.after.ballot_issued));
+    assert.ok(log.some(e=>e.member===6 && e.before?.ballot_issued && e.after?.ballotAction==='return' &&
         !e.after.ballot_issued && e.duty==='commission' && e.at));
     await assume('admin');
     const changed=await returns();
@@ -307,7 +334,14 @@ test('paper desk enforces both QR and signed-in admission rules and preserves le
     // An old QR label is insufficient. Committee corrections end desk ownership.
     await db.exec('set role anon');
     await desk('new',sessionKey,direct);
+    const qrData={account:a.id,meetingId:25,memberId:5,expectedId:(await read5()).id,revision:request.revision,verified:true};
+    await desk('issue',sessionKey,qrData);
+    assert.equal((await read5()).has_election,true);
+    const returned={...qrData,expectedId:(await read5()).id,recovered:true};
+    await assert.rejects(desk('return',otherKey,{...returned,account:other.id,supervise:true}),{code:'42501'});
+    await desk('return',sessionKey,returned);
     const oldId=(await read5()).id;
+    assert.ok((await desk('detail',sessionKey,{...direct,expectedId:oldId})).canCorrect);
     await db.exec("reset role; update votecast_private.admission_events set desk_owner=null where member_id=5; set role anon");
     await assert.rejects(desk('cancel',sessionKey,{...direct,expectedId:oldId}),{code:'42501'});
     await assume('admin');
@@ -331,6 +365,25 @@ test('paper desk enforces both QR and signed-in admission rules and preserves le
     await assert.rejects(admit(3,'proxy',false,false,closed),/마감/);
     await db.exec('set role anon');
     assert.equal((await desk('cancel',sessionKey,original)).status,'waiting');
+    const qrStatus=(await desk('read',sessionKey)).ballotWindow;
+    assert.ok(qrStatus.open && qrStatus.admission==='closed');
+    const postClose={...qrData,memberId:3,expectedId:own};
+    await assert.rejects(desk('issue',sessionKey,{...postClose,memberId:4,expectedId:mailed}),/직접/);
+    await desk('issue',sessionKey,postClose);
+    const current=(await desk('read',sessionKey)).attendance.find(r=>r.member_id===3);
+    await assert.rejects(desk('issue',otherKey,{...postClose,account:other.id,expectedId:current.id}),/중복/);
+    await assume('admin');
+    await ballot('close',request);
+    await db.exec('set role anon');
+    assert.equal((await desk('read',sessionKey)).status,'waiting');
+    await assert.rejects(desk('return',sessionKey,{...postClose,expectedId:current.id,recovered:true}),{code:'VC001'});
+    await assume('admin');
+    const afterClose={...postClose,revision:(await ballot()).revision,expectedId:current.id,recovered:true};
+    await assume('checkin');
+    await assert.rejects(ballot('return',{...afterClose,supervise:true}),{code:'42501'});
+    await assume('commission');
+    await ballot('return',{...afterClose,supervise:true});
+    closed.id=(await lookup(3)).id;
     await assume('commission');
     assert.equal((await lookup(6)).type,'direct');
     await assume('admin');
@@ -344,9 +397,19 @@ test('paper desk enforces both QR and signed-in admission rules and preserves le
     await assume('admin');
     await admit(3,null,false,null,{...closed,id:(await lookup(3)).id,mode:'cancel'});
     assert.equal(await lookup(3),undefined);
+    await ballot('open',{revision:afterClose.revision});
+    const restarted=(await ballot()).revision;
+    await assert.rejects(ballot('issue',request),{code:'VC001'});
+    await ballot('issue',{...request,expectedId:(await lookup(6)).id,revision:restarted});
+    const combined={mode:'edit',id:(await lookup(6)).id,committeeCorrection:true,name:'Z'};
+    await assert.rejects(admit(6,'proxy',false,null,combined),/회수 확인/);
+    await admit(6,'proxy',false,null,{...combined,recovered:true});
+    assert.equal((await lookup(6)).ballot_issued,false);
     await db.exec(`reset role; update system_settings set vote_data=vote_data || '{"meetingDataVersions":{"25":"reset"}}' where id=1`);
     await assume('admin');
     assert.equal((await returns()).received,null);
+    assert.equal((await ballot()).open,false);
+    await assert.rejects(row("select public.votecast_ballots(1,'status')"),{code:'42501'});
     await db.exec("update system_settings set active_meeting_id=1 where id=1");
     await assume('checkin');
     await row("select public.votecast_admit('new',1,2,'direct',true,false)");

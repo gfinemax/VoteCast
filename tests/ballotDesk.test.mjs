@@ -1,0 +1,46 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { ballotRoster } from '../src/lib/ballotDesk.js';
+import { mergeDeskSnapshot } from '../src/lib/deskSnapshot.js';
+
+const members=Array.from({length:8},(_,i)=>({id:i+1,unit:String(101+i),name:'조합원 '+(i+1),proxy:'위임받은 사람'}));
+const records=new Map([
+    [1,{id:1,type:'direct',has_election:false,ballot_issued:false}],
+    [2,{id:2,type:'direct',has_election:true,ballot_issued:true}],
+    [3,{id:3,type:'proxy',has_election:true}],
+    [4,{id:4,type:'written'}],
+    [5,{id:5,type:'direct',has_election:true,ballot_issued:false}],
+    [6,{id:6,type:'direct',has_election:false,ballot_issued:false}],
+    [7,{id:7,type:'proxy'}]
+]);
+const phase={open:true,admission:'open',mine:['2'],blocked:['6'],revision:'phase-a'};
+
+test('issuance separates ready, unresolved, mail and delivered sets and searches member identity only',()=>{
+    const {visible,counts}=ballotRoster(members,records,phase);
+    assert.deepEqual(counts,{all:8,direct:4,ready:1,issued:1,unknown:2,mail:1,election:3});
+    assert.deepEqual(visible.map(r=>r.member.id),[1]);
+    assert.equal(ballotRoster(members,records,phase,'issued').visible[0].own,true);
+    assert.equal(ballotRoster(members,records,{...phase,mine:[]},'issued').visible[0].own,false);
+    assert.equal(ballotRoster(members,records,phase,'ready','위임').visible.length,0);
+    assert.equal(ballotRoster(members,records,phase,'ready','조합원 3').visible[0].status,'mail');
+    assert.equal(ballotRoster(members,records,phase,'issued','108').visible[0].reason,'미접수');
+    assert.deepEqual(ballotRoster(members,records,phase,'all').visible.map(r=>r.status),
+        ['ready','issued','mail','absent','unknown','unknown','absent','absent']);
+});
+
+test('QR roster polls propagate independent gate changes even when all roster arrays are cached',()=>{
+    const versions={members:'a',agendas:'b',attendance:'c',mailElectionVotes:'d'};
+    const base={id:'desk',mid:25,label:'테스트',versions,ballotWindow:phase};
+    const first=mergeDeskSnapshot(null,{...base,members,agendas:[],attendance:[],mailElectionVotes:[]});
+    assert.equal(first.activeMeetingId,25);
+    assert.equal(mergeDeskSnapshot(first,{...base,ballotWindow:{...phase}}),first);
+    const closed=mergeDeskSnapshot(first,{...base,ballotWindow:{...phase,admission:'closed'}});
+    assert.equal(closed.activeMeetingId,null);
+    assert.equal(closed.voteData.meetingAdmissionStatus[25],'closed');
+    assert.equal(closed.ballotWindow.open,true);
+    const reopened=mergeDeskSnapshot(closed,{...base,ballotWindow:{...phase,open:false,revision:'phase-b'}});
+    assert.equal(reopened.activeMeetingId,25);
+    assert.equal(reopened.voteData.meetingAdmissionStatus[25],'open');
+    assert.equal(reopened.ballotWindow.open,false);
+    assert.equal(reopened.members,first.members);
+});

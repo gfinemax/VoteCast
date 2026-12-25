@@ -118,7 +118,7 @@ export default function PaperDesk({member,meetingId,deskLabel,records,enabled,ac
                 {!editing && <div className="flex items-start gap-3 rounded-xl bg-slate-50 p-4 text-sm leading-relaxed text-slate-700">
                     <Vote className="mt-0.5 shrink-0" size={20} aria-hidden="true"/>
                     <p><strong className="block text-slate-900">지금은 출석만 접수합니다.</strong>
-                        선거 투표용지는 선거 시작 후 선관위에서 교부합니다.
+                        선거 시작 후 ‘선거용지 교부’ 화면에서 처리하세요.
                         {!direct && ' 대리인에게는 교부하지 않습니다.'}
                         <br/>서면결의서와 우편투표는 선관위에 전달하세요.</p>
                 </div>}

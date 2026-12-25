@@ -246,7 +246,7 @@ function DeskSession({ onEnd, invite }) {
                 <p className="break-all font-semibold">{view.meeting} · {view.label}</p>
                 <div role="status" className="space-y-2 rounded-xl bg-blue-50 p-4 text-blue-950">
                     <strong>총회 접수 대기 중</strong>
-                    <p>관리자가 이 총회의 접수를 시작하거나 재개하면 명부가 자동으로 열립니다.</p>
+                    <p>{view.mid===25?'관리자가 참석 접수 또는 선거용지 교부를 시작하면 해당 화면이 자동으로 열립니다.':'관리자가 이 총회의 접수를 시작하거나 재개하면 명부가 자동으로 열립니다.'}</p>
                 </div>
                 <p className="text-sm text-slate-600">이 페이지를 즐겨찾기에 추가하세요. 다음에도 같은 브라우저에서 열면 자동으로 연결됩니다. 접속 종료는 관리자에게 요청하세요.</p>
             </> : <p>접속 확인 중…</p>}

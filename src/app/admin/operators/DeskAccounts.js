@@ -3,6 +3,8 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { QRCodeSVG } from 'qrcode.react';
 import { QrCode, RefreshCw, Smartphone, X } from 'lucide-react';
+import { useBallotWindow } from '../../checkin/useBallotWindow';
+import { usesPaperDesk } from '@/lib/paperIssue';
 import { supabase } from '@/lib/supabase';
 
 const states = { ready: '미발급', issued: '스캔 대기', pending: '승인 요청', online: '접속 중', away: '오프라인', expired: '만료' };
@@ -24,7 +26,8 @@ export default function DeskAccounts() {
     const accounts = list?.accounts || [];
     const active = accounts.filter(a => connected(a) || ['pending','issued'].includes(a.status));
     const closed = meeting?.status === 'closed';
-    const waiting = meeting?.status !== 'open' || (list?.persistentApproval && list.activeMeetingId !== mid);
+    const {phase}=useBallotWindow(usesPaperDesk(mid));
+    const waiting = !phase?.open && (meeting?.status !== 'open' || (list?.persistentApproval && list.activeMeetingId !== mid));
     const needsUpdate = closed && !list?.canPreissue;
     const invite = issued && accounts.find(a => a.id === issued.id && a.status === 'issued' && a.version === issued.version);
     const load = useCallback(async (action, selected, account, names, silent = false) => {
@@ -129,10 +132,11 @@ export default function DeskAccounts() {
                 <button className={primary} disabled={busy}>계정 만들기</button>
             </form>
             <p className="text-xs text-slate-600">쉼표로 구분하면 최대 20개를 한 번에 만듭니다.</p>
+            {phase?.open && <p className="text-sm font-bold text-blue-800">선거용지 교부 진행 중 · 이 총회에 승인된 기기에서 교부할 수 있습니다.</p>}
             {needsUpdate ? <p role="alert" className="rounded-lg bg-amber-50 p-3 text-sm text-amber-900">
                 접수 마감 중에 QR을 발급하려면 안내데스크 DB 업데이트(20261223145601)가 필요합니다.
             </p> : waiting && <p className="rounded-lg bg-blue-50 p-3 text-sm leading-6 text-blue-900">
-                <b>QR 발급과 기기 승인을 미리 할 수 있습니다.</b> 승인된 기기는 이 총회의 접수를 {closed?'재개':'시작'}할 때까지 대기합니다.
+                <b>QR 발급과 기기 승인을 미리 할 수 있습니다.</b> 승인된 기기는 {usesPaperDesk(mid)?'참석 접수 또는 선거용지 교부를 시작할':'이 총회의 접수를 '+(closed?'재개':'시작')+'할'} 때까지 대기합니다.
                 대기 중에는 명부를 보거나 출석을 등록할 수 없습니다.
             </p>}
             {notice && <p role="status" className="text-sm font-semibold text-blue-800">{notice}</p>}

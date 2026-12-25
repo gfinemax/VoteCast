@@ -12,6 +12,8 @@ import { useProjector } from '@/components/admin/ProjectorContext';
 import VoteControl from '@/components/admin/VoteControl';
 import WrittenAdmission from '@/components/admin/WrittenAdmission';
 import { initialCountingSelection, studioSelection } from '@/lib/studioSelection';
+import BallotControl from './BallotControl';
+import { usesPaperDesk } from '@/lib/paperIssue';
 import CommitteeDesk from './CommitteeDesk';
 import CommitteePrint from './CommitteePrint';
 import StudioModeMenu from './StudioModeMenu';
@@ -249,6 +251,7 @@ export default function StudioPage() {
                 <FullscreenToggle iconOnly/><AuthStatus beforeLogout={()=>canSwitch({logout:true})}/>
             </nav>
         </header>
+        {usesPaperDesk(meeting?.id) && status!=='idle' && <BallotControl key={dataVersion} {...{meeting,saving}}/>}
         {(state.dataConnectionError || error) && <div className="vc-error" role="alert">{state.dataConnectionError || error}
             {state.dataConnectionError && state.lastDataSyncAt && <span className="ml-2">마지막 동기화 {new Date(state.lastDataSyncAt).toLocaleString('ko-KR')}</span>}
             {error && <button className="ml-3" onClick={()=>setError('')}>닫기</button>}</div>}

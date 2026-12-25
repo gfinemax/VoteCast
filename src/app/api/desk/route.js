@@ -19,7 +19,7 @@ export async function POST(request) {
     }
     const body = await request.json().catch(() => null);
     const action = body?.action;
-    if (!['claim', 'read', 'detail', 'new', 'edit', 'cancel'].includes(action)) {
+    if (!['claim', 'read', 'detail', 'new', 'edit', 'cancel', 'issue', 'return'].includes(action)) {
         return reply({ error: '요청을 확인하세요.' }, 400);
     }
     const claim = action === 'claim';

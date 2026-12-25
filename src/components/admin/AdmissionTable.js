@@ -25,9 +25,11 @@ function Choices({label,options,value,select,disabled}) {
 }
 
 function AdmissionReview({row,payload,votes,named,secret,cancel,busy,disabled,error,back,submit,children}) {
+    const [recovered,setRecovered]=useState(false);
     const mail=!cancel && payload.electionMode==='mail';
     const removingMail=row.election==='mail' && !mail;
     const returningBallot=row.record?.ballot_issued && (cancel || !payload.ballotIssued);
+    const confirmReturn=returningBallot && usesPaperDesk(payload.meetingId);
     const type=cancel?row.type:payload.meetingType || 'none';
     const mode=cancel?row.election:payload.electionMode;
     const proxy=cancel?row.proxy:payload.proxyName;
@@ -72,14 +74,17 @@ function AdmissionReview({row,payload,votes,named,secret,cancel,busy,disabled,er
                 <TriangleAlert size={21} aria-hidden="true"/>
                 <div>
                     {removingMail && <p>{secret?'우편투표 참여를 취소합니다. 원본 회수와 중복 교부 여부를 확인하세요.':'기존 우편투표 참여와 저장된 응답도 삭제됩니다.'}</p>}
-                    {returningBallot && <p>교부한 투표용지의 회수 여부를 확인하세요.</p>}
+                    {confirmReturn ? <label className="flex items-center gap-2 font-bold">
+                        <input type="checkbox" checked={recovered} disabled={busy} onChange={e=>setRecovered(e.target.checked)}/>
+                        교부한 선거용지를 모두 회수했습니다.</label> :
+                        returningBallot && <p>교부한 투표용지의 회수 여부를 확인하세요.</p>}
                 </div>
             </div>}
             {error && <p role="alert">{error}</p>}
         </div>
         <footer>
             <button className="cm-btn" disabled={busy} onClick={back}>돌아가기</button>
-            <button className="cm-primary" disabled={disabled} onClick={submit}>
+            <button className="cm-primary" disabled={disabled || (confirmReturn && !recovered)} onClick={()=>submit(confirmReturn && recovered)}>
                 {busy?'처리 중…':<><Check size={18} aria-hidden="true"/>{action}</>}
             </button>
         </footer>
@@ -102,6 +107,7 @@ function AdmissionEditor({row,meeting,report,enabled,closed,done,close,review,se
     const [votes,setVotes]=useState(()=>initialAdmissionVotes(row,meeting.id,groups,state.mailElectionVotes));
     const [error,setError]=useState('');
     const stale=record?.id!==report.byMember.get(id)?.id;
+    const issuedLock=paperDesk && !!record?.ballot_issued;
     const locked=!enabled || stale || busy;
     const duplicate=name.trim() && [...report.byMember.values()].some(r=>r.member_id!==id && proxyKey(proxyOf(r))===proxyKey(name));
     const counted=record?.type==='written' && state.writtenVotes.some(v=>v.meeting_id===meeting.id && v.member_id===id);
@@ -129,12 +135,13 @@ function AdmissionEditor({row,meeting,report,enabled,closed,done,close,review,se
         setError('');
         setReview(action);
     }
-    async function save() {
+    async function save(recovered) {
         if (!review || disabled) return;
+        const submission=recovered ? {...payload,papers:{...payload.papers,recovered:true}} : payload;
         setBusy(true); setError('');
         try {
-            const result=await (cancel ? actions.cancelCheckInMember(id,meeting.id,record.id,payload.papers) :
-                record ? actions.replaceCheckInMember(id,payload) : actions.checkInMember(id,payload));
+            const result=await (cancel ? actions.cancelCheckInMember(id,meeting.id,record.id,submission.papers) :
+                record ? actions.replaceCheckInMember(id,submission) : actions.checkInMember(id,submission));
             if (!result.ok) throw result.error;
             done(row.label+' · '+(cancel?'접수 취소':'접수 저장')+' 완료');
         } catch(e) { setError(e?.message || '접수를 저장하지 못했습니다.'); }
@@ -148,6 +155,7 @@ function AdmissionEditor({row,meeting,report,enabled,closed,done,close,review,se
             issued={payload.ballotIssued} hasElection={elections.length>0}/>}
     </AdmissionReview>;
     return <>
+        {issuedLock && <p className="cm-warn">교부된 용지가 있습니다. 참석 변경·취소 전 반드시 용지를 회수하세요.</p>}
         {record && <p>현재 접수　{description(record)}</p>}
         <fieldset disabled={locked} className="cm-form-fields">
             <Choices label="일반 안건 참석" options={generalLabels} value={type}
@@ -168,9 +176,10 @@ function AdmissionEditor({row,meeting,report,enabled,closed,done,close,review,se
             {!!elections.length && !directPaper && <Choices label="선거 참여" options={electionLabels} value={mode} select={setMode}
                 disabled={key=>!type || !isElectionModeAllowedForMeetingType(type,key)}/>}
             {type==='proxy' && !!elections.length && <p>대리인에게 선거 투표용지를 교부하지 마세요. 우편투표는 조합원 본인의 제출분입니다.</p>}
-            {directPaper && record?.type!=='direct' && <p className="cm-help">출석만 접수합니다. 선거 투표용지는 선거 시작 후 선관위에서 교부합니다.</p>}
-            {directPaper && record?.type==='direct' && <label><input type="checkbox" checked={issued}
+            {directPaper && record?.type!=='direct' && <p className="cm-help">출석만 접수합니다. 선거 시작 후 안내데스크의 선거용지 교부 화면에서 처리하세요.</p>}
+            {directPaper && issuedLock && <label><input type="checkbox" checked={issued}
                 onChange={e=>{setIssued(e.target.checked);setMode(e.target.checked?'onsite':'none');}}/> 선거용지 교부 · 현장 선거 참여</label>}
+            {directPaper && record?.type==='direct' && !issuedLock && <p className="cm-help">선거용지는 안내데스크의 선거용지 교부 화면에서 등록하세요.</p>}
             {directPaper && legacyDirect && !issued && <label><input type="checkbox" checked={mode==='onsite'}
                 onChange={e=>setMode(e.target.checked?'onsite':'none')}/> 기존 현장 선거 참여 유지 (교부 체크 없음)</label>}
             {!directPaper && mode==='onsite' && <label><input type="checkbox" checked={issued} onChange={e=>setIssued(e.target.checked)}/> 선거 투표용지 교부 완료</label>}
@@ -191,7 +200,7 @@ function AdmissionEditor({row,meeting,report,enabled,closed,done,close,review,se
         <div className="cm-row">
             {record && <button className="cm-btn cm-cancel" disabled={locked || counted} data-review="cancel" onClick={()=>reviewAction('cancel')}>접수 취소</button>}
             <button className="cm-btn" disabled={busy} onClick={close}>닫기</button>
-            <button className="cm-primary" disabled={locked || !!problem} data-review="save" onClick={()=>reviewAction('save')}>접수 저장</button>
+            <button className="cm-primary" disabled={locked || !!problem || (issuedLock && payload.ballotIssued)} data-review="save" onClick={()=>reviewAction('save')}>접수 저장</button>
         </div>
     </>;
 }
@@ -223,7 +232,8 @@ function AdmissionDialog({row,events,close,...props}) {
             {row.history && <button className="cm-btn" onClick={close}>닫기</button>}</div>}
         {row.history ? events.filter(e=>e.member===row.id).map(e=><section key={e.id}>
             <strong>{time(e.at)} · {operator(e)} {e.actor && ' · '+e.actor.slice(0,8)}</strong>
-            <p>{description(e.before)} → {description(e.after)}</p>
+            {e.after?.ballotAction && <strong>{e.after.ballotAction==='issue'?'선거용지 교부':'용지 회수 · 교부 취소'}{e.after.correction?' (관리자·위원장 처리)':''}</strong>}
+                <p>{description(e.before)} → {description(e.after)}</p>
             {e.before?.reason && <p>변경 사유　{e.before.reason}</p>}
         </section>) : <AdmissionEditor {...{row,close,review,setReview,busy,setBusy,...props}}/>}
     </dialog>;
@@ -269,7 +279,7 @@ function PaperSummary({papers,counts,filter,select}) {
                 {key==='전체'?'용지 전체':key} <b>{n}명</b>
             </button>)}
         </div>
-        <small><span>참석 확인만으로는 교부가 기록되지 않습니다. 실제 교부 여부는 교부대장을 확인하세요.</span></small>
+        <small><span>참석 확인만으로는 교부가 기록되지 않습니다. 교부 처리는 선거용지 교부 화면에서 진행하세요.</span></small>
         {papers.electionUnknown>0 && <small>
             <CircleHelp size={15} aria-hidden="true"/>선거용지 미확인 {papers.electionUnknown}명
             <span>교부 기록이 불분명합니다. 추가 교부 전에 실물과 명부를 대조하세요.</span>

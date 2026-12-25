@@ -23,7 +23,7 @@ export default function AttendanceLookup({meeting,report,disconnected}) {
                 <button className="cm-btn" onClick={()=>dialog.current.close()}>닫기</button>
             </div>
             <p className="break-keep text-sm leading-relaxed text-slate-600">{meeting.title} · 조회 전용<br/>
-                본인과 교부대장을 확인하세요. 실제 교부는 별도 대장에 기록하세요.</p>
+                본인과 교부대장을 확인하세요. 교부 처리는 안내데스크의 선거용지 교부 화면에서 진행하세요.</p>
             <div className="flex gap-2">
                 <input ref={input} type="search" autoComplete="off" enterKeyHint="search"
                     className="flex-1 text-base" aria-label="조합원 번호 또는 성명" placeholder="번호 또는 성명"

@@ -22,6 +22,8 @@ import {
     isChairContestAgenda
 } from '@/lib/electionRules';
 import { AlertCircle, Check, ChevronDown, ChevronUp, CircleMinus, User, Users, FileText, Loader2, Settings, X } from 'lucide-react';
+import BallotDesk from './BallotDesk';
+import { useBallotWindow } from './useBallotWindow';
 import PaperDesk from './PaperDesk';
 import { usesPaperDesk, paperTotals } from '@/lib/paperIssue';
 import DeskRoster from './DeskRoster';
@@ -153,11 +155,15 @@ function ChangeSummary({ detail, form, changes }) {
 export default function CheckInPage() {
     const { state } = useStore();
     const id = state.activeMeetingId;
+    const {phase,refresh}=useBallotWindow(!state.deskLabel && (!id || usesPaperDesk(id)) && state.agendas.some(a=>usesPaperDesk(a.id)));
+    const windowState=state.deskLabel ? state.ballotWindow : phase;
+    const issuing=!!windowState?.open;
     // Close any pending dialog if the operator closes or switches the meeting.
-    return <CheckInSession key={String(id) + '/' + state.voteData?.meetingAdmissionStatus?.[id]} />;
+    return <CheckInSession key={String(id) + '/' + state.voteData?.meetingAdmissionStatus?.[id] + '/' + (!id && issuing)}
+        phase={windowState} refreshPhase={refresh}/>;
 }
 
-function CheckInSession() {
+function CheckInSession({phase,refreshPhase}) {
     const deskRef = useDeskViewport();
     const { state, actions } = useStore();
     const { members, attendance, activeMeetingId, agendas, voteData, mailElectionVotes, currentAgendaId, dataConnectionError, lastDataSyncAt } = state; // activeMeetingId is Global
@@ -202,12 +208,13 @@ function CheckInSession() {
 
     const displayMeetingId = useMemo(() => {
         if (activeMeetingId) return activeMeetingId;
+        if (phase?.open) return 25;
 
         const currentAgendaMeetingId = getMeetingIdForAgenda(agendas, currentAgendaId);
         if (currentAgendaMeetingId) return currentAgendaMeetingId;
 
         return folders[0]?.id || null;
-    }, [activeMeetingId, agendas, currentAgendaId, folders]);
+    }, [activeMeetingId, agendas, currentAgendaId, folders, phase?.open]);
 
     const displayAdmissionStatus = displayMeetingId
         ? voteData?.meetingAdmissionStatus?.[displayMeetingId] || 'idle'
@@ -416,6 +423,8 @@ function CheckInSession() {
     const selectedCheckInMember = members.find((member) => member.id === checkInForm.memberId) || null;
     const [paperMember,setPaperMember]=useState(null);
     const paperDesk=usesPaperDesk(displayMeetingId);
+    const [selectedWindow,selectWindow]=useState(null);
+    const issuing=paperDesk && phase?.open && (!isDisplayedMeetingOpen || selectedWindow===phase.revision);
     const papers=paperDesk && paperTotals(attendanceRecordByMemberId.values());
     const dialogOpen = paperDesk ? !!paperMember : isCheckInModalOpen && !!selectedCheckInMember;
     const chairContestAgendas = useMemo(
@@ -639,7 +648,15 @@ function CheckInSession() {
                             {state.deskLabel}</span> : <AuthStatus />}
                     </div>
 
-                    {!isDisplayedMeetingOpen && currentMeeting && (
+                    {paperDesk && <div className="mx-2.5 mb-2 flex rounded-xl bg-slate-200 p-1 text-sm font-bold text-slate-700">
+                        <button aria-pressed={!issuing} disabled={!isDisplayedMeetingOpen} onClick={()=>selectWindow(null)}
+                            className="min-h-11 flex-1 rounded-lg aria-pressed:bg-emerald-800 aria-pressed:text-white disabled:opacity-60">
+                            참석 접수{!isDisplayedMeetingOpen && ' · 마감'}</button>
+                        <button aria-pressed={!!issuing} disabled={!phase?.open} onClick={()=>selectWindow(phase.revision)}
+                            className="min-h-11 flex-[1.3] rounded-lg aria-pressed:bg-blue-800 aria-pressed:text-white disabled:opacity-65">
+                            선거용지 교부{!issuing && (phase?.failed?' · 연결 확인':phase?.open?' · 진행 중':phase?.revision && phase.revision!=='idle'?' · 마감':' · 대기')}</button>
+                    </div>}
+                    {!isDisplayedMeetingOpen && !issuing && currentMeeting && (
                         <div role="status" className="sm:hidden bg-slate-100 px-4 py-1 text-xs font-semibold text-slate-700">
                             {displayMeetingStatusLabel} · 접수 중지
                         </div>
@@ -657,7 +674,7 @@ function CheckInSession() {
                     )}
 
                     {/* Compact Stats Bar (Always Visible) */}
-                    {displayMeetingId && (
+                    {displayMeetingId && !issuing && (
                         <div className="desk-stats px-2.5">
                             <div className="desk-summary rounded-[18px] px-3 py-3 text-white">
                                 <div className="flex flex-wrap items-center gap-1.5 font-bold tabular-nums min-[375px]:gap-2 sm:gap-4">
@@ -757,7 +774,8 @@ function CheckInSession() {
                 </div>
             </header>
 
-            <DeskRoster
+            {issuing ? <BallotDesk key={phase.revision} members={activeMembers} records={attendanceRecordByMemberId}
+                phase={phase} refresh={refreshPhase} actions={actions} blocked={!!dataConnectionError}/> : <DeskRoster
                 members={activeMembers} records={attendanceRecordByMemberId}
                 electionModes={electionModeByMemberId} hasElection={hasElectionAgenda}
                 enabled={!!displayMeetingId} canRegister={canRegisterForDisplayedMeeting}
@@ -766,7 +784,7 @@ function CheckInSession() {
                 search={searchTerm} receipt={receipt} dialogOpen={dialogOpen}
                 onSearch={value => { setSearchTerm(value); setReceipt(''); }}
                 onFocus={() => { setIsStatsOpen(false); if (!paperDesk) setReceipt(''); }}
-            />
+            />}
             {paperDesk && paperMember && <PaperDesk member={paperMember} meetingId={displayMeetingId}
                 deskLabel={state.deskLabel} meeting={currentMeeting} size={stats.total} stats={stats.opening} hasElection={hasElectionAgenda}
                 records={attendanceRecordByMemberId} enabled={canRegisterForDisplayedMeeting} actions={actions}

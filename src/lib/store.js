@@ -515,6 +515,7 @@ export function StoreProvider({ children, role }) {
         saveWrittenCount: (...args) => runAttendance('saveWrittenCount', args),
         replaceCheckInMember: (...args) => runAttendance('replaceCheckInMember', args),
         cancelCheckInMember: (...args) => runAttendance('cancelCheckInMember', args),
+        saveBallot: (...args) => runAttendance('saveBallot', args),
         getDeskReceipt: (...args) => runAttendance('getDeskReceipt', args),
         getCheckInDetails: (...args) => runAttendance('getCheckInDetails', args),
         addAgenda: async (newAgenda, insertAfterOrderIndex = null) => {
