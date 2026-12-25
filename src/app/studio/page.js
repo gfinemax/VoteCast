@@ -84,6 +84,7 @@ export default function StudioPage() {
     const live = publishedProgram(feed);
     const index = rows.findIndex(row=>row.id===live.id);
     const selected = rows.find(row=>row.id===next) || rows[index+1] || rows[0];
+    const workResult = rows.find(row=>row.kind==='result' && row.agenda===work);
     const reporting = !pinned && selected?.section === 'reports';
     const reportId = meeting?.id + ':quorum';
     const showReport = admin && meeting && (selected?.id === reportId || live.id === reportId);
@@ -114,10 +115,18 @@ export default function StudioPage() {
     };
     const step = delta => {
         if (!committee && pinned) return;
-        const item = meeting?.items[meeting.items.indexOf(work)+delta];
-        if (committee) return item && selectWork(item.id);
-        const first = item && rows.find(row=>row.agenda===item);
-        if (first) choose(first);
+        if (!meeting) return;
+        const index = meeting.items.indexOf(work);
+        if (committee) {
+            const item = meeting.items[index+delta];
+            return item && selectWork(item.id);
+        }
+        const starts = new Map(rows.filter(row=>row.agenda && !row.custom && row.kind==='slides')
+            .map(row=>[row.agenda,row]));
+        for (let i=index+delta; meeting.items[i]; i+=delta) {
+            const first = starts.get(meeting.items[i]);
+            if (first) return choose(first);
+        }
     };
     function canSwitch({newWindow=false,logout=false}={}) {
         if (!newWindow && (saving || modeStatus.current?.busy)) {
@@ -293,7 +302,7 @@ export default function StudioPage() {
                     <button className="vc-small" onClick={manageReports}>보고안건 관리</button>
                 </div> : work ? <VoteControl ref={voteControl} key={work.id + ':' + dataVersion} compact agendaId={work.id} live={live} onStep={step}
                     studioMeetingId={meeting.id}
-                    onPrepareResult={admin ? ()=>setNext(meeting.id+':'+work.id+':result') : undefined}/> : <div className="p-5">
+                    onPrepareResult={admin && workResult ? ()=>setNext(workResult.id) : undefined}/> : <div className="p-5">
                     <h2 className="font-semibold">안건 관리</h2>
                     <p className="mt-3 text-sm leading-relaxed text-slate-600">안건을 선택하면 투표 결과와 선포 문구를 준비할 수 있습니다.</p>
                     {admin && <button className="vc-small mt-4" onClick={()=>setPanel({kind:'manage',originalId:currentAgendaId})}>총회 · 안건 관리</button>}

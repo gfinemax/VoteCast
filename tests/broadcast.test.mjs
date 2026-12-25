@@ -22,6 +22,30 @@ test('the agenda sequence supports interludes and separate meeting and election 
     assert.equal(makeRundown(a,[cue]).filter(row=>row.id===cue.id).length,1);
 });
 
+test('only the three duplicate election folders and their cues are omitted from meeting 25 broadcasts', () => {
+    const joint = {id:31,type:'majority',title:'제6호 안건',vote_revision:3,vote_snapshot:{
+        result:'JOINT_APPROVAL',votes:{candidates:[{name:'김영배'},{name:'최인순'},{name:'한재호'}]},
+        stats:{total:55},declaration:'제6호 선포문'
+    }};
+    const items = [joint,...[50,51,52,53].map(id=>({id,type:'election',title:'후보 '+id}))];
+    const meeting = {id:25,items};
+    const additions = [
+        {id:'pdf',kind:'slides',after:'25:50:slides'},
+        {id:'notice',kind:'notice',after:'25:51:vote'},
+        {id:'video',kind:'video',after:'25:52:result'},
+        {id:'keep',kind:'notice',after:'25:31:result'}
+    ];
+    const rows = makeRundown(meeting,additions);
+    assert.deepEqual([...new Set(rows.filter(r=>r.agenda).map(r=>r.agenda.id))],[31,53]);
+    assert.deepEqual(rows.filter(r=>r.custom).map(r=>r.id),['keep']);
+    const result = rows.find(row=>row.id==='25:31:result');
+    assert.deepEqual(prepareProgram(result,meeting).candidates,joint.vote_snapshot.votes.candidates);
+    assert.deepEqual(meeting.items.map(item=>item.id),[31,50,51,52,53]);
+    assert.equal(makeRundown({...meeting,id:26}).filter(row=>row.kind==='result').length,5);
+    assert.equal(makeRundown({id:25,items:items.slice(1,4),report_items:[{id:'a',title:'보고'}]})
+        .some(row=>row.section==='decisions'),false);
+});
+
 test('agenda 7 groups fourteen decisions and their attachments in the sidebar only', () => {
     const items = Array.from({length:16},(_,i)=>({id:31+i,type:'majority',title:'안건 '+i}));
     const rows = makeRundown({id:25,items},[

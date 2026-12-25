@@ -110,6 +110,12 @@ export function groupDecisionRows(meetingId, rows) {
 export function makeRundown(meeting, additions = []) {
     if (!meeting) return [];
     const rows = [];
+    // Meeting 25 presents all three candidates together in agenda 6. Keep the
+    // separate election records available to admissions and committee counting.
+    const omitted = new Set(meeting.id===25 ? meeting.items
+        .filter(item=>item.type==='election' && [50,51,52].includes(item.id))
+        .map(item=>item.id) : []);
+    const decisions = meeting.items.filter(item=>!omitted.has(item.id));
     let section = 'opening';
     const push = (key, label, kind, title, body = '', agenda = null, report = null, context = {}) => {
         const id = meeting.id + ':' + key;
@@ -135,10 +141,10 @@ export function makeRundown(meeting, additions = []) {
         }
     });
     section = 'decisions';
-    if (reports.length && meeting.items.length) push('deliberation', '안건 심의 시작', 'notice', '안건 심의');
+    if (reports.length && decisions.length) push('deliberation', '안건 심의 시작', 'notice', '안건 심의');
     let generalShown = false;
-    const firstRatification = usesPaperDesk(meeting.id) && meeting.items.find(item=>ratificationAgenda(item.id));
-    for (const item of meeting.items) {
+    const firstRatification = usesPaperDesk(meeting.id) && decisions.find(item=>ratificationAgenda(item.id));
+    for (const item of decisions) {
         if (item===firstRatification) {
             // Use the meeting's own ID for the shared title and quorum, without a voting agenda.
             push(meeting.id + ':slides', '제7호 안건 설명', 'notice',
@@ -162,6 +168,9 @@ export function makeRundown(meeting, additions = []) {
     // Preserve custom announcements if their original parent agenda was removed.
     const known = new Set(rows.map(row => row.id));
     for (const cue of additions) {
+        // Don't move a hidden candidate's notices or media into closing.
+        const [mid,agendaId] = (cue.after || '').split(':');
+        if (mid===String(meeting.id) && omitted.has(Number(agendaId))) continue;
         // Never play an attachment from a deleted folder during closing.
         if (isDecisionMaterial(cue) || (cue.kind === 'slides' && cue.after?.includes(':report:'))) continue;
         if (!known.has(cue.id)) rows.splice(rows.findIndex(row=>row.id===meeting.id+':end'), 0, { ...cue, label: cue.title, custom: true, section });

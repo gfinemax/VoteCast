@@ -150,7 +150,7 @@ export default function Rundown({ meeting, rows, selected, work, live, connected
                 const group = rows.filter(row=>row.section===section);
                 const reports = section==='reports';
                 const heading = reports ? '보고안건' : section==='decisions' ? '의결안건' : null;
-                const items = reports ? meeting?.report_items || [] : meeting?.items || [];
+                const items = reports ? meeting?.report_items || [] : group.filter(row=>row.agenda && !row.custom && row.kind==='slides');
                 if (!meeting || (!heading && !group.length)) return null;
                 const entries = section==='decisions' ? groupDecisionRows(meeting.id,group) : group;
                 return <div key={section}>
