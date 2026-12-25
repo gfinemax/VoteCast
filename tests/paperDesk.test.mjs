@@ -3,7 +3,7 @@ import { pgcrypto } from '@electric-sql/pglite/contrib/pgcrypto';
 import { readdir, readFile } from 'node:fs/promises';
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { electionPaperStatus, paperRoster, usesPaperDesk, paperCorrection, paperTotals, paperReference, fieldPayload, electionIssueLabel } from '../src/lib/paperIssue.js';
+import { electionPaperStatus, paperRoster, usesPaperDesk, admissionPapers, paperTotals, paperReference, fieldPayload, electionIssueLabel } from '../src/lib/paperIssue.js';
 
 test('committee roster separates in-person delivery, remote submissions and missing records',()=>{
     const cases=[
@@ -42,9 +42,7 @@ test('election paper counts ignore historical ratification records',()=>{
     ]);
     assert.deepEqual(totals,{election:1,electionUnknown:1,mail:3});
     assert.equal(electionIssueLabel(legacy),'교부 확인 필요');
-    assert.equal(paperCorrection(legacy,'direct',false,false,'onsite'),false);
-    assert.equal(paperCorrection(legacy,'direct',false,false,'none'),true);
-    assert.equal(paperCorrection(legacy,'direct',true,false,'onsite'),true);
+    assert.deepEqual(admissionPapers(legacy,'direct'),{ratification:null});
     for(let id=31;id<=46;id++) assert.equal(paperReference({id},totals),null);
     assert.equal(paperReference({id:32,frozen:true},totals),null);
     for(const id of [50,51,52]) assert.equal(paperReference({id,isElection:true,agenda:{secret_ballot:true}},totals).issued,4);
@@ -57,7 +55,7 @@ test('onsite payload separates attendance from delivery and never sends vote cho
         const actual=fieldPayload(25,type,' A ',true,true,true);
         assert.deepEqual(actual,{
             meetingId:25,meetingType:type,proxyName:type==='proxy'?'A':null,ballotIssued:false,
-            electionMode:'none',papers:{ratification:false,reason:''}
+            electionMode:'none',papers:{ratification:false}
         });
     }
 });
@@ -104,7 +102,7 @@ test('paper desk enforces both QR and signed-in admission rules and preserves le
 
     const dir = new URL('../supabase/migrations/', import.meta.url);
     await db.exec(await readFile(new URL('../create_written_votes_and_rpc.sql',import.meta.url),'utf8'));
-    for (const file of (await readdir(dir)).filter(f=>f.endsWith('.sql') && f<='20261225183712_attendance_only_desk.sql').sort()) {
+    for (const file of (await readdir(dir)).filter(f=>f.endsWith('.sql') && f<='20261225190617_remove_admission_reason_requirement.sql').sort()) {
         if (file.startsWith('20261224095000')) {
             await db.exec(`
                 set test.role='admin';
@@ -160,15 +158,15 @@ test('paper desk enforces both QR and signed-in admission rules and preserves le
     assert.equal((await lookup(3)).has_election,false);
     await assume('admin');
     await assert.rejects(admit(2,'proxy',false,true,{name:'A',mode:'edit',id:proxy.id,reason:'test'}),/제7호/);
-    await assert.rejects(admit(2,'direct',false,false,{mode:'edit',id:proxy.id}),/사유/);
-    await admit(2,'direct',false,false,{mode:'edit',id:proxy.id,reason:'in person'});
+    await admit(2,'direct',false,false,{mode:'edit',id:proxy.id});
     await assert.rejects(admit(2,'direct',false,false,{mode:'edit',id:proxy.id}),{code:'VC001'});
-    await assert.rejects(admit(1,'direct',false,null,{mode:'edit',id:legacy.id}),/사유/);
     await admit(1,'direct',false,null,{election:true,mode:'edit',id:legacy.id});
     assert.equal((await lookup(1)).has_election,true);
     assert.equal((await lookup(1)).ratification_issued,true);
+    await admit(1,'direct',false,null,{mode:'edit',id:(await lookup(1)).id});
+    assert.equal((await lookup(1)).has_election,false);
     const history=(await row("select public.votecast_count_sheet(25,'admission_history','{}') as events")).events;
-    assert.ok(history.some(e=>e.before?.reason==='in person' && e.before.type==='proxy' && e.after.type==='direct'));
+    assert.ok(history.some(e=>e.before?.type==='proxy' && e.before.reason===null && e.after.type==='direct'));
     await admit(4,'written',false,null,{election:true});
     const manage=async(action,a)=>(await row('select public.votecast_desks($1,25,$2,$3,$4) as v',
         [action,a?.id??null,a?.version??null,action==='create'?'["Desk"]':null])).v;
@@ -196,9 +194,10 @@ test('paper desk enforces both QR and signed-in admission rules and preserves le
     assert.equal(saved.ratification_issued,null);
     await assert.rejects(desk('cancel',sessionKey,{...direct,expectedId:saved.id}),/신규 접수/);
     await assume('admin');
-    await assert.rejects(admit(5,null,false,null,{mode:'cancel',id:saved.id}),/사유/);
-    await admit(5,null,false,null,{mode:'cancel',id:saved.id,reason:'returned'});
+    await admit(5,null,false,null,{mode:'cancel',id:saved.id});
     assert.equal(await lookup(5),undefined);
+    const cancelled=(await row("select public.votecast_count_sheet(25,'admission_history','{}') as events")).events;
+    assert.ok(cancelled.some(e=>e.member===5 && e.before?.type==='direct' && e.before.reason===null && !e.after));
     assert.equal((await lookup(4)).has_election,true);
     const returns=async(save=null,mid=25)=>(await row('select public.votecast_paper_check($1,$2) as result',
         [mid,save?JSON.stringify(save):null])).result;
@@ -240,6 +239,17 @@ test('paper desk enforces both QR and signed-in admission rules and preserves le
     const registered=await lookup(6);
     await admit(6,'direct',true,false,{mode:'edit',id:registered.id,reason:'verified'});
     assert.equal((await returns()).totals.election,1);
+    await assume('commission');
+    await admit(6,'direct',false,null,{mode:'edit',id:(await lookup(6)).id});
+    const corrected=await lookup(6);
+    assert.equal(corrected.type,'direct');
+    assert.equal(corrected.has_election,false);
+    assert.equal(corrected.ballot_issued,false);
+    const log=(await row("select public.votecast_count_sheet(25,'admission_history','{}') as events")).events;
+    assert.ok(log.some(e=>e.member===6 && e.before?.reason==='verified' && e.after.ballot_issued));
+    assert.ok(log.some(e=>e.member===6 && e.before?.ballot_issued && e.before.reason===null &&
+        !e.after.ballot_issued && e.duty==='commission' && e.at));
+    await assume('admin');
     const changed=await returns();
     assert.equal(changed.stale,true);
     await assert.rejects(returns({...data,seq:savedCheck.seq}),{code:'VC001'});

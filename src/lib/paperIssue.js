@@ -48,19 +48,11 @@ export function paperReference(row,totals) {
     };
 }
 
-export function paperCorrection(record,type,election,cancel,mode) {
-    if (!record) return false;
-    if (cancel) return onsite(record.type);
-    return Boolean(record.ballot_issued)!==election ||
-        (record.type==='direct' && Boolean(record.has_election)!==(mode==='onsite')) ||
-        (onsite(record.type) && type!==record.type);
-}
-
 // The previous admission RPC requires an explicit false for new onsite records.
 // Keep its historical value on edits. The updated RPC preserves history itself.
-export function admissionPapers(record,type,reason='') {
+export function admissionPapers(record,type) {
     const previous=record?.type===type ? record.ratification_issued??null : false;
-    return {ratification:onsite(type)?previous:null,reason:reason.trim()};
+    return {ratification:onsite(type)?previous:null};
 }
 
 export function fieldPayload(meetingId,type,proxyName) {

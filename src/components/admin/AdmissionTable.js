@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { Ban, CircleCheck, CircleHelp, Check, CircleAlert, CircleDashed, ClipboardCheck, FilePenLine, List, Mail, TriangleAlert, UserRoundCheck, UsersRound, Vote } from 'lucide-react';
 import { writtenProgress } from '@/lib/committeeProgress';
-import { usesPaperDesk, paperTotals, paperRoster, admissionPapers, paperCorrection } from '@/lib/paperIssue';
+import { usesPaperDesk, paperTotals, paperRoster, admissionPapers } from '@/lib/paperIssue';
 import { useStore } from '@/lib/store';
 import { supabase } from '@/lib/supabase';
 import { electionMode, generalLabels, electionLabels, initialAdmissionVotes, isNamedApprovalGroup, projectedStats, proxyOf, proxyKey, rosterFilters } from '@/lib/admissionRoster';
@@ -23,7 +23,7 @@ function Choices({label,options,value,select,disabled}) {
     </div></fieldset>;
 }
 
-function AdmissionReview({row,payload,votes,named,secret,cancel,busy,disabled,error,back,submit,correction,reason,setReason}) {
+function AdmissionReview({row,payload,votes,named,secret,cancel,busy,disabled,error,back,submit}) {
     const mail=!cancel && payload.electionMode==='mail';
     const removingMail=row.election==='mail' && !mail;
     const returningBallot=row.record?.ballot_issued && (cancel || !payload.ballotIssued);
@@ -54,10 +54,6 @@ function AdmissionReview({row,payload,votes,named,secret,cancel,busy,disabled,er
             </dl>
             {proxy && <p>대리인　<strong>{proxy}</strong></p>}
             {issued && !cancel && <p>선거 투표용지 교부 완료</p>}
-            {correction && <label>접수 변경·취소 사유
-                <input className="mt-1 block w-full rounded-lg border p-2" required maxLength={200} disabled={busy}
-                    placeholder="확인 결과와 변경 사유" value={reason} onChange={e=>setReason(e.target.value)}/>
-            </label>}
             {cancel && <strong className="cm-review-danger">이 조합원의 일반 참석과 선거 참여를 모두 취소합니다.</strong>}
             {mail && secret && <div className="cm-review-notice">
                 <TriangleAlert size={21} aria-hidden="true"/>
@@ -98,7 +94,6 @@ function AdmissionEditor({row,meeting,report,enabled,done,close,review,setReview
     const [name,setName]=useState(row.proxy);
     const [issued,setIssued]=useState(!!record?.ballot_issued);
     const paperDesk=usesPaperDesk(meeting.id);
-    const [reason,setReason]=useState('');
     const legacyDirect=record?.type==='direct' && record.has_election && !record.ballot_issued;
     const directPaper=paperDesk && type==='direct';
     const [votes,setVotes]=useState(()=>initialAdmissionVotes(row,meeting.id,groups,state.mailElectionVotes));
@@ -121,9 +116,8 @@ function AdmissionEditor({row,meeting,report,enabled,done,close,review,setReview
         proxyName:type==='proxy'?name.trim():null,ballotIssued:mode==='onsite' && issued,
         electionVotes:mode==='mail'?named.map(a=>({agenda_id:a.id,choice:votes[a.id]})):[]};
     const cancel=review==='cancel';
-    if (paperDesk) payload.papers=admissionPapers(record,type,reason);
-    const correction=paperDesk && paperCorrection(record,type,payload.ballotIssued,cancel,mode);
-    const disabled=locked || (cancel?counted:!!problem) || (correction && !reason.trim());
+    if (paperDesk) payload.papers=admissionPapers(record,type);
+    const disabled=locked || (cancel?counted:!!problem);
     const unavailable=stale?'접수가 변경되었습니다. 창을 닫고 다시 확인하세요.':!enabled?'현재 접수할 수 없습니다.':'';
     function reviewAction(action) {
         setError('');
@@ -140,7 +134,7 @@ function AdmissionEditor({row,meeting,report,enabled,done,close,review,setReview
         } catch(e) { setError(e?.message || '접수를 저장하지 못했습니다.'); }
         finally { setBusy(false); }
     }
-    if (review) return <AdmissionReview {...{row,payload,votes,named,secret,cancel,busy,disabled,correction,reason,setReason}}
+    if (review) return <AdmissionReview {...{row,payload,votes,named,secret,cancel,busy,disabled}}
         error={unavailable || (cancel && counted?'서면 응답이 개표되어 접수를 취소할 수 없습니다.':!cancel && problem) || error}
         back={()=>reviewAction(null)} submit={save}/>;
     return <>
@@ -152,7 +146,6 @@ function AdmissionEditor({row,meeting,report,enabled,done,close,review,setReview
                     if (type===key) return;
                     setType(key);
                     if (paperDesk) {
-                        setReason('');
                         setIssued(key===record?.type && !!record.ballot_issued);
                         if (key==='direct') { setMode(key===record?.type?row.election:'none'); return; }
                         if (key==='proxy' && !record && mode==='mail') { setMode('none'); return; }
