@@ -2,10 +2,11 @@
 
 import { useEffect, useRef, useState } from 'react';
 import { Check, CircleAlert, UserRound, UsersRound, Vote, X } from 'lucide-react';
+import AdmissionImpact from '@/components/AdmissionImpact';
 import { fieldPayload, electionIssueLabel, onsite } from '@/lib/paperIssue';
 import { generalLabels, proxyKey, proxyOf } from '@/lib/admissionRoster';
 
-export default function PaperDesk({member,meetingId,deskLabel,records,enabled,actions,close,done}) {
+export default function PaperDesk({member,meetingId,deskLabel,records,enabled,actions,close,done,meeting,size,stats,hasElection}) {
     const record=member.existing;
     const [step,setStep]=useState(record?'view':'new');
     const [type,setType]=useState(record?.type || 'direct');
@@ -94,7 +95,7 @@ export default function PaperDesk({member,meetingId,deskLabel,records,enabled,ac
                 {cancelling && <div className="flex items-start gap-2 rounded-xl bg-red-50 p-4 text-red-900">
                     <CircleAlert className="mt-0.5 shrink-0" size={20}/>
                     <p><strong>{member.unit} · {member.name} 님의 접수를 취소할까요?</strong>
-                        <br/>미접수로 돌아가며 참석 인원이 1명 줄어듭니다.</p>
+                        <br/>취소하면 미접수 상태로 돌아갑니다.</p>
                 </div>}
             </div>}
             {(!record || editing) && <fieldset disabled={locked} className="min-w-0 space-y-4 mt-3">
@@ -114,14 +115,17 @@ export default function PaperDesk({member,meetingId,deskLabel,records,enabled,ac
                     </label>
                     {duplicate && <p className="text-sm text-amber-800">다른 조합원에게도 등록된 이름입니다. 위임장을 확인하세요.</p>}
                 </div>}
-                <div className="flex items-start gap-3 rounded-xl bg-slate-50 p-4 text-sm leading-relaxed text-slate-700">
+                {!editing && <div className="flex items-start gap-3 rounded-xl bg-slate-50 p-4 text-sm leading-relaxed text-slate-700">
                     <Vote className="mt-0.5 shrink-0" size={20} aria-hidden="true"/>
                     <p><strong className="block text-slate-900">지금은 출석만 접수합니다.</strong>
                         선거 투표용지는 선거 시작 후 선관위에서 교부합니다.
                         {!direct && ' 대리인에게는 교부하지 않습니다.'}
                         <br/>서면결의서와 우편투표는 선관위에 전달하세요.</p>
-                </div>
+                </div>}
             </fieldset>}
+            {(editing || cancelling) && enabled && !stale && <div className="mt-3">
+                <AdmissionImpact {...{meeting,size,stats,records,record,type,hasElection}} cancel={cancelling} mode="none" issued={false}/>
+            </div>}
             {(stale || !enabled || error) && <p role="alert" className="mt-3 font-bold text-red-700">{stale?'접수가 변경되었습니다. 창을 닫고 명부에서 다시 확인하세요.':error || '접수 상태와 연결을 확인하세요.'}</p>}
             </section>
             <footer className="desk-dialog-actions flex shrink-0 gap-3 border-t border-slate-200 p-4">

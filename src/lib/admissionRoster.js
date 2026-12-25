@@ -63,5 +63,40 @@ export function projectedStats(stats,record,type,election) {
     if (record?.type) { next[record.type]--; next.total--; }
     if (type && type!=='none') { next[type]++; next.total++; }
     next.election+=Number(!!election && election!=='none')-Number(!!record?.has_election);
+    if (stats.participantTotal!=null) {
+        const participates=(type && type!=='none') || (election && election!=='none');
+        next.participantTotal+=Number(!!participates)-Number(!!(record?.type || record?.has_election));
+    }
     return next;
+}
+
+// A cancellation removes the saved record, even if the editor contains an unsaved draft.
+export function admissionImpact(stats,records,record,{cancel,type,mode,issued,hasElection}) {
+    const next=projectedStats(stats,record,cancel?'none':type,cancel?'none':mode);
+    const rows=[];
+    function add(label,before,after,{detail=false,unit='명'}={}) {
+        if (detail && before===after) return;
+        rows.push({label,before,after,delta:after-before,unit,detail});
+    }
+    if (hasElection && stats.participantTotal!=null) add('전체 접수',stats.participantTotal,next.participantTotal);
+    add('일반 안건 참석',stats.total,next.total);
+    for (const key of ['direct','proxy','written']) {
+        add(generalLabels[key],stats[key],next[key],{detail:true});
+    }
+    const previous=electionMode(record);
+    const target=cancel?'none':mode;
+    if (hasElection || stats.election || next.election) add('선거 참여',stats.election,next.election);
+    const issueDelta=Number(!cancel && !!issued)-Number(!!record?.ballot_issued);
+    if (previous!==target || issueDelta) {
+        let onsite=0, ballots=0;
+        for (const r of records.values()) {
+            if (electionMode(r)==='onsite') onsite++;
+            if (r.ballot_issued) ballots++;
+        }
+        const onsiteAfter=onsite+Number(target==='onsite')-Number(previous==='onsite');
+        add('현장투표',onsite,onsiteAfter,{detail:true});
+        add('우편투표',stats.election-onsite,next.election-onsiteAfter,{detail:true});
+        if (issueDelta) add('선거용지 교부',ballots,ballots+issueDelta,{unit:'부'});
+    }
+    return {rows,next};
 }

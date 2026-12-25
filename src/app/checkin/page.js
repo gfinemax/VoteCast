@@ -289,7 +289,7 @@ function CheckInSession() {
                 total, configuredRule(currentMeeting,agenda))
             : evaluateQuorum('folder', opening, total, configuredRule(currentMeeting));
         return {
-            total, q, checkedIn:opening.total, participantCount:opening.participantTotal,
+            total, q, opening, checkedIn:opening.total, participantCount:opening.participantTotal,
             directCount:opening.direct, proxyCount:opening.proxy, writtenCount:opening.written,
             electionCount:election.expectedTotalVotes, rate:total ? (q.included * 100 / total).toFixed(1) : 0
         };
@@ -768,7 +768,7 @@ function CheckInSession() {
                 onFocus={() => { setIsStatsOpen(false); if (!paperDesk) setReceipt(''); }}
             />
             {paperDesk && paperMember && <PaperDesk member={paperMember} meetingId={displayMeetingId}
-                deskLabel={state.deskLabel}
+                deskLabel={state.deskLabel} meeting={currentMeeting} size={stats.total} stats={stats.opening} hasElection={hasElectionAgenda}
                 records={attendanceRecordByMemberId} enabled={canRegisterForDisplayedMeeting} actions={actions}
                 close={()=>setPaperMember(null)} done={message=>{
                     setPaperMember(null); setReceipt(message); setSearchTerm(''); setIsStatsOpen(false);

@@ -1,0 +1,41 @@
+.admission-impact {
+    border:1px solid #dbe3ed;
+    border-radius:12px;
+    overflow-x:auto;
+    color:#17253c;
+    background:white;
+    font-size:14px;
+    line-height:1.4;
+    font-variant-numeric:tabular-nums;
+}
+.admission-impact table {width:100%;border-collapse:collapse}
+.admission-impact table tr :is(th,td) {
+    border:0;
+    text-align:right;
+    padding:6px 12px;
+    white-space:nowrap;
+}
+.admission-impact table tr th:first-child {text-align:left;font-weight:700}
+.admission-impact table thead tr th {position:static;background:#f2f5fa;color:#425570;font-size:13px}
+.admission-impact tbody tr+tr:not([data-detail]) {border-top:1px solid #e4eaf1}
+.admission-impact table tr[data-detail] :is(th,td) {padding-top:0;font-size:13px}
+.admission-impact table tr[data-detail] th:first-child {padding-left:24px;font-weight:500;color:#52647b}
+.admission-impact td:nth-child(2),.admission-impact [data-sign="0"] {color:#52647b}
+.admission-impact [data-sign="-1"] {color:#b42318;font-weight:700}
+.admission-impact [data-sign="1"] {color:#05734f;font-weight:700}
+.admission-impact p {
+    display:flex;
+    flex-wrap:wrap;
+    justify-content:space-between;
+    gap:2px 10px;
+    padding:9px 12px;
+    font-size:13px;
+    background:#ecfdf5;
+    color:#065f46;
+}
+.admission-impact p[data-met="false"] {background:#fff1ed;color:#a52915}
+@media(max-width:480px) {
+    .admission-impact table tr :is(th,td) {padding:6px 7px}
+    .admission-impact table tr[data-detail] th:first-child {padding-left:16px}
+    .admission-impact {font-size:13px}
+}

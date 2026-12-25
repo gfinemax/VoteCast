@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { rosterRows, rosterFilters, matchesAdmission, projectedStats, initialAdmissionVotes } from '../src/lib/admissionRoster.js';
+import { rosterRows, rosterFilters, matchesAdmission, projectedStats, admissionImpact, initialAdmissionVotes } from '../src/lib/admissionRoster.js';
 import { electionGroups, mailProblem } from '../src/lib/electionManagement.js';
 
 const records=new Map([
@@ -91,4 +91,41 @@ test('switching proxy to direct and election-only to written previews the net ch
     const base={direct:1,proxy:3,written:0,total:4,election:3};
     assert.deepEqual(projectedStats(base,records.get(1),'direct','none'),{direct:2,proxy:2,written:0,total:4,election:2});
     assert.deepEqual(projectedStats(base,records.get(4),'written','mail'),{direct:1,proxy:3,written:1,total:5,election:3});
+});
+
+const totals={direct:1,proxy:3,written:0,total:4,election:3,participantTotal:5};
+const preview=(record,options)=>admissionImpact(totals,records,record,{hasElection:true,...options});
+const changes=result=>Object.fromEntries(result.rows.map(r=>[r.label,r.delta]));
+
+test('cancel ignores unsaved changes and counts a dual participant just once',()=>{
+    const issued={...records.get(5),ballot_issued:true};
+    const byMember=new Map(records).set(5,issued);
+    const result=admissionImpact(totals,byMember,issued,{
+        cancel:true,type:'proxy',mode:'mail',issued:false,hasElection:true
+    });
+    assert.deepEqual(result.next,{direct:0,proxy:3,written:0,total:3,election:2,participantTotal:4});
+    assert.deepEqual(changes(result),{'전체 접수':-1,'일반 안건 참석':-1,'직접 참석':-1,
+        '선거 참여':-1,'현장투표':-1,'선거용지 교부':-1});
+    assert.deepEqual(result.rows.at(-1),{label:'선거용지 교부',before:1,after:0,delta:-1,unit:'부',detail:false});
+    assert.equal(totals.participantTotal,5);
+    assert.equal(issued.ballot_issued,true);
+});
+
+test('mail-only cancellation leaves general attendance and unissued papers unchanged',()=>{
+    const result=preview(records.get(4),{cancel:true});
+    assert.deepEqual(changes(result),{'전체 접수':-1,'일반 안건 참석':0,'선거 참여':-1,'우편투표':-1});
+    assert.equal(result.rows.at(-1).after,1);
+    assert.deepEqual(changes(preview(records.get(5),{cancel:true})),{
+        '전체 접수':-1,'일반 안건 참석':-1,'직접 참석':-1,'선거 참여':-1,'현장투표':-1
+    });
+});
+
+test('changing attendance and election modes shows net counts and the two breakdowns',()=>{
+    const result=preview(records.get(1),{type:'direct',mode:'onsite',issued:true});
+    assert.deepEqual(changes(result),{'전체 접수':0,'일반 안건 참석':0,'직접 참석':1,'대리 참석':-1,
+        '선거 참여':0,'현장투표':1,'우편투표':-1,'선거용지 교부':1});
+    assert.deepEqual(changes(preview(records.get(2),{type:'proxy',mode:'none'})),
+        {'전체 접수':0,'일반 안건 참석':0,'선거 참여':0});
+    assert.deepEqual(changes(preview(undefined,{type:'written',mode:'none'})),
+        {'전체 접수':1,'일반 안건 참석':1,'서면결의':1,'선거 참여':0});
 });

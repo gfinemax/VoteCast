@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from 'react';
 import { Ban, CircleCheck, CircleHelp, Check, CircleAlert, CircleDashed, ClipboardCheck, FilePenLine, List, Mail, TriangleAlert, UserRoundCheck, UsersRound, Vote } from 'lucide-react';
+import AdmissionImpact from '@/components/AdmissionImpact';
 import { writtenProgress } from '@/lib/committeeProgress';
 import { usesPaperDesk, paperTotals, paperRoster, admissionPapers } from '@/lib/paperIssue';
 import { useStore } from '@/lib/store';
@@ -23,7 +24,7 @@ function Choices({label,options,value,select,disabled}) {
     </div></fieldset>;
 }
 
-function AdmissionReview({row,payload,votes,named,secret,cancel,busy,disabled,error,back,submit}) {
+function AdmissionReview({row,payload,votes,named,secret,cancel,busy,disabled,error,back,submit,children}) {
     const mail=!cancel && payload.electionMode==='mail';
     const removingMail=row.election==='mail' && !mail;
     const returningBallot=row.record?.ballot_issued && (cancel || !payload.ballotIssued);
@@ -54,7 +55,9 @@ function AdmissionReview({row,payload,votes,named,secret,cancel,busy,disabled,er
             </dl>
             {proxy && <p>대리인　<strong>{proxy}</strong></p>}
             {issued && !cancel && <p>선거 투표용지 교부 완료</p>}
-            {cancel && <strong className="cm-review-danger">이 조합원의 일반 참석과 선거 참여를 모두 취소합니다.</strong>}
+            {cancel && <strong className="cm-review-danger">{type==='none'?'이 조합원의 선거 참여를 취소합니다.':
+                mode==='none'?'이 조합원의 일반 안건 참석을 취소합니다.':'일반 참석과 선거 참여를 모두 취소합니다.'}</strong>}
+            {children}
             {mail && secret && <div className="cm-review-notice">
                 <TriangleAlert size={21} aria-hidden="true"/>
                 <div><strong>현장 투표용지를 중복 교부하지 마세요.</strong>
@@ -139,7 +142,11 @@ function AdmissionEditor({row,meeting,report,enabled,closed,done,close,review,se
     }
     if (review) return <AdmissionReview {...{row,payload,votes,named,secret,cancel,busy,disabled}}
         error={unavailable || (cancel && counted?'서면 응답이 개표되어 접수를 취소할 수 없습니다.':!cancel && problem) || error}
-        back={()=>reviewAction(null)} submit={save}/>;
+        back={()=>reviewAction(null)} submit={save}>
+        {!stale && enabled && <AdmissionImpact meeting={meeting} size={report.roster.length} stats={report.stats}
+            records={report.byMember} record={record} cancel={cancel} type={type} mode={mode}
+            issued={payload.ballotIssued} hasElection={elections.length>0}/>}
+    </AdmissionReview>;
     return <>
         {record && <p>현재 접수　{description(record)}</p>}
         <fieldset disabled={locked} className="cm-form-fields">
