@@ -17,11 +17,12 @@ export function ballotRoster(members,records,phase,filter='ready',search='') {
         if (mailed) counts.mail++;
         const status=issued?'issued':mailed?'mail':!direct?'absent':record.has_election || conflict?'unknown':'ready';
         if (['issued','ready','unknown'].includes(status)) counts[status]++;
-        if (query ? ![member.unit,member.name].some(value=>normalize(value).includes(query))
-            : filter!=='all' && status!==filter) continue;
+        const own=!!issued && mine.has(String(record.id));
+        if (filter==='mine' ? !own : filter!=='all' && status!==filter) continue;
+        if (query && ![member.unit,member.name].some(value=>normalize(value).includes(query))) continue;
         const reason=issued?'교부 완료':mailed?'우편투표 완료':conflict?'기록 확인 필요':status==='unknown'?'기존 참여 확인':
             direct?'직접 참석':record?.type==='proxy'?'대리 참석':record?.type==='written'?'서면결의':'미접수';
-        visible.push({member,record,status,reason,own:!!issued && mine.has(String(record.id))});
+        visible.push({member,record,status,reason,own});
     }
     return {visible,counts};
 }

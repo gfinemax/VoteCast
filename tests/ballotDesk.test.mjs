@@ -22,10 +22,24 @@ test('issuance separates ready, unresolved, mail and delivered sets and searches
     assert.equal(ballotRoster(members,records,phase,'issued').visible[0].own,true);
     assert.equal(ballotRoster(members,records,{...phase,mine:[]},'issued').visible[0].own,false);
     assert.equal(ballotRoster(members,records,phase,'ready','위임').visible.length,0);
-    assert.equal(ballotRoster(members,records,phase,'ready','조합원 3').visible[0].status,'mail');
-    assert.equal(ballotRoster(members,records,phase,'issued','108').visible[0].reason,'미접수');
+    assert.equal(ballotRoster(members,records,phase,'all','조합원 3').visible[0].status,'mail');
+    assert.equal(ballotRoster(members,records,phase,'all','108').visible[0].reason,'미접수');
     assert.deepEqual(ballotRoster(members,records,phase,'all').visible.map(r=>r.status),
         ['ready','issued','mail','absent','unknown','unknown','absent','absent']);
+});
+
+test('desk searches keep only ready members and returns show only the issuing account',()=>{
+    for (const search of ['','조합원','10','조합원 1']) {
+        assert.deepEqual(ballotRoster(members,records,phase,'ready',search).visible.map(r=>r.member.id),[1]);
+    }
+    for (const member of members.slice(1)) {
+        assert.equal(ballotRoster(members,records,phase,'ready',member.unit).visible.length,0);
+    }
+    assert.deepEqual(ballotRoster(members,records,phase,'mine','조합원').visible.map(r=>r.member.id),[2]);
+    assert.equal(ballotRoster(members,records,{...phase,mine:[]},'mine','102').visible.length,0);
+    const after=new Map(records).set(1,{id:9,type:'direct',has_election:true,ballot_issued:true});
+    assert.equal(ballotRoster(members,after,phase).visible.length,0);
+    assert.equal(ballotRoster(members,after,phase,'mine').visible.length,1);
 });
 
 test('QR roster polls propagate independent gate changes even when all roster arrays are cached',()=>{

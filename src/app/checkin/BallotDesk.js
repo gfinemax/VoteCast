@@ -79,7 +79,9 @@ export default function BallotDesk({members,records,phase,refresh,actions,blocke
     const [entry,setEntry]=useState(null);
     const [receipt,setReceipt]=useState('');
     const list=useRef(null);
-    const {visible,counts}=useMemo(()=>ballotRoster(members,records,phase,filter,search),[members,records,phase,filter,search]);
+    const returning=!manage && filter==='mine';
+    const scope=manage && search.trim()?'all':filter;
+    const {visible,counts}=useMemo(()=>ballotRoster(members,records,phase,scope,search),[members,records,phase,scope,search]);
     useEffect(()=>{list.current.scrollTop=0;},[filter,search]);
     useEffect(()=>{
         if (!receipt) return;
@@ -98,7 +100,7 @@ export default function BallotDesk({members,records,phase,refresh,actions,blocke
             <div className="flex flex-wrap justify-between gap-x-2 text-sm">
                 <span>직접 참석 {counts.direct}명</span><span>우편 {counts.mail}명</span><span>선거 참여 {counts.election}명</span>
             </div>
-            {counts.unknown>0 && <p className="mt-1 text-xs text-amber-200">교부 대상에서 확인 필요 {counts.unknown}명 제외 · 전체에서 확인</p>}
+            {counts.unknown>0 && <p className="mt-1 text-xs text-amber-200">교부 대상에서 확인 필요 {counts.unknown}명 제외 · 교부대장에서 확인</p>}
         </div>
         {manage && <div className="max-h-24 overflow-auto text-sm text-slate-700">
             {phase.desks?.map(d=>d.label+' '+d.amount+'명').join('　·　')}
@@ -111,7 +113,16 @@ export default function BallotDesk({members,records,phase,refresh,actions,blocke
                 placeholder="조합원 번호 또는 성명" aria-label="교부 명부 검색" autoComplete="off"/>
         </div>
         {receipt && <p role="status" className="rounded-lg bg-blue-100 p-2 text-sm font-bold text-blue-950">{receipt}</p>}
-        {search.trim()?<div className="flex min-h-11 items-center justify-between text-sm font-bold">
+        {!manage ? <div className="flex min-h-11 shrink-0 items-center justify-between gap-2 text-sm">
+            <strong className={returning?'text-red-800':'text-blue-900'} aria-live="polite">
+                {returning?'내 교부 내역':'교부 가능'} {visible.length}명
+            </strong>
+            {search.trim() && <button className="min-h-11 font-semibold text-blue-700" onClick={()=>setSearch('')}>검색 지우기</button>}
+            {(returning || phase.mine?.length>0) && <button className="min-h-11 rounded-xl border border-slate-300 bg-white px-3 font-semibold"
+                onClick={()=>{setFilter(returning?'ready':'mine');setSearch('');setReceipt('');}}>
+                {returning?'교부 목록으로':'내 교부 취소'}
+            </button>}
+        </div> : search.trim()?<div className="flex min-h-11 items-center justify-between text-sm font-bold">
             전체 검색 · {visible.length}명<button className="min-h-11 text-blue-700" onClick={()=>setSearch('')}>검색 지우기</button>
         </div>:<div className="grid shrink-0 grid-cols-3 rounded-xl bg-slate-200 p-1">
             {[['all','전체'],['ready','미교부'],['issued','교부 완료']].map(([key,title])=>
@@ -120,7 +131,10 @@ export default function BallotDesk({members,records,phase,refresh,actions,blocke
                     {title} {counts[key]}</button>)}
         </div>}
         <div ref={list} className="min-h-0 flex-1 divide-y divide-slate-200 overflow-y-auto overscroll-contain">
-            {!visible.length && <p className="py-8 text-center text-slate-600">해당하는 조합원이 없습니다.</p>}
+            {!visible.length && <p className="py-8 text-center text-slate-600">
+                {manage?'해당하는 조합원이 없습니다.':returning?'취소할 교부 내역이 없습니다.':
+                    search.trim()?'검색 결과에 교부 가능한 조합원이 없습니다.':'현재 교부 가능한 조합원이 없습니다.'}
+            </p>}
             {visible.map(row=>{
                 const {member,status,reason,own}=row;
                 const canIssue=status==='ready' && (phase.open || (manage && phase.revision!=='idle'));
@@ -140,6 +154,6 @@ export default function BallotDesk({members,records,phase,refresh,actions,blocke
             })}
         </div>
         {entry && <BallotConfirmation {...{entry,phase,actions,refresh,blocked,manage,counts}} record={records.get(entry.member.id)}
-            close={()=>setEntry(null)} done={message=>{setEntry(null);setSearch('');setReceipt(message);}}/>}
+            close={()=>setEntry(null)} done={message=>{setEntry(null);setSearch('');setReceipt(message);if (returning) setFilter('ready');}}/>}
     </section>;
 }
