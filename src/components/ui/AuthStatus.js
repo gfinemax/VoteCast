@@ -14,18 +14,12 @@ export default function AuthStatus({beforeLogout}) {
     const dropdownRef = useRef(null);
 
     useEffect(() => {
-        const checkUser = async () => {
-            try {
-                const supabase = createClient();
-                const { data: { user } } = await supabase.auth.getUser();
-                setUser(user);
-            } catch (e) {
-                console.error('Auth check error:', e);
-            } finally {
-                setLoading(false);
-            }
-        };
-        checkUser();
+        // Display only. OperatorLayout and the database enforce access.
+        const { data: { subscription } } = createClient().auth.onAuthStateChange((event, session) => {
+            setUser(session?.user ?? null);
+            setLoading(false);
+        });
+        return () => subscription.unsubscribe();
     }, []);
 
     // Close dropdown on outside click

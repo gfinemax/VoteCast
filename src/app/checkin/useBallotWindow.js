@@ -15,14 +15,16 @@ export function useBallotWindow(enabled) {
             if (error || !data?.revision) throw error;
             if (request===latest.current) setValue(old=>JSON.stringify(old)===JSON.stringify(data)?old:data);
         } catch {
-            if (request===latest.current) setValue({failed:true});
+            if (request===latest.current) setValue(old=>old?.failed?old:{failed:true});
+        } finally {
+            if (request===latest.current) latest.current=null;
         }
     },[enabled]);
     useEffect(()=>{
         if (!enabled) return;
         const wake=()=>{if (!document.hidden) refresh();};
         wake();
-        const timer=setInterval(wake,4000);
+        const timer=setInterval(()=>{ if (!latest.current) wake(); },4000);
         document.addEventListener('visibilitychange',wake);
         window.addEventListener('online',wake);
         return ()=>{

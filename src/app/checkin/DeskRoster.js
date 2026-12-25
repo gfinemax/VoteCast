@@ -1,7 +1,7 @@
 import { memo, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Check, FileText, Search, User, Users } from 'lucide-react';
 import { electionIssueLabel } from '@/lib/paperIssue';
-import { rosterView } from './deskView';
+import { buildRosterSearch, rosterView } from './deskView';
 
 const types = {
     direct: [User, '본인', 'bg-emerald-100 text-emerald-800'],
@@ -48,7 +48,7 @@ const MemberRow = memo(function MemberRow({ paperDesk, member, record, hasElecti
     </div>;
 });
 
-export default function DeskRoster({
+function DeskRoster({
     members, records, electionModes, hasElection, enabled, canRegister, onCreate, onEdit,
     paperDesk, search, onSearch, onFocus, receipt, dialogOpen,
 }) {
@@ -61,8 +61,10 @@ export default function DeskRoster({
     useLayoutEffect(() => {
         list.current.scrollTop = 0;
     }, [search, filter]);
-    const { visible, searching } = useMemo(() => rosterView(members, records, filter, search),
-        [members, records, filter, search]);
+    const hasQuery = !!search;
+    const index = useMemo(() => hasQuery ? buildRosterSearch(members, records) : null, [members, records, hasQuery]);
+    const { visible, searching } = useMemo(() => rosterView(members, records, filter, search, index),
+        [members, records, filter, search, index]);
     // A saved desk record can include an election-only participant excluded from quorum.
     const tabs = [
         ['all', '전체', members.length],
@@ -116,3 +118,5 @@ export default function DeskRoster({
         </div>
     </main>;
 }
+
+export default memo(DeskRoster);

@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect } from 'react';
-import { useStore } from '@/lib/store';
+import { useStore } from '@/lib/storeContext';
 import { supabase } from '@/lib/supabase';
 import ProgramScreen from '@/components/ProgramScreen';
 import { publishedProgram } from '@/lib/broadcast';

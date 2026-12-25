@@ -1,11 +1,54 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createBallotRefresh } from '../src/lib/ballotRefresh.js';
+import { createBallotRefresh, loadMeetingTable } from '../src/lib/ballotRefresh.js';
 import { announceAttendance, createCountSync, listenForAttendance } from '../src/lib/attendanceSignals.js';
 import { createProjectorRefresh } from '../src/lib/projectorRefresh.js';
 import { mergeDeskSnapshot } from '../src/lib/deskSnapshot.js';
 import { deskResponse } from '../src/app/api/desk/deskResponse.js';
-import { rosterView } from '../src/app/checkin/deskView.js';
+import { buildRosterSearch, rosterView } from '../src/app/checkin/deskView.js';
+
+test('paper check-in reads only current attendance and the folder order, without changing the full admin feed', async () => {
+    const calls = [];
+    const load = scope => createBallotRefresh(key => loadMeetingTable(key, scope, mid => {
+        calls.push([key,mid]);
+        return [];
+    }), () => {}, assert.fail);
+    const desk = load(25);
+    const result = await desk();
+    assert.deepEqual(calls.splice(0), [['agendas',null],['attendance',25]]);
+    assert.deepEqual(result.writtenVotes, []);
+    assert.deepEqual(result.mailElectionVotes, []);
+    await desk(['election']);
+    assert.deepEqual(calls.splice(0), [['agendas',null],['attendance',25]]);
+    await load(5)();
+    assert.deepEqual(calls.splice(0), [['agendas',null],['attendance',5],['writtenVotes',5],['mailElectionVotes',5]]);
+    await load(null)();
+    assert.deepEqual(calls, [['agendas',null],['attendance',null],['writtenVotes',null],['mailElectionVotes',null]]);
+});
+
+test('indexed roster search matches member, normalized name, number and changed proxy', () => {
+    const members = [{ id:1, name:'조 합원', unit:'101' }, { id:2, name:'김예시', unit:'102', proxy:'대표' }];
+    for (const proxy_name of ['처음', '변경']) {
+        const records = new Map([[1,{proxy_name}]]);
+        const index = buildRosterSearch(members, records);
+        for (const term of ['', '조합원'.normalize('NFD'), '1 0 2', '처음', '변경', '대표']) {
+            assert.deepEqual(rosterView(members, records, 'pending', term, index),
+                rosterView(members, records, 'pending', term));
+        }
+    }
+});
+
+test('responses from a replaced desk reader cannot update the current meeting', async () => {
+    let done;
+    const slow = new Promise(resolve => { done = resolve; });
+    const refresh = createBallotRefresh(() => slow, assert.fail, assert.fail);
+    const stop = refresh.activate();
+    const read = refresh();
+    stop();
+    done([]);
+    assert.equal(await read, null);
+    assert.equal(await refresh(), null);
+});
 
 test('ordinary admission requests one table and overlapping changes are never dropped', async () => {
     const calls = [];

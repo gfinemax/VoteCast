@@ -1,7 +1,6 @@
 'use client';
 
 import { useEffect } from 'react';
-import { supabase } from '@/lib/supabase';
 
 export default function SessionCleanup() {
     useEffect(() => {
@@ -20,13 +19,21 @@ export default function SessionCleanup() {
             localStorage.removeItem('votecast_initial_data_cache');
             localStorage.removeItem('votecast_tally_drafts');
         } catch { /* Storage may be disabled. */ }
-        const { data: { subscription } } = supabase.auth.onAuthStateChange((event, session) => {
-            if (event === 'SIGNED_OUT' || (event === 'INITIAL_SESSION' && !session)) {
-                clearPrivateData();
-                if (event === 'SIGNED_OUT' && location.pathname !== '/login') location.replace('/login');
-            }
-        });
-        return () => subscription.unsubscribe();
+        // The public QR entry can start its cookie check before the auth SDK is parsed.
+        let disposed = false, subscription;
+        import('@/lib/supabase').then(({supabase}) => {
+            if (disposed) return;
+            subscription = supabase.auth.onAuthStateChange((event, session) => {
+                if (event === 'SIGNED_OUT' || (event === 'INITIAL_SESSION' && !session)) {
+                    clearPrivateData();
+                    if (event === 'SIGNED_OUT' && location.pathname !== '/login') location.replace('/login');
+                }
+            }).data.subscription;
+        }).catch(() => console.warn('세션 상태를 확인하지 못했습니다.'));
+        return () => {
+            disposed = true;
+            subscription?.unsubscribe();
+        };
     }, []);
     return null;
 }

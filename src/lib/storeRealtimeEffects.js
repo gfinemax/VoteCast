@@ -7,6 +7,7 @@ import { fetchMembers } from './votecastRepository';
 import { listenForAttendance } from './attendanceSignals';
 
 export const useStoreRealtimeSubscriptions = ({
+    enabled = true, deskOnly = false,
     windowSyncIdRef,
     systemSettingsChannelRef,
     attendanceSyncChannelRef,
@@ -18,6 +19,7 @@ export const useStoreRealtimeSubscriptions = ({
     refreshBallots
 }) => {
     useEffect(() => {
+        if (!enabled) return;
         let timer;
         let memberTimer;
         const changes = new Set();
@@ -72,7 +74,7 @@ export const useStoreRealtimeSubscriptions = ({
             });
         systemSettingsChannelRef.current = channel;
 
-        const presenceChannel = supabase.channel('room_presence', {
+        const presenceChannel = !deskOnly && supabase.channel('room_presence', {
             config: {
                 presence: {
                     key: 'admin'
@@ -80,7 +82,7 @@ export const useStoreRealtimeSubscriptions = ({
             }
         });
 
-        presenceChannel
+        if (presenceChannel) presenceChannel
             .on('presence', { event: 'sync' }, () => {
                 const newState = presenceChannel.presenceState();
                 const projectorUsers = Object.values(newState)
@@ -133,11 +135,12 @@ export const useStoreRealtimeSubscriptions = ({
             if (systemSettingsChannelRef.current === channel) {
                 systemSettingsChannelRef.current = null;
             }
-            supabase.removeChannel(presenceChannel);
+            if (presenceChannel) supabase.removeChannel(presenceChannel);
             supabase.removeChannel(attendanceSyncChannel);
             attendanceSyncChannelRef.current = null;
         };
     }, [
+        deskOnly, enabled,
         applySystemSettingsToState,
         attendanceSyncChannelRef,
         isReorderingAgendasRef,

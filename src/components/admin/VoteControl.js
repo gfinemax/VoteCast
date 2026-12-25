@@ -14,7 +14,7 @@ import VoteAgendaHeader from '@/components/admin/VoteAgendaHeader';
 import VoteInputSection from '@/components/admin/VoteInputSection';
 import VoteProgressFooter from '@/components/admin/VoteProgressFooter';
 import VoteInspector from './VoteInspector';
-import { useStudioCount } from './CountSheet';
+import { useStudioCount } from './useCountBoard';
 import useVoteControlDerivedContext from '@/components/admin/useVoteControlDerivedContext';
 import useVoteDecisionModal from '@/components/admin/useVoteDecisionModal';
 import useVoteDeclarationSync from '@/components/admin/useVoteDeclarationSync';

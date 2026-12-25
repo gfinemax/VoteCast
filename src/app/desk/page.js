@@ -2,12 +2,10 @@
 
 import { useEffect, useRef, useState } from 'react';
 import { QrCode } from 'lucide-react';
-import { DeskSessionProvider } from '@/lib/store';
-import { createAttendanceActions } from '@/lib/storeAttendanceActions';
+import { DeskSessionProvider } from '@/lib/storeContext';
+import { listenForAttendance } from '@/lib/attendanceSignals';
 import { mergeDeskSnapshot } from '@/lib/deskSnapshot';
 import { deskAssignment } from '@/lib/deskAssignments';
-import { supabase } from '@/lib/supabase';
-import CheckInPage from '../checkin/page';
 
 async function request(action, data, token) {
     const controller = new AbortController();
@@ -26,6 +24,28 @@ async function request(action, data, token) {
         clearTimeout(timeout);
     }
 }
+
+// Only warm the current tab's first read. Never prefetch a QR claim or reuse a
+// snapshot on restore, after a visibility change or across visits.
+function warmDesk() {
+    if (typeof window === 'undefined' || location.pathname !== '/desk' || document.hidden) return;
+    const read = request('read', { versions: {} }).catch(() => null);
+    void import('./deskClient').catch(() => {});
+    const clear = () => {
+        clearTimeout(timer);
+        document.removeEventListener('visibilitychange', clear);
+        window.removeEventListener('pagehide', clear);
+        firstRead = null;
+    };
+    const timer = setTimeout(clear, 2000);
+    document.addEventListener('visibilitychange', clear);
+    window.addEventListener('pagehide', clear);
+    return () => {
+        clear();
+        return read;
+    };
+}
+let firstRead = warmDesk();
 
 const primary = 'w-full rounded-xl bg-blue-700 px-4 py-3 text-base font-bold text-white disabled:opacity-50';
 
@@ -108,6 +128,7 @@ function DeskSession({ onEnd, invite }) {
         let disposed = false, generation = 0;
         let channel, timer, wakeTimer, inFlight, repeat, current, lastStatus;
         const pending = new Set();
+        let client, actions, signals;
 
         function finish(message) {
             if (disposed) return;
@@ -131,17 +152,6 @@ function DeskSession({ onEnd, invite }) {
             return result;
         }
 
-        const actions = createAttendanceActions({
-            getState: () => current, getPending: () => pending, getChannel: () => channel,
-            refreshBallots: () => refresh(),
-            desk: {
-                save: (mode,payload) => operation(mode,payload),
-                detail: (memberId,meetingId,expectedId) => operation('detail',{memberId,meetingId,expectedId}),
-                mail: async (memberId,meetingId,expectedId) =>
-                    (await operation('detail',{memberId,meetingId,expectedId})).mail
-            }
-        });
-
         function wake() {
             if (disposed || document.hidden || wakeTimer) return;
             wakeTimer = setTimeout(() => { wakeTimer = null; refresh(); },120);
@@ -149,8 +159,14 @@ function DeskSession({ onEnd, invite }) {
 
         async function read() {
             const started = generation;
-            const result = await request('read', { versions: current?.versions ?? {} });
+            const initial = firstRead?.();
+            const [result, loaded] = await Promise.all([
+                initial || request('read', { versions: current?.versions ?? {} }),
+                client || import('./deskClient')
+            ]);
+            client = loaded;
             if (disposed || document.hidden || started !== generation) return null;
+            if (!result) throw new Error('접수 자료를 확인하지 못했습니다.');
             if (result.status === 'ended') {
                 finish(lastStatus==='pending' ? '승인 요청이 만료되었거나 거절되었습니다. 새 QR을 요청하세요.' :
                     lastStatus ? '접속이 종료되었습니다. 새 QR을 요청하세요.' : '이 브라우저에 유효한 접속 정보가 없습니다. 승인받은 브라우저에서 다시 열거나 새 QR을 요청하세요.');
@@ -165,16 +181,28 @@ function DeskSession({ onEnd, invite }) {
                 setStore(null);
                 return null;
             }
+            actions ??= client.createAttendanceActions({
+                getState: () => current, getPending: () => pending, getChannel: () => channel,
+                refreshBallots: () => refresh(),
+                desk: {
+                    save: (mode,payload) => operation(mode,payload),
+                    detail: (memberId,meetingId,expectedId) => operation('detail',{memberId,meetingId,expectedId}),
+                    mail: async (memberId,meetingId,expectedId) =>
+                        (await operation('detail',{memberId,meetingId,expectedId})).mail
+                }
+            });
             if (!channel) {
-                channel = supabase.channel('attendance_sync')
-                    .on('broadcast',{event:'changed'},({payload}) => {
-                        if (payload?.change !== 'written' && (!payload?.meetingId || payload.meetingId === current?.mid)) wake();
-                    })
+                signals = listenForAttendance(payload => {
+                    if (payload?.change !== 'written' && payload?.change !== 'count'
+                        && (!payload?.meetingId || payload.meetingId === current?.mid)) wake();
+                });
+                channel = client.supabase.channel('attendance_sync')
+                    .on('broadcast',{event:'changed'},({payload}) => signals.receive(payload))
                     .subscribe(status => { if (status === 'SUBSCRIBED') wake(); });
             }
             const snapshot = mergeDeskSnapshot(current, result);
             current = snapshot;
-            setStore(previous => previous?.state === snapshot ? previous : { state: snapshot, actions });
+            setStore(previous => previous?.state === snapshot ? previous : { state: snapshot, actions, CheckInPage: client.CheckInPage });
             return current;
         }
 
@@ -206,8 +234,11 @@ function DeskSession({ onEnd, invite }) {
             return inFlight;
         }
 
-        function resume() {
+        function resume(event) {
+            if (event.type === 'pageshow' && !event.persisted) return;
             clearTimeout(timer);
+            clearTimeout(wakeTimer);
+            wakeTimer = null;
             generation++;
             current = null;
             setStore(null);
@@ -229,11 +260,12 @@ function DeskSession({ onEnd, invite }) {
             window.removeEventListener('pageshow',resume);
             window.removeEventListener('online',resume);
             window.removeEventListener('offline',resume);
-            if (channel) supabase.removeChannel(channel);
+            signals?.close();
+            if (channel) client.supabase.removeChannel(channel);
         };
     }, [invite]);
 
-    if (store) return <DeskSessionProvider value={store}><CheckInPage key={store.state.id}/></DeskSessionProvider>;
+    if (store) return <DeskSessionProvider value={store}><store.CheckInPage key={store.state.id}/></DeskSessionProvider>;
     return <Panel>
         {error ? <p role="alert" className="text-sm text-amber-800">{error}</p> :
             view?.status === 'pending' ? <>

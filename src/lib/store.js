@@ -1,6 +1,7 @@
 'use client';
 
-import React, { useState, useEffect, useRef, createContext, useContext } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
+import { usesPaperDesk } from './paperIssue';
 import AdmissionCloseReview from '@/components/admin/AdmissionCloseReview';
 import { programSettings } from './broadcast';
 import { announceAttendance } from './attendanceSignals';
@@ -106,15 +107,12 @@ export { getKeyboardNavigableAgendaIds } from './storeAgendaUtils';
 // Re-export getInactiveMemberIds for consumer pages
 export { getInactiveMemberIds, getExcludedMemberIds } from './storeHelpers';
 
-// Create Context
-const StoreContext = createContext(null);
-
-export function DeskSessionProvider({ value, children }) {
-    return <StoreContext.Provider value={value}>{children}</StoreContext.Provider>;
-}
+import { StoreContext } from './storeContext';
+export { useStore } from './storeContext';
+export { useProjectorFeed };
 
 // Provider Component
-export function StoreProvider({ children, role }) {
+export function StoreProvider({ children, role, deskOnly = false }) {
     const [state, setState] = useState(INITIAL_DATA);
     const [closeReview,setCloseReview]=useState(null);
     const reviewing=useRef(false);
@@ -298,11 +296,28 @@ export function StoreProvider({ children, role }) {
         return data;
     }, [applyAgendaRowsToState]);
 
-    const refreshBallots = useBallotRefresh(setState, applyAgendaRowsToState, isReorderingAgendasRef);
-
-    useInitialStoreData({ setState, setIsInitialized, refreshBallots, refreshSystemSettingsFromDb });
+    // The signed desk needs settings to scope its reads. Admin views reconcile all meetings.
+    const scope = deskOnly ? state.activeMeetingId : null;
+    const refreshBallots = useBallotRefresh(setState, applyAgendaRowsToState, isReorderingAgendasRef, scope);
+    useInitialStoreData({ setState, setIsInitialized, refreshBallots: deskOnly ? null : refreshBallots, applySystemSettingsToState });
+    const [loadedDesk, setLoadedDesk] = useState(null);
+    useEffect(() => {
+        if (!deskOnly || !isInitialized) return;
+        let stopped = false, retry;
+        async function loadDesk() {
+            const result = await refreshBallots();
+            if (stopped) return;
+            if (result) setLoadedDesk({ reader: refreshBallots });
+            else retry = setTimeout(loadDesk, 6000);
+        }
+        loadDesk();
+        return () => { stopped = true; clearTimeout(retry); };
+    }, [deskOnly, isInitialized, refreshBallots]);
+    const ready = isInitialized && (!deskOnly || loadedDesk?.reader === refreshBallots);
 
     useStoreRealtimeSubscriptions({
+        enabled: !deskOnly || isInitialized,
+        deskOnly,
         windowSyncIdRef,
         systemSettingsChannelRef,
         attendanceSyncChannelRef,
@@ -314,7 +329,7 @@ export function StoreProvider({ children, role }) {
         refreshSystemSettingsFromDb
     });
     const syncNotice = useAttendancePollingFallback({
-        isInitialized, refreshBallots, refreshSystemSettingsFromDb, setState
+        isInitialized: ready, refreshBallots, refreshSystemSettingsFromDb, setState
     });
 
     const setAgendaById = React.useCallback(async (id) => {
@@ -1130,13 +1145,13 @@ export function StoreProvider({ children, role }) {
 
     const { agendas, members, attendance, writtenVotes, mailElectionVotes, voteData } = state;
     const { inactiveMemberIds, inactiveMemberIdsByMeeting, memberJoinedMeetingId, electionPositions } = voteData;
-    const resolved = React.useMemo(() => deriveBallots({
+    const resolved = React.useMemo(() => deskOnly && usesPaperDesk(scope) ? null : deriveBallots({
         agendas, members, attendance, writtenVotes, mailElectionVotes,
         voteData: { inactiveMemberIds, inactiveMemberIdsByMeeting, memberJoinedMeetingId, electionPositions }
-    }), [agendas, members, attendance, writtenVotes, mailElectionVotes,
+    }), [deskOnly, scope, agendas, members, attendance, writtenVotes, mailElectionVotes,
         inactiveMemberIds, inactiveMemberIdsByMeeting, memberJoinedMeetingId, electionPositions]);
 
-    if (!isInitialized) return <div className="p-8 text-center">{state.dataConnectionError || '총회 자료를 확인하고 있습니다…'}</div>;
+    if (!ready) return <div className="p-8 text-center">{state.dataConnectionError || '총회 자료를 확인하고 있습니다…'}</div>;
     return (
         <StoreContext.Provider value={{ state: { ...state, ...resolved, role, dataConnectionError: syncNotice || state.dataConnectionError }, actions }}>
             {closeReview && <AdmissionCloseReview {...closeReview} state={state} disconnected={syncNotice || state.dataConnectionError}/>}
@@ -1144,24 +1159,4 @@ export function StoreProvider({ children, role }) {
             {children}
         </StoreContext.Provider>
     );
-}
-
-// Hook to consume the store
-export function useStore() {
-    const context = useContext(StoreContext);
-    if (!context) {
-        throw new Error('useStore must be used within a StoreProvider');
-    }
-    return context;
-}
-
-export { useProjectorFeed };
-
-export function ProjectorStoreProvider({ children }) {
-    const { state, offline } = useProjectorFeed({ standalone: true });
-    if (!state) return <div className="p-6">{offline ? '송출 권한과 네트워크를 확인하세요.' : '송출 준비 중…'}</div>;
-    return <StoreContext.Provider value={{ state }}>
-        {offline && <div className="fixed top-0 z-[200] bg-amber-200 p-2">연결 끊김 · 마지막 수신 화면</div>}
-        {children}
-    </StoreContext.Provider>;
 }

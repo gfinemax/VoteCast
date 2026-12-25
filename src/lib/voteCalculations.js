@@ -313,22 +313,21 @@ export const getMeetingAttendanceStats = (attendance = [], meetingId = null, act
         return { direct: 0, proxy: 0, written: 0, election: 0, total: 0, participantTotal: 0 };
     }
 
-    const uniqueRecords = getUniqueAttendanceRecords(attendance, meetingId, activeMemberIdSet);
-    const direct = uniqueRecords.filter((record) => record.type === 'direct').length;
-    const proxy = uniqueRecords.filter((record) => record.type === 'proxy').length;
-    const written = uniqueRecords.filter((record) => record.type === 'written').length;
-    const election = uniqueRecords.filter((record) => record.has_election).length;
-    const participantTotal = uniqueRecords.filter((record) => record.type || record.has_election).length;
-
-    return {
-        direct,
-        proxy,
-        written,
-        election,
-        total: direct + proxy + written,
-        participantTotal
-    };
+    return summarizeAttendance(getUniqueAttendanceRecords(attendance, meetingId, activeMemberIdSet));
 };
+
+// Callers that already materialized the unique roster can reuse it.
+export function summarizeAttendance(records) {
+    let direct = 0, proxy = 0, written = 0, election = 0, participantTotal = 0;
+    for (const record of records) {
+        if (record.type === 'direct') direct++;
+        else if (record.type === 'proxy') proxy++;
+        else if (record.type === 'written') written++;
+        if (record.has_election) election++;
+        if (record.type || record.has_election) participantTotal++;
+    }
+    return { direct, proxy, written, election, total: direct + proxy + written, participantTotal };
+}
 
 export const getAgendaAttendanceDisplayStats = ({
     agenda = null,

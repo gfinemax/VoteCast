@@ -1,6 +1,6 @@
 'use client';
 
-import { useStore } from '@/lib/store';
+import { useStore } from '@/lib/storeContext';
 import ProgramScreen from '@/components/ProgramScreen';
 
 export default function QuorumProjectorPage() {

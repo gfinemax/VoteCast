@@ -11,7 +11,8 @@ import { meetingReportStats, quorumReport } from '@/lib/quorum';
 import { currentCertificate, decisionKey } from '@/lib/committee';
 import { rankElection, electionGroups } from '@/lib/electionManagement';
 import VoteControl from '@/components/admin/VoteControl';
-import CountSheet, { changeWrittenMode, useCountStatus } from '@/components/admin/CountSheet';
+import dynamic from 'next/dynamic';
+import { changeWrittenMode, useCountStatus } from '@/components/admin/useCountBoard';
 import { canDecide, canEnter, canSetWrittenMode, countStorageKey, inspectCount, readCountDrafts } from '@/lib/countSheet';
 import { WrittenDialog } from '@/components/admin/WrittenAdmission';
 import CommitteePrint, { koreanTime } from './CommitteePrint';
@@ -20,6 +21,8 @@ import { approvalReportRows, approvalSummary, approvalLines, candidates } from '
 import CommitteeOverview from './CommitteeOverview';
 import AttendanceLookup from '../checkin/AttendanceLookup';
 import './committee.css';
+
+const CountSheet = dynamic(() => import('@/components/admin/CountSheet'), {loading: () => <p role="status">개표 자료 준비 중…</p>});
 
 const tabs = [
     ['overview','종합 현황',LayoutDashboard],

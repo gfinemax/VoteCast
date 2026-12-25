@@ -14,8 +14,7 @@ import WrittenAdmission from '@/components/admin/WrittenAdmission';
 import { initialCountingSelection, studioSelection } from '@/lib/studioSelection';
 import BallotControl from './BallotControl';
 import { usesPaperDesk } from '@/lib/paperIssue';
-import CommitteeDesk from './CommitteeDesk';
-import CommitteePrint from './CommitteePrint';
+
 import StudioModeMenu from './StudioModeMenu';
 import BroadcastDesk from '@/components/admin/BroadcastDesk';
 import Rundown from '@/components/admin/Rundown';
@@ -23,6 +22,8 @@ import AuthStatus from '@/components/ui/AuthStatus';
 import FullscreenToggle from '@/components/ui/FullscreenToggle';
 import './studio.css';
 
+const CommitteeDesk = dynamic(() => import('./CommitteeDesk'), {loading: () => <p role="status">선관위 자료 준비 중…</p>});
+const CommitteePrint = dynamic(() => import('./CommitteePrint'));
 const QuorumSettings = dynamic(() => import('@/components/admin/QuorumSettings'));
 const AgendaList = dynamic(() => import('@/components/admin/AgendaList'));
 const CueEditor = dynamic(() => import('@/components/admin/CueEditor'));

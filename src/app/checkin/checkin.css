@@ -190,3 +190,9 @@
         display: none;
     }
 }
+
+/* Keep all names searchable while skipping layout and paint off screen. */
+.desk-row {
+    content-visibility: auto;
+    contain-intrinsic-block-size: auto 66px;
+}

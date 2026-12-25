@@ -34,11 +34,18 @@ export function attendanceLookup(roster, byMember, search) {
         });
 }
 
-export function rosterView(members, records, filter, search) {
+export function buildRosterSearch(members, records) {
+    return new Map(members.map(member => [member.id,
+        [member.name, member.unit, member.proxy, records.get(member.id)?.proxy_name].map(normalize)]));
+}
+
+export function rosterView(members, records, filter, search, index) {
     const query = normalize(search);
+    if (!query && filter === 'all') return { visible: members, searching: false };
     const visible = members.filter(member => {
         const record = records.get(member.id);
         if (query) {
+            if (index) return index.get(member.id).some(value => value.includes(query));
             return [member.name, member.unit, member.proxy, record?.proxy_name]
                 .some(value => normalize(value).includes(query));
         }

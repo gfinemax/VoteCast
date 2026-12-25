@@ -184,17 +184,16 @@ export const deleteMemberById = (id) => (
         .eq('id', id)
 );
 
-export const fetchAttendance = () => fetchAllRows(
-    () => supabase.from('attendance').select('*', { count: 'exact' })
-);
+function meetingRows(table, columns, meetingId) {
+    return fetchAllRows(() => {
+        const query = supabase.from(table).select(columns, { count: 'exact' });
+        return meetingId == null ? query : query.eq('meeting_id', meetingId);
+    });
+}
 
-export const fetchMailElectionVotes = () => fetchAllRows(
-    () => supabase.from('mail_election_votes').select('*', { count: 'exact' })
-);
-
-export const fetchWrittenVotes = () => fetchAllRows(
-    () => supabase.from('written_votes').select('id, meeting_id, agenda_id, member_id, choice', { count: 'exact' })
-);
+export const fetchAttendance = meetingId => meetingRows('attendance', '*', meetingId);
+export const fetchMailElectionVotes = meetingId => meetingRows('mail_election_votes', '*', meetingId);
+export const fetchWrittenVotes = meetingId => meetingRows('written_votes', 'id, meeting_id, agenda_id, member_id, choice', meetingId);
 
 // Outside written_count the existing JSON argument carries only the tagged paper metadata.
 function saveAdmission(mode, { papers, memberId, meetingId, expectedId, type, hasElection, proxyName, ballotIssued, votes, electionVotes }) {
