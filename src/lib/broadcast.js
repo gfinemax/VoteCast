@@ -1,5 +1,10 @@
 import { ratificationAgenda, usesPaperDesk } from './paperIssue.js';
 
+const memberSlides = [
+    '조합원 협조 요청사항', '토지 매입과 자기자본', '토지분담금 납부 기준', '미납 안내와 최종 소명',
+    '회계 특별 자체 점검 결과', '이의신청과 2차 현행화', '조합원 연락처 변경'
+];
+
 // Cues are private planning data. A program is a detached copy of one cue at publication.
 export function meetingGroups(agendas) {
     const groups = [];
@@ -92,10 +97,16 @@ export function pastReportIds(rows, liveId) {
 export function groupDecisionRows(meetingId, rows) {
     if (!usesPaperDesk(meetingId)) return rows;
     const anchors = new Set(rows.filter(row=>!row.custom && ratificationAgenda(row.agenda?.id)).map(row=>row.id));
-    if (!anchors.size) return rows;
+    if (!anchors.size && !rows.some(row=>row.memberNotice)) return rows;
     const folder = { id:'ratification', label:'제7호 안건', children:[], count:0 };
+    const notices = { id:'member-notices', label:memberSlides[0], children:[], count:memberSlides.length, unit:'장' };
     const entries = [];
     for (const row of rows) {
+        if (row.memberNotice) {
+            if (!notices.children.length) entries.push(notices);
+            notices.children.push(row);
+            continue;
+        }
         if (!row.ratificationIntro && !anchors.has(row.custom ? row.after : row.id)) {
             entries.push(row);
             continue;
@@ -119,11 +130,13 @@ export function makeRundown(meeting, additions = []) {
     let section = 'opening';
     const push = (key, label, kind, title, body = '', agenda = null, report = null, context = {}) => {
         const id = meeting.id + ':' + key;
-        rows.push({ id, label, kind, title, body, agenda, section, report, ...context });
+        const row = { id, label, kind, title, body, agenda, section, report, ...context };
+        rows.push(row);
         for (const cue of additions.filter(item => item.after === id)) {
             const parent = agenda && isDecisionMaterial(cue) ? {agenda} : {};
             rows.push({ ...cue, ...parent, label: cue.title, custom: true, section, report, ...context });
         }
+        return row;
     };
     push('intro', '개회 전 안내', 'notice', '잠시 후 총회를 시작합니다', '휴대전화를 진동으로 전환해 주세요.');
     push('quorum', '성원 보고', 'quorum', '성원 현황');
@@ -161,6 +174,15 @@ export function makeRundown(meeting, additions = []) {
         push(item.id + ':vote', '투표 안내', 'notice', '투표를 진행해 주세요', item.title, item);
         push(item.id + ':count', '개표 안내', 'notice', '개표가 진행 중입니다', '집계가 끝날 때까지 잠시 기다려 주세요.', item);
         push(item.id + ':result', '투표 결과', 'result', item.title, '', item);
+        if (meeting.id===25 && item.id===49) {
+            // One PDF with a selectable cue per page, after agenda 11. No vote or quorum.
+            memberSlides.forEach((title,index)=>{
+                const page = index+1;
+                const slide = push('members:'+page, page+'쪽 · '+title, 'slides', title, '', null, null, {memberNotice:true});
+                Object.assign(slide,{src:'/projector/member-requests',page,endPage:memberSlides.length,
+                    updated_at:'member-requests-2026-v1'});
+            });
+        }
     }
     section = 'closing';
     push('break', '휴식 안내', 'notice', '잠시 휴식하겠습니다', '총회가 곧 다시 시작됩니다.');
@@ -219,7 +241,7 @@ export function prepareProgram(cue, meeting, page) {
         const start = Number(cue.page || cue.report?.page || agenda?.start_page) || 1;
         const slides = { ...item, src, version: owner.updated_at || owner.id, page: page ?? start };
         if (cue.custom || cue.endPage != null) {
-            slides.startPage = start;
+            slides.startPage = cue.memberNotice && !cue.custom ? 1 : start;
             slides.endPage = cue.endPage ?? start;
             if (!pageAllowed(slides,slides.page)) slides.page = start;
         }

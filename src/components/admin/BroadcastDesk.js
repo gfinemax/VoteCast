@@ -81,7 +81,9 @@ export default function BroadcastDesk({ meeting, rows, selected, work, live, fee
     const supported = feed?.broadcastVersion===1;
     const locked = !supported || busy || offline || !!state.dataConnectionError;
     const label = selected?.agenda ? selected.agenda.title+' · '+selected.label : selected?.label;
-    const slides = selected?.section==='reports'
+    const memberPage = page=>rows.find(row=>row.memberNotice && !row.custom && row.page===page);
+    const slides = selected?.memberNotice ? (selected.custom ? memberPage(1) : selected)
+        : selected?.section==='reports'
         ? selected.kind==='slides' ? selected : rows.find(row=>row.kind==='slides' && row.report && row.report.id===selected.report?.id)
         : selected && isDecisionMaterial(selected) ? selected
         : selected?.ratificationIntro ? rows.find(row=>row.ratificationIntro && isDecisionMaterial(row))
@@ -91,7 +93,7 @@ export default function BroadcastDesk({ meeting, rows, selected, work, live, fee
         || rows.find(row=>row.kind==='quorum' && row.agenda?.type===work?.type)
         || rows.find(row=>row.kind==='quorum');
     const pause = rows.find(row=>row.id.endsWith(':break'));
-    const workingResult = !selected?.ratificationIntro && rows.find(row=>row.kind==='result' && row.agenda?.id===work?.id);
+    const workingResult = !selected?.ratificationIntro && !selected?.memberNotice && rows.find(row=>row.kind==='result' && row.agenda?.id===work?.id);
     const correctedResult = isCorrectionFor(live,work?.id) ? prepareProgram(workingResult,meeting) : null;
     const currentAgenda = state.agendas.find(item=>item.id===live.agendaId);
     const outdated = live.kind==='result' && live.sentAt && (!currentAgenda?.vote_snapshot || currentAgenda.vote_snapshot.declaration!==live.body || currentAgenda.title!==live.title ||
@@ -131,7 +133,12 @@ export default function BroadcastDesk({ meeting, rows, selected, work, live, fee
     }
 
     function moveLive(newPage) {
-        if (broadcast && pageAllowed(broadcast,newPage,liveMax)) send({...broadcast,page:newPage},false);
+        if (!broadcast || !pageAllowed(broadcast,newPage,liveMax)) return;
+        const target = memberPage(newPage);
+        if (target && broadcast.src===target.src && rows.some(row=>row.memberNotice && !row.custom && row.id===broadcast.id)) {
+            return send(prepareProgram(target,meeting),!!selected?.memberNotice && !selected.custom);
+        }
+        send({...broadcast,page:newPage},false);
     }
     const shortcut = useEffectEvent(e=>{
         if (e.repeat || !shouldHandleGlobalShortcut(e) || !meeting) return;
@@ -141,7 +148,7 @@ export default function BroadcastDesk({ meeting, rows, selected, work, live, fee
             moveLive(live.page+(e.key==='ArrowRight'?1:-1));
             return;
         }
-        if (e.key==='2' && (slides?.report || slides?.custom) && (slides!==selected || !previewReady)) {
+        if (e.key==='2' && (slides?.report || slides?.custom || slides?.memberNotice) && (slides!==selected || !previewReady)) {
             select(slides);
             return;
         }
@@ -188,7 +195,8 @@ export default function BroadcastDesk({ meeting, rows, selected, work, live, fee
                 <div className="min-w-0 flex-1">
                     <p className="line-clamp-2 font-medium break-keep">{label || '총회와 안건을 등록하세요'}</p>
                     {preview?.kind==='slides' ? <>
-                        <PageControls program={preview} max={nextMax} change={value=>setPage({id:selected.id,src:selected.src,start:selected.page,end:selected.endPage,page:value})}/>
+                        <PageControls program={preview} max={nextMax} change={value=>selected.memberNotice && !selected.custom
+                            ? select(memberPage(value)) : setPage({id:selected.id,src:selected.src,start:selected.page,end:selected.endPage,page:value})}/>
                         {nextMax>0 && !previewReady && <p role="alert" className="text-xs text-amber-300">전체 {nextMax}쪽입니다. 발표 범위를 수정하세요.</p>}
                         {selected.custom && selected.endPage==null && <p className="text-xs text-amber-300">종료 쪽 미설정 · 시작 쪽만 송출합니다.</p>}
                     </> :

@@ -23,7 +23,7 @@ export default function Rundown({ meeting, rows, selected, work, live, connected
             node.scrollTop += box.top - bounds.top - bounds.height / 2;
         }
     },[live?.id,meeting?.id]);
-    const current = selected?.ratificationIntro ? null : selected?.agenda?.id ?? rows.find(r=>r.id===selected?.after)?.agenda?.id ?? work?.id;
+    const current = selected?.ratificationIntro || selected?.memberNotice ? null : selected?.agenda?.id ?? rows.find(r=>r.id===selected?.after)?.agenda?.id ?? work?.id;
     const liveRow = rows.find(row=>row.id===live?.id);
     const past = pastReportIds(rows,live?.id);
     const materials = new Map();
@@ -63,8 +63,8 @@ export default function Rundown({ meeting, rows, selected, work, live, connected
             </>}
         </div>;
     }
-    function renderFolder({id,label,children,count}) {
-        const open = !folded[id];
+    function renderFolder({id,label,children,count,unit='건'}) {
+        const open = !(folded[id] ?? (id==='member-notices' && !selected?.memberNotice && !liveRow?.memberNotice));
         const active = !open && children.some(row=>row.id===live?.id);
         const prepared = !open && children.some(row=>row.id===selected?.id);
         return <div key={id}>
@@ -72,8 +72,8 @@ export default function Rundown({ meeting, rows, selected, work, live, connected
                 <button className="vc-row w-full text-left" aria-expanded={open}
                     onClick={()=>setFolded({...folded,[id]:open})}>
                     {open?<FolderOpen size={17}/>:<Folder size={17}/>}
-                    <span className="font-semibold">{label}</span>
-                    <span className="mr-auto text-xs text-slate-500">{count}건</span>
+                    <span className="break-keep font-semibold">{label}</span>
+                    <span className="mr-auto shrink-0 text-xs text-slate-500">{count}{unit}</span>
                     {active ? <span className="vc-live-tag">{connected?'● LIVE':'선택됨'}</span>
                         : prepared && <span className="text-xs text-blue-700">준비</span>}
                     <span className="p-1">{open?<ChevronDown size={15}/>:<ChevronRight size={15}/>}</span>
@@ -91,7 +91,7 @@ export default function Rundown({ meeting, rows, selected, work, live, connected
         const material = isDecisionMaterial(row);
         const addAfter = (isGroup || intro) && !files ? row : material && row===files.at(-1) ? rows.find(r=>r.id===row.after) : null;
         const isChild = item || (row.custom && rows.find(r=>r.id===row.after)?.agenda);
-        const key = row.custom || row.report ? row.kind : row.id.split(':').at(-1);
+        const key = row.custom || row.report || row.memberNotice ? row.kind : row.id.split(':').at(-1);
         const Icon = material ? FileText : icons[key] || Megaphone;
         const active = row.id === live?.id;
         const prepared = selected?.id===row.id;
@@ -123,7 +123,7 @@ export default function Rundown({ meeting, rows, selected, work, live, connected
                         </span>
                     </> : <>
                         {row.kind==='result' && !item?.vote_snapshot ? <Lock size={15}/> : <Icon size={16}/>}
-                        <span className={row.report?'break-keep [overflow-wrap:anywhere]':'truncate'}>{reportTitle?'보고 제목':intro?'안건 설명':row.label}</span>
+                        <span className={row.report || row.memberNotice?'break-keep [overflow-wrap:anywhere]':'truncate'}>{reportTitle?'보고 제목':intro?'안건 설명':row.label}</span>
                         {status}
                     </>}
                 </button>

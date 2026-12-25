@@ -42,6 +42,8 @@ function getPersistentPdfCacheKey(url, cacheVersion = '') {
 
 function canUsePersistentPdfCache(url) {
     if (typeof window === 'undefined' || !window.indexedDB || !url) return false;
+    // Authenticated projector documents must not survive sign-out in IndexedDB.
+    if (String(url).startsWith('/projector/')) return false;
     return !String(url).startsWith('blob:') && !String(url).startsWith('data:');
 }
 

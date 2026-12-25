@@ -42,3 +42,7 @@ yarn-error.log*
 next-env.d.ts
 
 /supabase/.temp/
+
+# Member-only originals. The projector uses encrypted copies in production.
+/guide/member-requests-2026.pdf
+/guide/member-requests-2026.pptx

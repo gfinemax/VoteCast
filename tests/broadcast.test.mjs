@@ -46,6 +46,32 @@ test('only the three duplicate election folders and their cues are omitted from 
         .some(row=>row.section==='decisions'),false);
 });
 
+test('member requests follow agenda 11 as seven non-voting pages in this meeting only', () => {
+    const items = [48,49,50].map(id=>({id,type:id===50?'election':'majority',title:'안건 '+id}));
+    const meeting = {id:25,items,presentation_source:'master.pdf'};
+    const rows = makeRundown(meeting);
+    const index = rows.findIndex(row=>row.id==='25:49:result');
+    const pages = rows.slice(index+1,index+8);
+    assert.equal(rows[index+8].id,'25:break');
+    const entries = groupDecisionRows(25,rows.filter(row=>row.section==='decisions'));
+    assert.equal(entries.at(-2).id,'25:49:result');
+    assert.equal(entries.at(-1).label,'조합원 협조 요청사항');
+    assert.deepEqual(entries.at(-1).children,pages);
+    assert.equal(rows.filter(row=>row.kind==='result').length,2);
+    pages.forEach((row,i)=>{
+        const program = prepareProgram(row,meeting);
+        assert.ok(row.memberNotice && !row.agenda);
+        assert.equal(program.id,'25:members:'+(i+1));
+        assert.equal(program.src,'/projector/member-requests');
+        assert.deepEqual([program.kind,program.agendaId,program.startPage,program.page,program.endPage],['slides',25,1,i+1,7]);
+        assert.equal(showsQuorumFooter(program),false);
+        assert.ok(pageAllowed(program,i+1,7));
+        assert.equal(pageAllowed(program,8,7),false);
+    });
+    assert.equal(makeRundown({...meeting,id:26}).some(row=>row.memberNotice),false);
+    assert.equal(makeRundown({...meeting,items:[items[0]]}).some(row=>row.memberNotice),false);
+});
+
 test('agenda 7 groups fourteen decisions and their attachments in the sidebar only', () => {
     const items = Array.from({length:16},(_,i)=>({id:31+i,type:'majority',title:'안건 '+i}));
     const rows = makeRundown({id:25,items},[
