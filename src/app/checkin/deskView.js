@@ -6,6 +6,21 @@ export function meetingHeading(title = '') {
 
 const normalize = value => String(value ?? '').normalize('NFC').replace(/\s+/g, '');
 
+// At election time a proxy's name must never match the member they represent.
+export function attendanceLookup(roster, byMember, search) {
+    const query=normalize(search);
+    if (!query) return [];
+    return roster.filter(m=>normalize(m.unit).includes(query) || normalize(m.name).includes(query))
+        .map(member=>{
+            const record=byMember.get(member.id);
+            const direct=record?.type==='direct';
+            const warning=record?.ballot_issued ? '선거용지 교부 기록 있음 · 중복 교부 금지'
+                : record?.has_election ? direct ? '선거 참여 기록 있음 · 교부 내역 확인 필요' : '우편투표 접수 · 중복 교부 금지'
+                : !direct ? '직접 참석 기록 없음' : '';
+            return {member,type:record?.type,warning};
+        });
+}
+
 export function rosterView(members, records, filter, search) {
     const query = normalize(search);
     const visible = members.filter(member => {

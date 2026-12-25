@@ -16,7 +16,7 @@ export default function AdmissionCloseReview({state,mid,resolve,disconnected}) {
     const [reviewed,setReviewed]=useState(null);
     const report=writtenReport(state,mid);
     const {checks,issues}=meeting ? admissionReview(meeting,report,state.attendance,state.mailElectionVotes) : {checks:[],issues:0};
-    const basis=JSON.stringify([checks,Array.from(report.byMember,([id,r])=>[id,r.id,r.type,r.proxy_name,r.has_election,r.ballot_issued,r.ratification_issued]),state.voteData.meetingDataVersions?.[mid]]);
+    const basis=JSON.stringify([checks,Array.from(report.byMember,([id,r])=>[id,r.id,r.type,r.proxy_name,r.has_election,r.ballot_issued]),state.voteData.meetingDataVersions?.[mid]]);
     const unavailable=disconnected || !meeting || state.voteData.meetingAdmissionStatus?.[mid]!=='open';
     return <dialog ref={ref} aria-label="접수 마감 전 점검" onCancel={e=>{e.preventDefault();resolve(false);}}
         className="m-auto max-h-[92dvh] w-[min(94vw,520px)] overflow-auto rounded-2xl bg-white p-5 text-sm text-slate-900 shadow-xl backdrop:bg-slate-950/45">

@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useImperativeHandle, useRef, useState } from 'react';
 import { ArrowRight, ClipboardCheck, RefreshCw } from 'lucide-react';
+import { jointAgenda } from '@/lib/jointApproval';
 import { supabase } from '@/lib/supabase';
 import { admissionReview, compareReturn, returnFields, writtenProgress } from '@/lib/committeeProgress';
 
@@ -51,7 +52,7 @@ function ReturnCheck({mid,papers,disabled,control}) {
     }));
     const valid=rows.every(({key})=>/^[0-9]{1,6}$/.test(String(counts[key])));
     const matched=rows.every(row=>row.matched);
-    const electionReady=synced && !conflict && !snapshot.stale && !disabled && !error && !saveError && rows.filter(row=>row.key!=='ratification').every(row=>row.matched);
+    const electionReady=synced && !conflict && !snapshot.stale && !disabled && !error && !saveError && matched;
     const locked=disabled || busy || !synced || !!error || !snapshot?.writable;
     function edit(key,value) {
         if (!/^[0-9]{0,6}$/.test(value)) return;
@@ -64,6 +65,8 @@ function ReturnCheck({mid,papers,disabled,control}) {
         setBusy(true);
         try {
             const received=Object.fromEntries(rows.map(({key})=>[key,Number(counts[key])]));
+            // Older RPCs still require the third key. Preserve any historical count.
+            if ('ratification' in snapshot.totals) received.ratification=snapshot.received?.ratification ?? 0;
             await load({seq:snapshot.seq,basis:snapshot.basis,received});
         } finally { setBusy(false); }
     }
@@ -82,7 +85,7 @@ function ReturnCheck({mid,papers,disabled,control}) {
                 <b role="cell" className={matched?'cm-good':'cm-warn'}>{status}</b>
             </div>)}
         </div>
-        <p>비밀선거 통합 회수 <b>{electionReady?Number(counts.election)+Number(counts.mail)+'부':'—'}</b> · 제7호는 14개 세부 안건을 한 부로 셉니다.</p>
+        <p>비밀선거 통합 회수 <b>{electionReady?Number(counts.election)+Number(counts.mail)+'부':'—'}</b></p>
         {!electionReady && <p className="cm-warn">현장과 우편 수량을 각각 확인할 때까지 두 용지를 분리해 두세요.</p>}
         {saveError && <p role="alert">{saveError}</p>}
         {error && <p role="alert">{error}</p>}
@@ -101,6 +104,8 @@ function ReturnCheck({mid,papers,disabled,control}) {
 
 export default function CommitteeOverview({meeting,report,state,status,control,navigate,openWritten}) {
     const {quorum,papers,checks,issues}=admissionReview(meeting,report,state.attendance,state.mailElectionVotes);
+    const joint=meeting.items.some(a=>jointAgenda(meeting.id,a));
+    const separateElection=meeting.items.some(a=>a.type==='election');
     const pending=report.registered.map(m=>({id:m.id,label:[m.unit,m.name].filter(Boolean).join(' · '),progress:writtenProgress(report,m.id)}))
         .filter(m=>m.progress?.pending);
     const total=report.items.length?report.registered.length:0;
@@ -117,7 +122,12 @@ export default function CommitteeOverview({meeting,report,state,status,control,n
         </div>
         <div className="cm-over-columns">
             <div>
-                {papers && <ReturnCheck mid={meeting.id} papers={papers} disabled={!!state.dataConnectionError || status==='idle'} control={control}/>}
+                {joint && <section className="cm-over-card">
+                    <div className="cm-row"><h2>제6호 감사·대의원 선출</h2>
+                        <button className="cm-btn" onClick={()=>navigate('register')}>접수·성원 <ArrowRight size={16}/></button></div>
+                    <p>선거 참석 확인은 조회 전용입니다. 실제 교부는 별도 대장에 기록하고, 개표 집계 입력에서 감사용지와 대의원용지를 각각 대조하세요.</p>
+                </section>}
+                {papers && (!joint || separateElection) && <ReturnCheck mid={meeting.id} papers={papers} disabled={!!state.dataConnectionError || status==='idle'} control={control}/>}
                 <section className="cm-over-card"><div className="cm-row"><h2>접수 마감 점검</h2>
                     <button className="cm-btn" onClick={()=>navigate('register')}>접수 명부 <ArrowRight size={16}/></button></div>
                     {checks.map(([name,detail,ok])=><div key={name} className="cm-check-row">

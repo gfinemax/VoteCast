@@ -280,9 +280,8 @@ function MeetingCountSheet({mid,onBoard,focusId,entryStatus}) {
             <span className="cs-members">재적 {audit.activeMembers.length}명</span>
             <span>직접 {stats.direct} · 대리 {stats.proxy} · 서면 {stats.written}</span>
             <b>일반 출석 {stats.total}명　선거 참여 {stats.election}명</b>
-            {papers && <span>현장 배부　제6호 선거 {papers.election}부 · 제7호 추인 {papers.ratification}부
-                {!!papers.electionUnknown && ' · 선거 배부 확인 필요 '+papers.electionUnknown+'명'}
-                {!!papers.unknown && ' · 추인 미확인 '+papers.unknown+'명'}</span>}
+            {papers && <span>현장 배부　제6호 선거 {papers.election}부
+                {!!papers.electionUnknown && ' · 선거 배부 확인 필요 '+papers.electionUnknown+'명'}</span>}
             {tools}
         </div>}
         {(sync || dataConnectionError) && <p role="alert">{sync || dataConnectionError} {board?.enabled && '연결 상태를 확인하고 집계 관리에서 새로고침하세요.'}</p>}

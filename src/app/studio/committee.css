@@ -129,7 +129,6 @@
 .cm-paper-badge[data-status=미교부]{background:#fff0e3;color:#9a3908}
 .cm-paper-badge[data-status=미확인]{background:#fef3c7;color:#794405}
 .cm-paper-badge[data-status=우편]{background:#eaf1ff;color:#194eac}
-.cm-paper-badge[data-status="서면 제출"]{background:#f5ecff;color:#6b21a8}
 .cm-paper-empty{color:#64748b}
 .cm-pane:has(.cm-paper-summary){container:roster / inline-size}
 .cm-paper-roster thead th:nth-child(4),.cm-paper-roster thead th:nth-child(5){color:#173e82;background:#e7effc}
@@ -150,7 +149,7 @@
     .cm-paper-roster tbody tr{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));align-items:stretch;border:1px solid #d9e3ef;border-radius:12px;margin-bottom:12px;overflow:hidden}
     .cm-paper-roster tbody th{grid-area:1/1/2/5;display:flex;align-items:center;background:var(--tint)}
     .cm-paper-roster td:last-child{grid-area:1/5/2/7;display:grid;align-items:center;background:var(--tint)}
-    .cm-paper-roster td:nth-child(2),.cm-paper-roster td:nth-child(3),.cm-paper-roster td:nth-child(6){grid-column:span 2;grid-row:2}
+    .cm-paper-roster td:nth-child(2),.cm-paper-roster td:nth-child(3){grid-column:span 3;grid-row:2}
     .cm-paper-roster td:nth-child(4),.cm-paper-roster td:nth-child(5){grid-column:span 3;grid-row:3}
     .cm-paper-roster td.cm-operator{grid-column:1/-1;display:flex;gap:8px;align-items:center;justify-content:center;flex-wrap:wrap;max-width:none;border:none;color:#52657e}
     .cm-paper-roster td[data-column]::before{content:attr(data-column);display:block;color:#52657e;font-size:12px;margin-bottom:4px}

@@ -1,29 +1,13 @@
 'use client';
 
 import { useEffect, useRef, useState } from 'react';
-import { Check, CircleAlert, FileCheck2, LockKeyhole, UserRound, UsersRound, Vote, X } from 'lucide-react';
-import { fieldPayload, electionIssueLabel, issuedLabel, onsite } from '@/lib/paperIssue';
+import { Check, CircleAlert, UserRound, UsersRound, Vote, X } from 'lucide-react';
+import { fieldPayload, electionIssueLabel } from '@/lib/paperIssue';
 import { generalLabels, proxyKey, proxyOf } from '@/lib/admissionRoster';
-
-function Paper({election=false,checked,onChange,blocked}) {
-    const Icon=election?Vote:FileCheck2;
-    return <label className={'flex min-h-16 items-center gap-3 rounded-xl border p-3 '+
-        (blocked?'border-slate-200 bg-slate-50 text-slate-500':election?'border-amber-300 bg-amber-50 text-amber-950':'border-blue-200 bg-blue-50 text-blue-950')}>
-        <Icon size={22} aria-hidden="true"/>
-        <span className="flex-1 font-bold">{election?'선거 투표용지':'제7호 추인 투표용지'}
-            <span className="block text-xs font-medium">{blocked || (election?'감사·대의원 선출':'제7-1호~제7-14호 · 1부')}</span>
-        </span>
-        {blocked?<LockKeyhole size={18} aria-label="교부 제한"/>:
-            <input type="checkbox" className="size-6 accent-emerald-700" checked={checked} onChange={e=>onChange(e.target.checked)}/>}
-    </label>;
-}
 
 export default function PaperDesk({member,meetingId,record,records,enabled,actions,close,done}) {
     const [type,setType]=useState('direct');
     const [proxy,setProxy]=useState(member.proxy || '');
-    const [authorized,setAuthorized]=useState(false);
-    const [election,setElection]=useState(false);
-    const [ratification,setRatification]=useState(false);
     const [busy,setBusy]=useState(false);
     const [error,setError]=useState('');
     const heading=useRef(null);
@@ -34,9 +18,6 @@ export default function PaperDesk({member,meetingId,record,records,enabled,actio
     function choose(next) {
         if (next===type) return;
         setType(next);
-        setElection(false);
-        setRatification(false);
-        setAuthorized(false);
         setError('');
     }
     async function save() {
@@ -44,7 +25,7 @@ export default function PaperDesk({member,meetingId,record,records,enabled,actio
         setBusy(true);
         setError('');
         try {
-            const result=await actions.checkInMember(member.id,fieldPayload(meetingId,type,proxy,election,ratification,authorized));
+            const result=await actions.checkInMember(member.id,fieldPayload(meetingId,type,proxy));
             if (!result?.ok) throw result?.error;
             done(member.unit+' · '+member.name+' '+generalLabels[type]+' 완료');
         } catch (err) {
@@ -65,11 +46,11 @@ export default function PaperDesk({member,meetingId,record,records,enabled,actio
             {record ? <div className="space-y-3">
                 <div className="rounded-xl bg-amber-50 p-4 text-amber-950">
                     <strong className="flex items-center gap-2"><CircleAlert size={20}/>이미 접수되었습니다</strong>
-                    <p className="mt-1">용지를 추가로 교부하지 마세요. 변경이나 추가 교부는 선관위에 요청하세요.</p>
+                    <p className="mt-1">접수 내역을 변경하려면 선관위에 요청하세요.</p>
                 </div>
                 {record.type && <p>일반 안건　<b>{generalLabels[record.type]} {proxyOf(record)}</b></p>}
-                <p>선거용지　<b>{byMail?'우편투표 접수 완료':record.type==='direct'?electionIssueLabel(record):'교부 대상 아님'}</b></p>
-                <p>추인용지　<b>{onsite(record.type)?issuedLabel(record.ratification_issued):record.type==='written'?'서면결의 접수 완료':'선관위 확인'}</b></p>
+                <p>선거 기록　<b>{byMail?'우편투표 접수 완료':record.type==='direct'?electionIssueLabel(record):'직접 참석 기록 없음'}</b></p>
+                {record.type==='direct' && <p className="text-sm text-slate-600">실제 교부 여부는 선관위 교부대장에서 확인하세요.</p>}
             </div> : <fieldset disabled={busy || !enabled} className="min-w-0 space-y-4">
                 <div className="grid grid-cols-2 gap-2">
                     {['direct','proxy'].map(key=>{
@@ -83,21 +64,16 @@ export default function PaperDesk({member,meetingId,record,records,enabled,actio
                 {!direct && <div className="space-y-2">
                     <label className="font-bold">대리인 성명
                         <input autoFocus className="mt-1 block w-full rounded-lg border border-slate-300 p-3 text-base font-normal" autoComplete="off"
-                            maxLength={100} value={proxy} onChange={e=>{setProxy(e.target.value);setAuthorized(false);setRatification(false);}}/>
+                            maxLength={100} value={proxy} onChange={e=>setProxy(e.target.value)}/>
                     </label>
                     {duplicate && <p className="text-sm text-amber-800">다른 조합원에게도 등록된 이름입니다. 위임장을 확인하세요.</p>}
-                    <label className="flex items-center gap-2 py-2 text-sm font-bold">
-                        <input type="checkbox" className="size-5 accent-emerald-700" checked={authorized} disabled={!proxy.trim()}
-                            onChange={e=>{setAuthorized(e.target.checked);setRatification(false);}}/>제7호 의결권 위임 범위를 확인했습니다.
-                    </label>
                 </div>}
-                <div className="space-y-2">
-                    <div className="flex min-h-10 items-center justify-between"><b>투표용지 교부</b>
-                        {direct && <button className="desk-button desk-secondary min-h-10 px-3 text-sm" disabled={election && ratification}
-                            onClick={()=>{setElection(true);setRatification(true);}}>전체 교부 완료</button>}</div>
-                    <Paper election checked={election} onChange={setElection} blocked={!direct && '대리인 교부 불가'}/>
-                    <Paper checked={ratification} onChange={setRatification} blocked={!direct && !authorized && '위임 범위 확인 후 교부'}/>
-                    <p className="text-sm text-slate-600">전달한 용지만 체크하세요. 선거용지를 체크하면 선거 참여로 집계됩니다.<br/>서면·우편은 선관위에 전달하세요.</p>
+                <div className="flex items-start gap-3 rounded-xl bg-slate-50 p-4 text-sm leading-relaxed text-slate-700">
+                    <Vote className="mt-0.5 shrink-0" size={20} aria-hidden="true"/>
+                    <p><strong className="block text-slate-900">지금은 출석만 접수합니다.</strong>
+                        선거 투표용지는 선거 시작 후 선관위에서 교부합니다.
+                        {!direct && ' 대리인에게는 교부하지 않습니다.'}
+                        <br/>서면결의서와 우편투표는 선관위에 전달하세요.</p>
                 </div>
             </fieldset>}
             {(!enabled || error) && <p role="alert" className="mt-3 font-bold text-red-700">{error || '접수 상태와 연결을 확인하세요.'}</p>}
@@ -105,7 +81,7 @@ export default function PaperDesk({member,meetingId,record,records,enabled,actio
             <footer className="desk-dialog-actions flex shrink-0 gap-3 border-t border-slate-200 p-4">
                 <button className="desk-button desk-secondary min-h-12 flex-1" disabled={busy} onClick={close}>닫기</button>
                 {!record && <button className="desk-button desk-primary min-h-12 flex-[2]" disabled={!enabled || busy || (!direct && !proxy.trim())}
-                    onClick={save}>{busy?'저장 중…':election || ratification?'접수 완료':'출석만 접수'}</button>}
+                    onClick={save}>{busy?'저장 중…':'출석 접수'}</button>}
             </footer>
         </div>
     </div>;

@@ -1,6 +1,6 @@
 import { buildDefaultDeclaration, calculateAgendaPass } from './voteCalculations.js';
 import { getElectionResultLabel, getElectionRule } from './electionRules.js';
-import { paperReference, ratificationAgenda } from './paperIssue.js';
+import { paperReference } from './paperIssue.js';
 import { configuredRule, evaluateQuorum } from './quorum.js';
 import { inspectApproval } from './jointApproval.js';
 
@@ -130,8 +130,8 @@ export function inspectCount(row, server, draft, elections, sourceError, papers)
     const raw = frozen ? { ...row.onsite, ...agenda.vote_snapshot.sheet, ...writtenBreakdown(agenda.vote_snapshot) }
         : draft?.values || server.counts || {};
     const reference=paperReference(row,papers);
-    const paperBased=papers && (isElection || ratificationAgenda(row.id));
-    const basisLabel=paperBased ? (isElection && agenda.secret_ballot ? '배부+우편' : '배부')
+    const paperBased=papers && isElection;
+    const basisLabel=paperBased ? (agenda.secret_ballot ? '배부+우편' : '배부')
         : agenda.secret_ballot ? '통합 대상' : isElection ? '현장 선거인' : '현장 참석자';
     const liveEntry=!frozen && !stale && (draft ? papers!==undefined : !server.counts);
     const values = regular || liveEntry ? {...raw} : raw;

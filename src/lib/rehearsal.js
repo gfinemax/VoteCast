@@ -1,4 +1,3 @@
-import { onsite } from './paperIssue.js';
 import { getExcludedMemberIds } from './storeHelpers.js';
 import { getMeetingAgendas, buildTallyAudit, getThresholdLabel } from './tallyCalculations.js';
 import { deriveBallots } from './storeWrittenVoteReconciliation.js';
@@ -38,7 +37,6 @@ export function practiceAudit(config, practice) {
         if (!entry) continue;
         attendance.push({id,member_id:id,meeting_id:meetingId,type:entry.type,
             ballot_issued:practice.deskAt?entry.ballotIssued:entry.type==='direct' && entry.election,
-            ratification_issued:practice.deskAt?entry.ratification:onsite(entry.type),
             proxy_name:entry.type==='proxy'?(practice.deskAt ? entry.proxyName || '' : '연습 대리인'):'',has_election:entry.election});
         for (const item of items) {
             const choice = practice.papers[item.id]?.[id];

@@ -4,7 +4,7 @@ import { getUniqueAttendanceRecords } from './voteCalculations.js';
 
 // Only active proxy attendance carries a name. Never load choices or contact details.
 export async function readDeskAttendance(client, meetingId) {
-    const papers=usesPaperDesk(meetingId)?',ballot_issued,ratification_issued':'';
+    const papers=usesPaperDesk(meetingId)?',ballot_issued':'';
     const { data, error } = await fetchAllRows(() => client.from('attendance')
         .select('id,meeting_id,member_id,type,has_election,proxy_name'+papers, { count: 'exact' })
         .eq('meeting_id', meetingId));
@@ -14,9 +14,8 @@ export async function readDeskAttendance(client, meetingId) {
         // Mail-only participants have no general attendance type.
         if (!row.type && !row.has_election) continue;
         records[row.member_id] = { type: row.type || null, election: !!row.has_election };
-        if (papers && 'ratification_issued' in row) {
+        if (papers && 'ballot_issued' in row) {
             records[row.member_id].ballotIssued=!!row.ballot_issued;
-            records[row.member_id].ratification=row.ratification_issued;
         }
         if (row.type==='proxy') records[row.member_id].proxyName=row.proxy_name?.trim() || '';
     }
@@ -31,9 +30,8 @@ export function deskSnapshot(config, data) {
     for (const { id } of config.members) {
         const entry = data.records[id];
         if (entry) records[id] = { type: entry.type, election: entry.election };
-        if (entry && 'ratification' in entry) {
+        if (entry && 'ballotIssued' in entry) {
             records[id].ballotIssued=entry.ballotIssued;
-            records[id].ratification=entry.ratification;
         }
         if (entry?.type==='proxy') records[id].proxyName=entry.proxyName || '';
     }

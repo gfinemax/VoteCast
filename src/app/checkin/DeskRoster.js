@@ -1,6 +1,6 @@
 import { memo, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Check, FileText, Search, User, Users } from 'lucide-react';
-import { electionIssueLabel, issuedLabel, onsite } from '@/lib/paperIssue';
+import { electionIssueLabel } from '@/lib/paperIssue';
 import { rosterView } from './deskView';
 
 const types = {
@@ -33,9 +33,8 @@ const MemberRow = memo(function MemberRow({ paperDesk, member, record, hasElecti
         </div>
         {record && <div className="flex w-[30%] min-w-20 flex-col items-start gap-1 sm:flex-row sm:flex-wrap">
             <Badge paperDesk={paperDesk} type={record.type} />
-            {paperDesk && onsite(record.type) && <small className="text-xs text-slate-700">
-                {record.type==='direct' && <>선거 {electionIssueLabel(record)}<br/></>}
-                추인 {issuedLabel(record.ratification_issued)}</small>}
+            {paperDesk && record.type==='direct' && (record.has_election || record.ballot_issued) &&
+                <small className="text-xs text-slate-700">선거 {electionIssueLabel(record)}</small>}
             {hasElection && !(paperDesk && record.type==='direct') && <Badge type={electionMode} />}
         </div>}
         <button

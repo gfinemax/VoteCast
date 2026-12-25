@@ -18,6 +18,7 @@ import CommitteePrint, { koreanTime } from './CommitteePrint';
 import { stageProgress } from '@/lib/committeeProgress';
 import { approvalReportRows, approvalSummary, approvalLines, candidates } from '@/lib/jointApproval';
 import CommitteeOverview from './CommitteeOverview';
+import AttendanceLookup from '../checkin/AttendanceLookup';
 import './committee.css';
 
 const tabs = [
@@ -226,6 +227,8 @@ export default function CommitteeDesk({meeting,work,status,live,online,collapsed
             <b>재적 {roster.length}명</b><span>직접 {stats.direct}</span><span>대리 {stats.proxy}</span><span>서면 {stats.written}</span>
             <b className={q.ready?'cm-good':'cm-warn'}>개회 인정 {q.included} / 기준 {q.target}명 · {q.ready?'충족':Math.max(0,q.target-q.included)+'명 부족'}</b>
             {tab==='register' && <>
+                {usesPaperDesk(meeting.id) && status!=='idle' &&
+                    <AttendanceLookup key={meeting.id} meeting={meeting} report={report} disconnected={!!dataConnectionError}/>}
                 {opening && <button className="cm-btn" disabled={busy} onClick={()=>print({kind:'opening',doc:opening})}>재인쇄 · {koreanTime(opening.confirmedAt)}</button>}
                 <button className="cm-primary" disabled={busy || !roster.length || status==='idle' || !versionReady} onClick={()=>save('opening',{
                     previous:opening?.confirmedAt,counts:[roster.length,stats.direct,stats.proxy,stats.written],rule:info.quorumRule

@@ -92,7 +92,7 @@ test('desk imports only this meeting’s attendance, keeping election-only parti
         {id:100,member_id:19,meeting_id:5,type:'written'},
         {id:101,member_id:99,meeting_id:25,type:'direct'});
     const client={from(table){assert.equal(table,'attendance');return this;},
-        select(fields){assert.equal(fields,'id,meeting_id,member_id,type,has_election,proxy_name,ballot_issued,ratification_issued');return this;},
+        select(fields){assert.equal(fields,'id,meeting_id,member_id,type,has_election,proxy_name,ballot_issued');return this;},
         eq(field,id){assert.equal(field,'meeting_id');assert.equal(id,25);return this;},
         order(){return this;},range(){return {count:rows.length,data:rows};}};
     const records=await readDeskAttendance(client,25);
@@ -104,7 +104,7 @@ test('desk imports only this meeting’s attendance, keeping election-only parti
     const updated=await readDeskAttendance(client,25);
     const snapshot=deskSnapshot(full,{meetingId:25,at:'now',records:updated});
     updated[19].proxyName='changed';
-    assert.deepEqual(snapshot.records[1],{type:'direct',election:true,ballotIssued:true,ratification:false});
+    assert.deepEqual(snapshot.records[1],{type:'direct',election:true,ballotIssued:true});
     assert.deepEqual(snapshot.records[19],{type:'proxy',election:false,proxyName:'대리인A'});
     const result={meetingId:25,at:'2026-12-24T01:00:00Z',records};
     const frozen={...emptyPractice(),...deskSnapshot(full,result),open:false};

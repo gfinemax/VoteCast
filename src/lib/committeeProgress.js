@@ -41,8 +41,7 @@ export function admissionReview(meeting,report,attendance,mailVotes) {
         ['대리인 성명 누락',proxyMissing+'명',!proxyMissing],
         ...(electionIds.size?[['우편·현장 중복 의심',conflicts.size+'명',!conflicts.size]]:[]),
         ...(papers?[
-            ['선거용지 교부 미확인',papers.electionUnknown+'명',!papers.electionUnknown],
-            ['추인용지 교부 미확인',papers.unknown+'명',!papers.unknown]
+            ['선거용지 교부 미확인',papers.electionUnknown+'명',!papers.electionUnknown]
         ]:[])
     ];
     return {quorum,papers,checks,issues:checks.filter(([, ,ok])=>!ok).length};
@@ -69,8 +68,7 @@ export function stageProgress(meeting,report,status,board,opening,certificate,re
 
 export const returnFields=[
     ['election','현장 선거용지','electionUnknown'],
-    ['mail','우편 선거용지',null],
-    ['ratification','제7호 추인용지','unknown']
+    ['mail','우편 선거용지',null]
 ];
 
 export function compareReturn(issued,unknown,raw) {

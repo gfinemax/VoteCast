@@ -682,9 +682,10 @@ function CheckInSession() {
                             {paperDesk && <div className="flex flex-wrap justify-between gap-1 px-1 pt-2 text-xs font-bold tabular-nums text-slate-700">
                                 {!showingElection && <span className={displayedTotal>=stats.q.target?'text-emerald-800':'text-amber-800'}>
                                     개회 {displayedTotal>=stats.q.target?'충족':(stats.q.target-displayedTotal)+'명 부족'}</span>}
-                                <span>현장 교부　선거 {papers.election}부 · 추인 {papers.ratification}부</span>
-                                {!!(papers.electionUnknown || papers.unknown) && <span className="w-full text-right text-amber-800">
-                                    교부 확인 필요　선거 {papers.electionUnknown}명 · 추인 {papers.unknown}명</span>}
+                                {showingElection ? <span>선거용지 교부 기록 {papers.election}부</span> :
+                                    <span>직접 참석 {stats.directCount}명</span>}
+                                {!!papers.electionUnknown && <span className="w-full text-right text-amber-800">
+                                    선거용지 교부 확인 필요 {papers.electionUnknown}명</span>}
                             </div>}
                             {hasElectionAgenda && (
                                 <div className="flex items-center gap-1 text-xs font-bold">

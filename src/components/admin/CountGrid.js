@@ -177,8 +177,7 @@ function AttendanceSummary({audit,papers,mode,disconnected,children}) {
                 <b>{label[mode] || '접수 대기'}</b>
                 <span>재적 {audit.activeMembers.length}명 · 일반 출석 {total}명 (직접 {direct} · 대리 {proxy} · 서면 {written})</span>
                 {audit.electionAgendas.length>0 && <span>선거 참여 <b>{election}명</b> (현장 {onsite} · 우편 {mail})</span>}
-                {papers && <span>현장 배부　{joint?'제6호 감사·대의원 개별 검산':<>제6호 선거 <b>{papers.election}부</b></>} · 제7호 추인 <b>{papers.ratification}부</b>
-                    {!!papers.unknown && ' (추인 미확인 '+papers.unknown+'명)'}
+                {papers && <span>현장 배부　{joint?'제6호 감사·대의원 개별 검산':<>제6호 선거 <b>{papers.election}부</b></>}
                     {!joint && papers.election!==onsite && <b className="text-amber-800"> · 현장 선거 참여와 배부 기록 대조 필요</b>}</span>}
                 {children}
             </div>
@@ -308,7 +307,7 @@ function CountRow({item,papers,editable,review,busy,change,save,show,decide,disc
             <small>{frozen?'확정 당시 기준':'의결 기준'}　{row.thresholdLabel}</small>
             {!item.aggregate && <small>{row.agenda.secret_ballot ? '무기명 통합 · '+(row.isElection ? combinedLabel(stats) : total+'표') :
                 (row.isElection?'우편':'서면')+' '+triple(fixed)+' · 현장 기준 '+(stats.onsite ?? total-fixed.yes-fixed.no-fixed.abstain)+'표'}</small>}
-            {reference && <small>{row.isElection ? '제6호 선거용지 배부 '+papers.election+'부' : '제7호 추인용지 배부 '+papers.ratification+'부'}
+            {reference && <small>{'제6호 선거용지 배부 '+papers.election+'부'}
                 {row.isElection && row.agenda.secret_ballot && ' + 우편 '+papers.mail+'부'}
                 {!!reference.unknown && <b className="text-amber-800"> · 미확인 {reference.unknown}명</b>}</small>}
             {!item.regular && countWarning && !frozen && issue!==countWarning && <small className="text-amber-800">{countWarning}</small>}
@@ -365,7 +364,7 @@ function CountRow({item,papers,editable,review,busy,change,save,show,decide,disc
     </article>;
 }
 
-function CountGuide({board,editable,review,papers,items,rehearsal}) {
+function CountGuide({board,editable,review,items,rehearsal}) {
     const solo=board.mode==='solo';
     const regular=items.some(i=>i.regular);
     const aggregate=items.some(i=>i.aggregate);
@@ -378,7 +377,6 @@ function CountGuide({board,editable,review,papers,items,rehearsal}) {
             <section>
                 <h3>투표수 확인</h3>
                 <p>현장 투표수의 기본값은 직접·대리 참석자의 합계입니다. 실제 투표수와 다르면 수정한 뒤 원인을 확인하세요.</p>
-                {papers && <p>제7호는 추인용지 배부 기록을 사용합니다. 세부 안건별로 배부 수를 더하지 마세요.</p>}
             </section>
             {items.some(i=>i.approval) && <section>
                 <h3>제6호 후보별 찬반투표</h3>
@@ -599,7 +597,7 @@ export default function CountGrid({board,audit,ballotErrors,getHistory,save,busy
                         {hiddenCount>0 && <span> (숨긴 안건 {hiddenCount}건 포함)</span>}</button>}
                     {tools}
                 </AttendanceSummary>
-                <CountGuide {...{board,editable,review,papers,items}} rehearsal={!!sampleCounts}/>
+                <CountGuide {...{board,editable,review,items}} rehearsal={!!sampleCounts}/>
             </div>
             {!board.active && <p role="alert">권한이 변경된 담당자가 있습니다. 관리자가 계정을 다시 배정해 주세요.</p>}
             {warning && <p role="alert">{warning}</p>}

@@ -203,24 +203,16 @@ test('only active regular entry drafts can fill a missing opposition count',()=>
     assert.equal(election.values.no,undefined);
 });
 
-test('only election and ratification rows use packet counts, with mail included once in a secret election',()=>{
+test('only election rows use packet counts, with mail included once in a secret election',()=>{
     const papers={ratification:20,unknown:1,election:17,electionUnknown:0,mail:5};
     const source={...server,...separated};
     const entry=(r,totals=papers)=>inspectCount(r,source,null,[r.agenda],null,totals);
-    for (const id of [26,27,28,29,30,46]) {
+    for (let id=26;id<=46;id++) {
         const item=entry({...row,id});
         assert.equal(item.basisLabel,'현장 참석자');
         assert.equal(item.values.issued,22);
         assert.equal(item.values.returned,22);
         assert.equal(item.reference,null);
-    }
-    for (let id=32;id<=45;id++) {
-        const item=entry({...row,id});
-        assert.equal(item.basisLabel,'배부');
-        assert.equal(item.values.issued,20);
-        assert.equal(item.values.returned,20);
-        assert.equal(item.reference.unknown,1);
-        assert.match(item.issue,/배부 20표/);
     }
     assert.equal(entry({...row,id:32},false).basisLabel,'현장 참석자');
     const election={...row,isElection:true,id:50,type:'election'};
@@ -231,16 +223,16 @@ test('only election and ratification rows use packet counts, with mail included 
     assert.equal(combined.values.returned,22);
 });
 
-test('live packet corrections update defaults, preserve manual votes and leave submitted and stale sheets alone',()=>{
+test('live attendance corrections update defaults, preserve manual votes and leave submitted and stale sheets alone',()=>{
     const r={...row,id:32};
     const source={...server,...separated};
-    const original={ratification:20,unknown:0};
-    const corrected={ratification:22,unknown:0};
-    const item=inspectCount(r,source,null,[],null,original);
+    const original={election:1,mail:0,electionUnknown:0};
+    const before={...source,stats:{...source.stats,onsite:20,total:50}};
+    const item=inspectCount(r,before,null,[],null,original);
     let entry=enter(enter(item,'yes','15',original),'no','3',original);
     assert.equal(entry.values.abstain,2);
     assert.ok(!entry.submission);
-    const update=changes=>inspectCount(r,source,{...draft,...changes},[],null,corrected);
+    const update=changes=>inspectCount(r,source,{...draft,...changes},[],null,original);
     const changed=update({values:entry.values,autoReturned:entry.autoReturned});
     assert.equal(changed.values.returned,22);
     assert.equal(changed.values.abstain,4);
@@ -257,7 +249,7 @@ test('live packet corrections update defaults, preserve manual votes and leave s
     const stored=inspectCount(r,{...source,counts:saved},null,[],null,original);
     assert.equal(stored.values.issued,22);
     assert.equal(stored.values.returned,22);
-    assert.equal(stored.decision,null);
+    assert.equal(stored.decision.vote_snapshot.sheet.issued,22);
     const missing=inspectCount(r,source,{...draft,values:{...saved,issued:undefined}},[]);
     assert.ok(!missing.submission);
 });
