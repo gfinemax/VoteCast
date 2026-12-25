@@ -25,6 +25,7 @@ import BallotDesk from './BallotDesk';
 import { useBallotWindow } from './useBallotWindow';
 import PaperDesk from './PaperDesk';
 import { usesPaperDesk, paperTotals } from '@/lib/paperIssue';
+import { deskAssignment } from '@/lib/deskAssignments';
 import DeskUpdate from './DeskUpdate';
 import DeskRoster from './DeskRoster';
 import { deskChanges, deskElectionStats, meetingHeading } from './deskView';
@@ -647,8 +648,10 @@ function CheckInSession({phase,refreshPhase}) {
 
                         <div className="flex-grow"></div>
                         <FullscreenToggle className="desk-fullscreen shrink-0" />
-                        {state.deskLabel ? <span title={state.deskLabel} className="max-w-24 truncate rounded-lg bg-emerald-50 px-2 py-2 text-sm font-bold text-emerald-800">
-                            {state.deskLabel}</span> : <AuthStatus />}
+                        {state.deskLabel ? <span title={state.deskLabel} className={'max-w-24 shrink-0 rounded-lg px-2 py-1 text-center font-bold ' + deskAssignment(state.assignment).tone}>
+                            <span className="block truncate text-sm">{state.deskLabel}</span>
+                            <span className="block text-[11px]">{deskAssignment(state.assignment).label}</span>
+                        </span> : <AuthStatus />}
                     </div>
 
                     <DeskUpdate />

@@ -23,7 +23,7 @@ export function mergeDeskSnapshot(previous, result) {
             throw new Error('접수 자료를 다시 확인합니다.');
         }
     }
-    if (current && JSON.stringify(current.ballotWindow)===JSON.stringify(next.ballotWindow) && ['members','agendas','attendance','mailElectionVotes','label','meeting','currentAgendaId','expires']
+    if (current && JSON.stringify(current.ballotWindow)===JSON.stringify(next.ballotWindow) && ['members','agendas','attendance','mailElectionVotes','label','assignment','meeting','currentAgendaId','expires']
         .every(key => next[key] === current[key])) return current;
     const admission=result.ballotWindow?.admission ?? 'open';
     return {

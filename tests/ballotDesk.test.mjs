@@ -79,6 +79,13 @@ test('QR roster polls propagate independent gate changes even when all roster ar
     const first=mergeDeskSnapshot(null,{...base,members,agendas:[],attendance:[],mailElectionVotes:[]});
     assert.equal(first.activeMeetingId,25);
     assert.equal(mergeDeskSnapshot(first,{...base,ballotWindow:{...phase}}),first);
+    const reassigned=mergeDeskSnapshot(first,{...base,assignment:'management'});
+    assert.equal(reassigned.assignment,'management');
+    assert.equal(reassigned.role,'checkin');
+    assert.equal(reassigned.members,first.members);
+    const renamed=mergeDeskSnapshot(reassigned,{...base,label:'담당자',assignment:'management'});
+    assert.equal(renamed.deskLabel,'담당자');
+    assert.equal(renamed.id,first.id);
     const closed=mergeDeskSnapshot(first,{...base,ballotWindow:{...phase,admission:'closed'}});
     assert.equal(closed.activeMeetingId,null);
     assert.equal(closed.voteData.meetingAdmissionStatus[25],'closed');

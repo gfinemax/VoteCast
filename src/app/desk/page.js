@@ -5,6 +5,7 @@ import { QrCode } from 'lucide-react';
 import { DeskSessionProvider } from '@/lib/store';
 import { createAttendanceActions } from '@/lib/storeAttendanceActions';
 import { mergeDeskSnapshot } from '@/lib/deskSnapshot';
+import { deskAssignment } from '@/lib/deskAssignments';
 import { supabase } from '@/lib/supabase';
 import CheckInPage from '../checkin/page';
 
@@ -243,7 +244,7 @@ function DeskSession({ onEnd, invite }) {
                 <p role="status" className="text-sm leading-6">5분 안에 관리자에게 이 번호를 보여주세요. 승인되면 자동으로 연결됩니다.</p>
             </> : view ? <>
                 <p className="font-bold text-emerald-700">기기 승인 완료</p>
-                <p className="break-all font-semibold">{view.meeting} · {view.label}</p>
+                <p className="break-all font-semibold">{view.meeting} · {view.label} · {deskAssignment(view.assignment).label}</p>
                 <div role="status" className="space-y-2 rounded-xl bg-blue-50 p-4 text-blue-950">
                     <strong>총회 접수 대기 중</strong>
                     <p>{view.mid===25?'관리자가 참석 접수 또는 선거용지 교부를 시작하면 해당 화면이 자동으로 열립니다.':'관리자가 이 총회의 접수를 시작하거나 재개하면 명부가 자동으로 열립니다.'}</p>

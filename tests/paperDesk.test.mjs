@@ -104,7 +104,7 @@ test('paper desk enforces both QR and signed-in admission rules and preserves le
 
     const dir = new URL('../supabase/migrations/', import.meta.url);
     await db.exec(await readFile(new URL('../create_written_votes_and_rpc.sql',import.meta.url),'utf8'));
-    for (const file of (await readdir(dir)).filter(f=>f.endsWith('.sql') && f<='20261225195726_unified_ballot_window.sql').sort()) {
+    for (const file of (await readdir(dir)).filter(f=>f.endsWith('.sql') && f<='20261225203742_desk_account_assignments.sql').sort()) {
         if (file.startsWith('20261224095000')) {
             await db.exec(`
                 set test.role='admin';
@@ -187,11 +187,21 @@ test('paper desk enforces both QR and signed-in admission rules and preserves le
     assert.ok(history.some(e=>e.before?.type==='proxy' && e.before.reason===null && e.after.type==='direct'));
     await admit(4,'written',false,null,{election:true});
     const mailed=(await lookup(4)).id;
-    const manage=async(action,a)=>(await row('select public.votecast_desks($1,25,$2,$3,$4) as v',
-        [action,a?.id??null,a?.version??null,action==='create'?'["Desk","Desk2"]':null])).v;
+    const manage=async(action,a,profiles)=>(await row('select public.votecast_desks($1,25,$2,$3,$4) as v',
+        [action,a?.id??null,a?.version??null,profiles?JSON.stringify(profiles):action==='create'?'["Desk","Desk2"]':null])).v;
     await manage('create');
     const account=async()=> (await manage('list')).accounts[0];
+    assert.equal((await account()).assignment,'desk');
     const {token}=await manage('issue',await account());
+    const issued=await account();
+    const update=async(account,label,assignment)=>manage('edit',account,[{label,assignment}]);
+    const renamed=(await update(issued,'Desk 1','election')).accounts[0];
+    assert.equal(renamed.status,'issued');
+    assert.equal(renamed.assignment,'election');
+    await assert.rejects(update(issued,'stale','desk'),/변경/);
+    await assert.rejects(update(renamed,'Desk2','desk'),/이미/);
+    await assert.rejects(update(renamed,'   ','management'),/이름/);
+    await assert.rejects(update(renamed,'Desk','admin'),/담당/);
     const desk=async(action,key,data={})=>(await row('select public.votecast_desk_request($1,$2,$3) as v',
         [action,key,JSON.stringify(data)])).v;
     await db.exec('set role anon');
@@ -216,6 +226,19 @@ test('paper desk enforces both QR and signed-in admission rules and preserves le
     assert.deepEqual(await desk('detail',sessionKey,direct),{status:'detail',canCorrect:false});
     assert.equal((await desk('new',sessionKey,direct)).status,'saved');
     const saved=(await desk('read',sessionKey)).attendance.find(r=>r.member_id===5);
+    await assume('admin');
+    const before=await account();
+    await assume('checkin');
+    await assert.rejects(update(before,'Renamed','management'),{code:'42501'});
+    await assume('admin');
+    const profile=(await update(before,'Desk 01','management')).accounts.find(d=>d.id===a.id);
+    assert.equal(profile.status,'online');
+    await db.exec('set role anon');
+    const snapshot=await desk('read',sessionKey);
+    assert.equal(snapshot.label,'Desk 01');
+    assert.equal(snapshot.assignment,'management');
+    assert.equal(snapshot.id,a.id);
+    await assert.rejects(manage('list'),{code:'42501'});
     assert.equal(saved.ballot_issued,false);
     assert.equal(saved.has_election,false);
     assert.equal(saved.ratification_issued,null);
@@ -248,7 +271,10 @@ test('paper desk enforces both QR and signed-in admission rules and preserves le
     await assume('admin');
     assert.equal(await lookup(5),undefined);
     const cancelled=(await row("select public.votecast_count_sheet(25,'admission_history','{}') as events")).events;
-    assert.ok(cancelled.some(e=>e.member===5 && e.duty==='desk' && e.desk===a.label && e.before?.type==='direct' && e.before.reason===null && !e.after));
+    assert.ok(cancelled.some(e=>e.member===5 && e.duty==='desk' && e.desk===profile.label && e.before?.type==='direct' && e.before.reason===null && !e.after));
+    assert.ok(cancelled.some(e=>e.member===5 && e.desk===a.label && e.after?.type==='direct'));
+    const batch=await manage('create',null,[{label:'Staff1',assignment:'election'},{label:'Staff2',assignment:'management'}]);
+    assert.deepEqual(batch.accounts.filter(d=>d.label.startsWith('Staff')).map(d=>d.assignment),['election','management']);
     assert.equal((await lookup(4)).has_election,true);
     const returns=async(save=null,mid=25)=>(await row('select public.votecast_paper_check($1,$2) as result',
         [mid,save?JSON.stringify(save):null])).result;
