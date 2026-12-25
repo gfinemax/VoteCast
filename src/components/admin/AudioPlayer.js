@@ -2,7 +2,10 @@
 
 import React, { useState, useRef, useEffect } from 'react';
 import { supabase } from '@/lib/supabase';
-import { Play, Pause, Volume2, VolumeX, Upload, Music, ListMusic, X, Trash2, Maximize2, Minimize2, MoreVertical, Loader2, Plus, Disc } from 'lucide-react';
+import { Play, Pause, Volume2, VolumeX, Music, ListMusic, Trash2, Minimize2, Loader2, Plus, Disc, Repeat, Repeat1 } from 'lucide-react';
+
+const repeatLabels = { off: '반복 끔', all: '전체 반복', one: '한 곡 반복' };
+const nextRepeat = { off: 'all', all: 'one', one: 'off' };
 
 export default function BgmPlayer() {
     // UI State
@@ -14,6 +17,8 @@ export default function BgmPlayer() {
     const [playlist, setPlaylist] = useState([]);
     const [currentTrack, setCurrentTrack] = useState(null);
     const [isPlaying, setIsPlaying] = useState(false);
+    const [repeat, setRepeat] = useState('all');
+    const RepeatIcon = repeat === 'one' ? Repeat1 : Repeat;
     const [volume, setVolume] = useState(0.5);
     const [currentTime, setCurrentTime] = useState(0);
     const [duration, setDuration] = useState(0);
@@ -95,7 +100,7 @@ export default function BgmPlayer() {
 
             // Auto-play if empty
             if (!currentTrack) {
-                playTrack(track);
+                startTrack(track);
             }
 
         } catch (error) {
@@ -106,63 +111,78 @@ export default function BgmPlayer() {
         }
     };
 
-    function playTrack(track) {
-        if (currentTrack?.id === track.id) {
-            togglePlay();
+    function startTrack(track) {
+        const audio = audioRef.current;
+        if (!audio || !track) return;
+        if (track.id !== currentTrack?.id) {
+            setCurrentTrack(track);
+            setCurrentTime(0);
+            setDuration(0);
+            audio.src = track.url;
+        } else {
+            audio.currentTime = 0;
+        }
+        audio.play().catch(handlePlayError);
+    }
+
+    function handlePlayError(error) {
+        if (error.name === 'AbortError') return;
+        setIsPlaying(false);
+        console.error('Play error:', error);
+    }
+
+    function togglePlay() {
+        const audio = audioRef.current;
+        if (!audio) return;
+        if (!currentTrack) {
+            if (playlist.length) startTrack(playlist[0]);
+            else { setView('LIST'); setIsOpen(true); }
+        } else if (audio.paused) {
+            audio.play().catch(handlePlayError);
+        } else {
+            audio.pause();
+        }
+    }
+
+    function skip(direction) {
+        if (!playlist.length) return;
+        const index = playlist.findIndex(track => track.id === currentTrack?.id);
+        const next = index < 0 ? 0 : (index + direction + playlist.length) % playlist.length;
+        startTrack(playlist[next]);
+    }
+
+    // Native looping also handles a playlist containing just one track.
+    const loopTrack = repeat === 'one' || (repeat === 'all' && playlist.length === 1);
+    function onEnded() {
+        if (repeat === 'off' && currentTrack?.id === playlist.at(-1)?.id) {
+            setIsPlaying(false);
             return;
         }
-
-        setCurrentTrack(track);
-        setIsPlaying(true);
-        if (audioRef.current) {
-            audioRef.current.src = track.url;
-            audioRef.current.play().catch(e => console.error("Play error:", e));
-        }
-    };
-
-    const togglePlay = () => {
-        if (!audioRef.current || !currentTrack) return;
-        if (isPlaying) {
-            audioRef.current.pause();
-        } else {
-            audioRef.current.play();
-        }
-        setIsPlaying(!isPlaying);
-    };
-
-    const playNext = () => {
-        if (!currentTrack || playlist.length === 0) return;
-        const idx = playlist.findIndex(t => t.id === currentTrack.id);
-        const nextIdx = (idx + 1) % playlist.length;
-        playTrack(playlist[nextIdx]);
-    };
-
-    const playPrev = () => {
-        if (!currentTrack || playlist.length === 0) return;
-        const idx = playlist.findIndex(t => t.id === currentTrack.id);
-        const prevIdx = (idx - 1 + playlist.length) % playlist.length;
-        playTrack(playlist[prevIdx]);
-    };
+        if (loopTrack) startTrack(currentTrack);
+        else skip(1);
+    }
 
     // Audio Events
     const onTimeUpdate = () => setCurrentTime(audioRef.current?.currentTime || 0);
     const onLoadedMetadata = () => setDuration(audioRef.current?.duration || 0);
-    const onEnded = () => playNext(); // Auto-play next
 
     // Keep the same audio element mounted when the playlist is collapsed.
     return <>
-        <audio ref={audioRef} onTimeUpdate={onTimeUpdate} onLoadedMetadata={onLoadedMetadata} onEnded={onEnded}/>
+        <audio ref={audioRef} loop={loopTrack} onTimeUpdate={onTimeUpdate} onLoadedMetadata={onLoadedMetadata}
+            onPlay={()=>setIsPlaying(true)} onPause={()=>setIsPlaying(false)} onEnded={onEnded}/>
         <div className="vc-audio">
             <button onClick={()=>{setView('LIST');setIsOpen(true);}}><Music size={17}/>배경음악</button>
-            <button aria-label={isPlaying?'일시 정지':'음악 재생'} onClick={()=>{
-                if (currentTrack) togglePlay();
-                else if (playlist.length) playTrack(playlist[0]);
-                else { setView('LIST'); setIsOpen(true); }
-            }}>
+            <button aria-label={isPlaying?'일시 정지':'음악 재생'} onClick={togglePlay}>
                 {isPlaying ? <Pause size={16}/> : <Play size={16}/>}
             </button>
             <button className="min-w-0 flex-1" onClick={()=>{setView('PLAYER');setIsOpen(true);}}>
                 <span className="truncate">{currentTrack?.title || '선곡'}</span>
+            </button>
+            <button type="button" className={`-my-1 shrink-0 rounded-md p-1 ${repeat === 'off' ? 'text-slate-400' : 'bg-emerald-400/15 text-emerald-300'}`}
+                aria-label={`배경음악 ${repeatLabels[repeat]}, ${repeatLabels[nextRepeat[repeat]]}으로 변경`}
+                title={`${repeatLabels[repeat]} · 다음 설정은 ${repeatLabels[nextRepeat[repeat]]}`}
+                onClick={()=>setRepeat(nextRepeat[repeat])}>
+                <RepeatIcon size={18}/>
             </button>
             <Volume2 size={17}/>
             <input type="range" aria-label="배경음악 볼륨" className="w-1/4 accent-emerald-400" value={volume} min={0} max={1} step={0.05}
@@ -176,11 +196,21 @@ export default function BgmPlayer() {
                     <ListMusic size={14} /> EVENT MUSIC
                 </span>
                 <button
-                    onClick={() => setIsOpen(false)}
+                    aria-label="음악 창 닫기" onClick={() => setIsOpen(false)}
                     className="p-1 rounded-full hover:bg-white/10 text-slate-400 hover:text-white transition-colors"
                 >
                     <Minimize2 size={16} />
                 </button>
+            </div>
+
+            <div role="group" aria-label="반복 재생" className="mx-3 mt-3 grid grid-cols-3 gap-1 rounded-lg bg-slate-800 p-1">
+                {Object.entries(repeatLabels).map(([mode,label]) => (
+                    <button key={mode} type="button" aria-pressed={repeat === mode} onClick={()=>setRepeat(mode)}
+                        className="flex min-h-9 items-center justify-center gap-1 rounded-md text-xs font-semibold text-slate-300 hover:bg-slate-700 aria-pressed:bg-emerald-400 aria-pressed:text-slate-950">
+                        {mode === 'one' ? <Repeat1 size={15}/> : mode === 'all' && <Repeat size={15}/>}
+                        {label}
+                    </button>
+                ))}
             </div>
 
             {/* View Switching */}
@@ -228,11 +258,11 @@ export default function BgmPlayer() {
 
                     {/* Controls */}
                     <div className="flex items-center justify-center gap-6 w-full mb-4">
-                        <button onClick={playPrev} className="text-slate-400 hover:text-white transition-colors">
+                        <button aria-label="이전 곡" onClick={()=>skip(-1)} className="text-slate-400 hover:text-white transition-colors">
                             <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="rotate-180"><polygon points="5 4 15 12 5 20 5 4"></polygon><line x1="19" y1="5" x2="19" y2="19"></line></svg>
                         </button>
 
-                        <button
+                        <button aria-label={isPlaying?'일시 정지':'음악 재생'}
                             onClick={togglePlay}
                             className={`w-14 h-14 rounded-full flex items-center justify-center shadow-lg hover:scale-105 active:scale-95 transition-all ${isPlaying
                                 ? 'bg-emerald-500 text-white shadow-emerald-500/30'
@@ -242,7 +272,7 @@ export default function BgmPlayer() {
                             {isPlaying ? <Pause size={24} fill="currentColor" /> : <Play size={24} fill="currentColor" className="ml-1" />}
                         </button>
 
-                        <button onClick={playNext} className="text-slate-400 hover:text-white transition-colors">
+                        <button aria-label="다음 곡" onClick={()=>skip(1)} className="text-slate-400 hover:text-white transition-colors">
                             <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><polygon points="5 4 15 12 5 20 5 4"></polygon><line x1="19" y1="5" x2="19" y2="19"></line></svg>
                         </button>
                     </div>
@@ -285,7 +315,7 @@ export default function BgmPlayer() {
                         {playlist.map((track, i) => (
                             <div
                                 key={track.id || i}
-                                onClick={() => playTrack(track)}
+                                onClick={() => currentTrack?.id === track.id ? togglePlay() : startTrack(track)}
                                 className={`group flex items-center justify-between p-3 rounded-lg cursor-pointer transition-colors ${currentTrack?.id === track.id
                                     ? 'bg-white/10 border border-white/5'
                                     : 'hover:bg-white/5 border border-transparent'
