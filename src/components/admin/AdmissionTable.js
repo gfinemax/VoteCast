@@ -182,7 +182,10 @@ function AdmissionEditor({row,meeting,report,enabled,closed,done,close,review,se
                     select={choice=>setVotes({...votes,[a.id]:choice})}/>)}
             </>}
         </fieldset>
-        {type && mode && <p className="cm-impact">개회 인정 {quorum(report.stats).included} → {next.included}명 / 기준 {next.target}명　선거 참여 {report.stats.election} → {projected.election}명</p>}
+        <p className="cm-impact flex flex-wrap gap-x-4 gap-y-1" aria-live="polite">
+            <span>개회 인정 {quorum(report.stats).included} → {next.included}명 / 기준 {next.target}명</span>
+            <span>선거 참여 {report.stats.election} → {mode ? projected.election+'명' : '선택 대기'}</span>
+        </p>
         {problem && <p className="cm-warn">{problem}</p>}
         {unavailable && <p role="alert">{unavailable}</p>}
         <div className="cm-row">
