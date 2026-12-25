@@ -28,7 +28,7 @@ const MemberRow = memo(function MemberRow({ paperDesk, member, record, hasElecti
         <div className="min-w-0 flex-1 [overflow-wrap:anywhere]">
             <div className="text-base font-bold leading-tight text-slate-950 min-[375px]:text-lg">{member.name}</div>
             {proxy && <div className="mt-0.5 text-xs text-slate-600">대리인 {proxy}
-                {hasElection && <span className="block font-bold text-red-700">선거권 없음</span>}
+                {hasElection && <span className="block font-bold text-red-700">{paperDesk ? '대리인 교부 불가' : '선거권 없음'}</span>}
             </div>}
         </div>
         {record && <div className="flex w-[30%] min-w-20 flex-col items-start gap-1 sm:flex-row sm:flex-wrap">

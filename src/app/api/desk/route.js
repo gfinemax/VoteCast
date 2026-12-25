@@ -1,5 +1,6 @@
 import { createClient } from '@supabase/supabase-js';
 import { NextResponse } from 'next/server';
+import { APP_COMMIT_HASH } from '@/lib/appVersion';
 import { deskResponse } from './deskResponse';
 
 const production = process.env.NODE_ENV === 'production';
@@ -9,6 +10,11 @@ const day = 24 * 3600;
 const reply = (body, status = 200) => NextResponse.json(body, {
     status, headers: { 'Cache-Control': 'private, no-store', 'Referrer-Policy': 'no-referrer' }
 });
+
+// An open desk can keep polling fresh records with a previous release's UI.
+export function GET() {
+    return reply({ build: APP_COMMIT_HASH });
+}
 
 export async function POST(request) {
     // NextURL normalizes loopback addresses and may use an internal host behind a proxy.

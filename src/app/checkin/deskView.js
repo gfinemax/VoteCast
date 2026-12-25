@@ -1,3 +1,16 @@
+import { getElectionAgendaValidationStats } from '../../lib/voteCalculations.js';
+
+// The paper roster records participation separately from physical delivery.
+// QR devices do not need individual ballot responses to include postal voters.
+export function deskElectionStats(opening, papers, validation) {
+    if (!papers) return getElectionAgendaValidationStats(validation);
+    return {
+        directCount: opening.election - papers.mail,
+        actualMailVoteCount: papers.mail,
+        expectedTotalVotes: opening.election
+    };
+}
+
 export function meetingHeading(title = '') {
     const match = title.match(/^(.+?)\s*\(\s*(\d{1,2})월\s*(\d{1,2})일\s*\)\s*$/);
     if (!match) return { title };

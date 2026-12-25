@@ -3,6 +3,32 @@ import test from 'node:test';
 import { ballotRoster } from '../src/lib/ballotDesk.js';
 import { mergeDeskSnapshot } from '../src/lib/deskSnapshot.js';
 
+import { getMeetingAttendanceStats, getUniqueAttendanceRecords } from '../src/lib/voteCalculations.js';
+import { paperTotals } from '../src/lib/paperIssue.js';
+import { deskElectionStats } from '../src/app/checkin/deskView.js';
+
+test('QR and signed desks include postal receipts once and distinguish participation from issuance',()=>{
+    const members=Array.from({length:85},(_,i)=>({id:i+1}));
+    const activeMemberIdSet=new Set(members.map(m=>m.id));
+    const attendance=members.slice(0,55).map(({id})=>({
+        id,member_id:id,meeting_id:25,type:id<=24?'direct':id===25?'proxy':id===26?null:'written',
+        has_election:id!==24 && id<=53,ballot_issued:id<=23
+    }));
+    attendance.push({...attendance[0],member_id:86},{...attendance[0],meeting_id:26,member_id:54},attendance[24]);
+    const records=getUniqueAttendanceRecords(attendance,25,activeMemberIdSet);
+    const opening=getMeetingAttendanceStats(attendance,25,activeMemberIdSet);
+    const papers=paperTotals(records);
+    const {counts}=ballotRoster(members,new Map(records.map(r=>[r.member_id,r])));
+    assert.deepEqual([counts.issued,counts.ready,counts.mail,counts.election],[23,1,29,52]);
+    for (const secret_ballot of [undefined,true]) {
+        const stats=deskElectionStats(opening,papers,{
+            agenda:{id:50,type:'election',secret_ballot},meetingId:25,attendance,activeMemberIdSet,mailElectionVotes:[]
+        });
+        assert.deepEqual([stats.directCount,stats.actualMailVoteCount,stats.expectedTotalVotes,papers.election],
+            [23,counts.mail,counts.election,counts.issued]);
+    }
+});
+
 const members=Array.from({length:8},(_,i)=>({id:i+1,unit:String(101+i),name:'조합원 '+(i+1),proxy:'위임받은 사람'}));
 const records=new Map([
     [1,{id:1,type:'direct',has_election:false,ballot_issued:false}],

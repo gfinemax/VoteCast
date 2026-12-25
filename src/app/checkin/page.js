@@ -7,7 +7,6 @@ import { useDeskViewport } from './useDeskViewport';
 import Link from 'next/link';
 import { useStore } from '@/lib/store';
 import {
-    getElectionAgendaValidationStats,
     getExcludedMemberIds,
     getMeetingAttendanceStats,
     getUniqueAttendanceRecords,
@@ -26,8 +25,9 @@ import BallotDesk from './BallotDesk';
 import { useBallotWindow } from './useBallotWindow';
 import PaperDesk from './PaperDesk';
 import { usesPaperDesk, paperTotals } from '@/lib/paperIssue';
+import DeskUpdate from './DeskUpdate';
 import DeskRoster from './DeskRoster';
-import { deskChanges, meetingHeading } from './deskView';
+import { deskChanges, deskElectionStats, meetingHeading } from './deskView';
 import FlipNumber from '@/components/ui/FlipNumber';
 import FullscreenToggle from '@/components/ui/FullscreenToggle';
 import AuthStatus from '@/components/ui/AuthStatus';
@@ -283,25 +283,29 @@ function CheckInSession({phase,refreshPhase}) {
     );
     const hasElectionAgenda = electionAgendas.length > 0;
 
+    const paperDesk = usesPaperDesk(displayMeetingId);
+    const papers = useMemo(() => paperDesk ? paperTotals(meetingAttendanceRecords) : null,
+        [paperDesk, meetingAttendanceRecords]);
     const showingElection = hasElectionAgenda && counterMode === 'election';
     const stats = useMemo(() => {
         const total = activeMembers.length;
         const opening = getMeetingAttendanceStats(attendance, displayMeetingId, activeMemberIdSet);
         const agenda = electionAgendas.find(a=>a.id===currentAgendaId) || electionAgendas[0];
-        const election = getElectionAgendaValidationStats({
+        const election = deskElectionStats(opening, papers, {
             agenda, meetingId:displayMeetingId, attendance, mailElectionVotes, activeMemberIdSet
         });
         const q = showingElection
             ? evaluateQuorum('election', {direct:election.directCount, fixedAttendanceCount:election.actualMailVoteCount},
                 total, configuredRule(currentMeeting,agenda))
             : evaluateQuorum('folder', opening, total, configuredRule(currentMeeting));
+        const displayed = showingElection && papers ? election.expectedTotalVotes : q.included;
         return {
-            total, q, opening, checkedIn:opening.total, participantCount:opening.participantTotal,
+            total, q, displayed, opening, checkedIn:opening.total, participantCount:opening.participantTotal,
             directCount:opening.direct, proxyCount:opening.proxy, writtenCount:opening.written,
-            electionCount:election.expectedTotalVotes, rate:total ? (q.included * 100 / total).toFixed(1) : 0
+            electionCount:election.expectedTotalVotes, rate:total ? (displayed * 100 / total).toFixed(1) : 0
         };
-    }, [displayMeetingId, activeMemberIdSet, activeMembers.length, attendance, electionAgendas, showingElection, mailElectionVotes, currentAgendaId, currentMeeting]);
-    const displayedTotal = stats.q.included;
+    }, [displayMeetingId, activeMemberIdSet, activeMembers.length, attendance, electionAgendas, showingElection, mailElectionVotes, currentAgendaId, currentMeeting, papers]);
+    const displayedTotal = stats.displayed;
     const displayedDirect = stats.q.direct;
 
 
@@ -411,6 +415,7 @@ function CheckInSession({phase,refreshPhase}) {
             nextMap.set(record.member_id, electionMode(record));
         });
 
+        if (paperDesk) return nextMap;
         mailElectionVotes.forEach((vote) => {
             if (!electionAgendaIdSet.has(vote?.agenda_id)) return;
             if (!activeMemberIdSet.has(vote?.member_id)) return;
@@ -418,14 +423,12 @@ function CheckInSession({phase,refreshPhase}) {
         });
 
         return nextMap;
-    }, [activeMemberIdSet, electionAgendaIdSet, mailElectionVotes, meetingAttendanceRecords]);
+    }, [activeMemberIdSet, electionAgendaIdSet, mailElectionVotes, meetingAttendanceRecords, paperDesk]);
 
     const selectedCheckInMember = members.find((member) => member.id === checkInForm.memberId) || null;
     const [paperMember,setPaperMember]=useState(null);
-    const paperDesk=usesPaperDesk(displayMeetingId);
     const [selectedWindow,selectWindow]=useState(null);
     const issuing=paperDesk && phase?.open && (!isDisplayedMeetingOpen || selectedWindow===phase.revision);
-    const papers=paperDesk && paperTotals(attendanceRecordByMemberId.values());
     const dialogOpen = paperDesk ? !!paperMember : isCheckInModalOpen && !!selectedCheckInMember;
     const chairContestAgendas = useMemo(
         () => electionAgendas.filter((agenda) => !agenda.secret_ballot && isChairContestAgenda(agenda, electionAgendas)),
@@ -648,6 +651,7 @@ function CheckInSession({phase,refreshPhase}) {
                             {state.deskLabel}</span> : <AuthStatus />}
                     </div>
 
+                    <DeskUpdate />
                     {paperDesk && <div className="mx-2.5 mb-2 flex rounded-xl bg-slate-200 p-1 text-sm font-bold text-slate-700">
                         <button aria-pressed={!issuing} disabled={!isDisplayedMeetingOpen} onClick={()=>selectWindow(null)}
                             className="min-h-11 flex-1 rounded-lg aria-pressed:bg-emerald-800 aria-pressed:text-white disabled:opacity-60">
@@ -699,7 +703,10 @@ function CheckInSession({phase,refreshPhase}) {
                             {paperDesk && <div className="flex flex-wrap justify-between gap-1 px-1 pt-2 text-xs font-bold tabular-nums text-slate-700">
                                 {!showingElection && <span className={displayedTotal>=stats.q.target?'text-emerald-800':'text-amber-800'}>
                                     개회 {displayedTotal>=stats.q.target?'충족':(stats.q.target-displayedTotal)+'명 부족'}</span>}
-                                {showingElection ? <span>선거용지 교부 기록 {papers.election}부</span> :
+                                {showingElection ? <>
+                                    <span>현장 {displayedDirect}명 + 우편 {papers.mail}명 = 선거 참여 {stats.electionCount}명</span>
+                                    <span>용지 교부 {papers.election}부</span>
+                                </> :
                                     <span>직접 참석 {stats.directCount}명</span>}
                                 {!!papers.electionUnknown && <span className="w-full text-right text-amber-800">
                                     선거용지 교부 확인 필요 {papers.electionUnknown}명</span>}
@@ -709,7 +716,7 @@ function CheckInSession({phase,refreshPhase}) {
                                     <button aria-pressed={!showingElection} onClick={() => setCounterMode('general')}
                                         className="min-h-10 rounded-lg px-3 text-slate-600 aria-pressed:bg-emerald-50 aria-pressed:text-emerald-800">총회 성원</button>
                                     <button aria-pressed={showingElection} onClick={() => setCounterMode('election')}
-                                        className="min-h-10 rounded-lg px-3 text-slate-600 aria-pressed:bg-orange-50 aria-pressed:text-orange-800">선거권자</button>
+                                        className="min-h-10 rounded-lg px-3 text-slate-600 aria-pressed:bg-orange-50 aria-pressed:text-orange-800">{paperDesk ? '선거 참여' : '선거권자'}</button>
                                     {stats.participantCount !== stats.checkedIn && !showingElection && (
                                         <span className="text-amber-800">선거 포함 {stats.participantCount}명</span>
                                     )}
@@ -758,12 +765,12 @@ function CheckInSession({phase,refreshPhase}) {
                                         </div>
                                         <div className="space-y-1.5">
                                             <div className="flex justify-between text-sm font-bold text-slate-700">
-                                                <span>{showingElection ? '선거 참여' : '전체 성원'} <span className="text-xs font-medium text-slate-500">({stats.q.label})</span></span>
-                                                <span className={displayedTotal >= stats.q.target ? "text-blue-600" : ""}>{displayedTotal}/{stats.q.target}</span>
+                                                <span>{showingElection ? '선거 성원' : '전체 성원'} <span className="text-xs font-medium text-slate-500">({stats.q.label})</span></span>
+                                                <span className={stats.q.included >= stats.q.target ? "text-blue-600" : ""}>{stats.q.included}/{stats.q.target}</span>
                                             </div>
                                             <div className="h-1.5 w-full bg-slate-100 rounded-full overflow-hidden relative">
                                                 <div className="absolute top-0 bottom-0 w-[1px] bg-slate-300" style={{left:100*stats.q.target/(stats.total||1)+'%'}}></div>
-                                                <div className="h-full bg-blue-500" style={{ width: `${Math.min(100, (displayedTotal / (stats.total || 1)) * 100)}%` }}></div>
+                                                <div className="h-full bg-blue-500" style={{ width: `${Math.min(100, (stats.q.included / (stats.total || 1)) * 100)}%` }}></div>
                                             </div>
                                         </div>
                                     </div>

@@ -21,7 +21,7 @@ function readGitValue(command) {
 }
 
 const gitCommitCount = readGitValue('git rev-list --count HEAD');
-const gitCommitHash = readGitValue('git rev-parse --short HEAD');
+const gitCommitHash = process.env.VERCEL_GIT_COMMIT_SHA?.slice(0, 8) || readGitValue('git rev-parse --short HEAD');
 
 /** @type {import('next').NextConfig} */
 const nextConfig = {
