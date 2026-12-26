@@ -5,6 +5,7 @@ import Image from 'next/image';
 import { ArrowLeft, ArrowRight, CheckCircle2, ChevronRight, Circle, LockKeyhole, Move, Pencil, Search, TriangleAlert } from 'lucide-react';
 import { usesPaperDesk, paperTotals } from '@/lib/paperIssue';
 import { evaluateQuorum, scopeFor } from '@/lib/quorum';
+import { countReviewLines } from '@/lib/studioCount';
 import { canDecide, canEnter, columns, editCountField, countDifference, readCountDrafts, countAttendance, displacedCounts, duties, inspectCount } from '@/lib/countSheet';
 import './countSheet.css';
 import ApprovalPanel, { ApprovalTable } from './ApprovalPanel';
@@ -120,34 +121,60 @@ function ReviewHandle({rehearsal,title}) {
     </div>;
 }
 
+function ReviewTotals({item}) {
+    const {row,total,contest,values,basisLabel,resultLabel}=item;
+    const lines=countReviewLines(item);
+    const final=lines.at(-1);
+    const matched=lines.every(line=>line.difference===0);
+    const rate=total>0 ? (100*final.yes/total).toFixed(1)+'%' : '—';
+    return <>
+        <h3>개표 집계 결과 <span>단위 · 표</span></h3>
+        <table className="cs-review-table" aria-label="개표 집계 결과">
+            <thead><tr><th scope="col">구분</th><th scope="col">{contest?'득표':'찬성'}</th>
+                <th scope="col">{contest?'미선택':'반대'}</th><th scope="col">기권</th><th scope="col">무효</th><th scope="col">합계</th></tr></thead>
+            <tbody>{lines.map(line=><tr key={line.label}>
+                <th scope="row">{line.label}</th><td>{line.yes}</td><td>{line.no}</td>
+                <td>{line.abstain}</td><td>{line.invalid}</td><td>{line.total}</td>
+            </tr>)}</tbody>
+        </table>
+        <h3>검산 결과 <span className={matched?'cs-good':'cs-warn'}>{matched?'표수 일치':'표수 확인 필요'}</span></h3>
+        <div className="cs-review-check">
+            <span>{row.isElection?'선거 참여':'출석'} <b>{total}명</b></span>
+            <span>총 투표수 <b>{final.total}표</b></span>
+            <span>차이 <b>{final.difference}표</b></span>
+        </div>
+        {row.isElection && row.agenda.secret_ballot && <p>비밀투표 · {combinedLabel(item.stats)}</p>}
+        <div className="cs-review-basis">{basisLabel} {values.issued}{item.reference?'표':'명'} · {row.agenda.secret_ballot?'통합':'현장'} 투표수 {values.returned}표</div>
+        <h3>{contest?'득표 검산':'의결 결과'} <span className={resultLabel==='가결'?'cs-good':''}>{resultLabel}</span></h3>
+        <div className="cs-review-result">
+            <span>{row.thresholdLabel}</span>
+            <b>{contest?'득표':'찬성'} {final.yes}표 ({rate})</b>
+        </div>
+    </>;
+}
+
 function FieldReview({item,close,approve,disabled}) {
     const dialog=useRef(null);
     const [original,setOriginal]=useState(false);
     const [witnessed,setWitnessed]=useState(false);
-    const {row,server,votes,total,fixed,values,resultLabel}=item;
+    const {row,server,votes,values,resultLabel}=item;
     useEffect(()=>{
         const element=dialog.current;
         element.showModal();
         return ()=>element.close();
     },[]);
-    return <dialog ref={dialog} className={'cs-review'+(item.approval?' cs-joint-review':'')} aria-labelledby="cs-review-title" onCancel={close}>
+    return <dialog ref={dialog} className={'cs-review cs-field-review'+(item.approval?' cs-joint-review':'')} aria-labelledby="cs-review-title" onCancel={close}>
         <ReviewHandle rehearsal={server.rehearsal} title={row.title}/>
-        <p>{item.contest?'득표 / 미선택':'찬성 / 반대'} / 기권·무효 순서로 원본과 대조하세요.</p>
         {item.approval ? <>
+            <p>찬성 / 반대 / 기권·무효 순서로 원본과 대조하세요.</p>
             {item.approval.groups.map(g=><p key={g.source}>{g.label} 교부 / 회수　{g.papers.map(p=>p.name+' '+p.issued+' / '+p.returned).join(' · ')}</p>)}
             <ApprovalTable votes={votes} counts={values}/>
-        </> : <dl>
-            {row.isElection && row.agenda.secret_ballot && <><dt>비밀투표</dt><dd>{combinedLabel(item.stats)}</dd></>}
-            {!row.agenda.secret_ballot && <><dt>{row.isElection?'우편':'서면'}</dt><dd>{triple(fixed)}</dd></>}
-            {item.aggregate && <><dt>서면 기권 / 무효</dt><dd>{values.writtenAbstain} / {values.writtenInvalid}</dd></>}
-            <dt>{row.agenda.secret_ballot?'통합 개표':'현장'}</dt><dd>{triple(values)}</dd>
-            <dt>{item.basisLabel} / 투표수 / 중 무효</dt><dd>{values.issued} / {values.returned} / {values.invalid}</dd>
-            <dt>최종 집계</dt><dd>{triple(votes)}</dd>
-            <dt>{row.isElection?'선거 참여':'출석'} / 표수 차이</dt><dd>{total}명 / {item.diff}표</dd>
-        </dl>}
-        <p>{row.thresholdLabel}</p>
-        <strong>{item.contest?'득표 검산':'의결 결과'} · {resultLabel}</strong>
+            <p>{row.thresholdLabel}</p>
+            <strong>의결 결과 · {resultLabel}</strong>
+        </> : <ReviewTotals item={item}/>}
+        <h3>의장 선포문</h3>
         <p className="whitespace-pre-line break-keep">{item.decision.vote_snapshot.declaration}</p>
+        <h3>최종 확인</h3>
         <label><input type="checkbox" checked={original} onChange={e=>setOriginal(e.target.checked)}/>
             {row.isElection && row.agenda.secret_ballot?'우편·현장 수량을 확인하고 무기명 통합 개표 원본과 대조했습니다.':'개표 원본과 대조하였습니다.'}</label>
         <label><input type="checkbox" checked={witnessed} onChange={e=>setWitnessed(e.target.checked)}/>현장 선관위원이 화면의 표수를 검산하였습니다.</label>

@@ -7,6 +7,18 @@ function line(label, counts, invalid, target) {
     return {label,yes,no,abstain:abstain-invalid,invalid,total,target,difference:total-target};
 }
 
+// Stored abstentions include invalid ballots. Split them once for both views.
+export function countReviewLines(item) {
+    const {row,decision}=item;
+    const {fixed,onsite,sheet,writtenInvalid,votes,stats}=decision.vote_snapshot;
+    if (row.agenda.secret_ballot) return [line('통합',onsite,sheet.invalid,stats.total)];
+    return [
+        line(row.isElection?'우편':'서면',fixed,writtenInvalid,stats.fixedAttendanceCount),
+        line('현장',onsite,sheet.invalid,stats.onsite),
+        line('합계',votes,writtenInvalid+sheet.invalid,stats.total)
+    ];
+}
+
 // A preview is display-only. Never merge it into agendas, the editable draft,
 // the decision snapshot or the data used to prepare a broadcast.
 export function studioCountPreview(board,audit,id,sourceError) {
@@ -38,11 +50,5 @@ export function studioCountPreview(board,audit,id,sourceError) {
         submittedAt:server.studio?.submittedAt,result:item.resultLabel
     };
     if (item.approval) return {...receipt,votes:item.votes,approvalCounts:item.values};
-    const {fixed,onsite,sheet,writtenInvalid,votes,stats}=item.decision.vote_snapshot;
-    const lines=row.agenda.secret_ballot ? [line('통합',onsite,sheet.invalid,stats.total)] : [
-        line(row.isElection?'우편':'서면',fixed,writtenInvalid,stats.fixedAttendanceCount),
-        line('현장',onsite,sheet.invalid,stats.onsite),
-        line('합계',votes,writtenInvalid+sheet.invalid,stats.total)
-    ];
-    return {...receipt,lines,sheet,contest:item.contest};
+    return {...receipt,lines:countReviewLines(item),sheet:item.decision.vote_snapshot.sheet,contest:item.contest};
 }

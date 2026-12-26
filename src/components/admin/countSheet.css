@@ -40,6 +40,27 @@
 .cs-modes input, .cs-review input {width: 18px; height: 18px; accent-color: #1759cf; flex-shrink: 0}
 .cs-review {margin: auto; width: min(92vw, 500px); max-height: 90dvh; overflow: auto; color: #162942; background: white; padding: clamp(16px,3vw,26px); border: none; border-radius: 14px; font-size: var(--studio-body)}
 .cs-review::backdrop {background: #0c213980}
+.cs-field-review {width:min(94vw,590px);font-variant-numeric:tabular-nums;word-break:keep-all;overflow-wrap:anywhere}
+.cs-field-review h3 {display:flex;align-items:center;justify-content:space-between;gap:8px;margin:14px 0 5px;font-size:16px;font-weight:700}
+.cs-field-review h3 span {font-size:14px;color:#435c79}
+.cs-field-review h3 .cs-good {color:#03634a;background:#e0f8ee;border-radius:6px;padding:2px 9px}
+.cs-field-review h3 .cs-warn {color:#994300}
+.cs-review-table {width:100%;text-align:center;table-layout:fixed;border-collapse:separate;border-spacing:0;overflow:hidden;border:1px solid #dce4ef;border-radius:9px}
+.cs-review-table :is(th,td) {padding:6px 2px}
+.cs-review-table thead {background:#f3f6fa;color:#425875;font-size:14px}
+.cs-review-table tbody :is(th,td) {border-top:1px solid #dce4ef}
+.cs-review-table tbody tr:last-child {color:#114caa;background:#eaf2ff;font-weight:700}
+.cs-review-check,.cs-review-result {display:flex;flex-wrap:wrap;justify-content:space-between;gap:4px 12px}
+.cs-review-check {padding:8px 12px;background:#f4f7fb;border-radius:8px}
+.cs-review-basis {margin-top:4px;color:#52647f;font-size:14px}
+.cs-review-result b {color:#164ca6}
+.cs-field-review p {padding-block:0;line-height:1.55}
+.cs-field-review label {padding-block:5px}
+@media (max-width:480px) {
+    .cs-field-review {padding:14px}
+    .cs-review-table,.cs-review-table thead,.cs-review-check {font-size:14px}
+    .cs-review-check {padding:7px;gap:4px 6px}
+}
 .cs-joint-review {width:min(94vw,720px)}
 .cs-joint-review table {min-width:440px}
 .cs-joint {display:grid;grid-template-columns:minmax(0,1fr);gap:12px;font-variant-numeric:tabular-nums}
@@ -83,8 +104,6 @@
 .cs-review .cs-review-positions button {min-height:32px;margin:0;padding:4px 8px;border-radius:6px;font-size:13px;background:#f5f8ff}
 .cs-review .cs-review-positions button:active {background:#dbeafe}
 .cs-review small, .cs-review strong {color: #164ca6; font-weight: 700}
-.cs-review dl {display: grid; grid-template-columns: 1fr auto; gap: 7px; padding: 14px; border-radius: 10px; background: #f1f6ff}
-.cs-review dd {text-align: right; font-weight: 700; font-variant-numeric: tabular-nums}
 .cs-review .cs-line {margin-top: 16px; justify-content: space-between}
 .cs-history {margin: auto; width: min(92vw, 720px); max-height: 75dvh; overflow: auto; color: #162942}
 .cs-history::backdrop {background: #0c213966}
@@ -196,7 +215,7 @@ small.cs-breakdown {font-size:var(--studio-control);font-weight:600}
 .cs-sum strong b {font-size:var(--studio-heading);font-weight:600}
 .cs-sum strong {padding-right:16px;border-right:1px solid #cbd5e1}
 .cs-state {flex-wrap:wrap;color:#53637c;gap:7px}
-.cs-state b {margin-right:auto;font-size:14px}
+.cs-state > b {margin-right:auto;font-size:14px}
 .cs-state button {display:inline-flex;align-items:center;justify-content:center;gap:5px;min-height:44px;padding:9px clamp(10px,1.9cqi,22px)}
 .cs-state .cs-link {padding:5px}
 .cs-state button:disabled {background:#e5e9f0;color:#68748a;border-color:transparent;opacity:1}
@@ -214,7 +233,7 @@ small.cs-breakdown {font-size:var(--studio-control);font-weight:600}
 }
 @container (max-width:699px) {
     .cs-row > .cs-numbers {grid-template-columns:repeat(3,minmax(0,1fr))}
-    .cs-state b {order:-1;width:100%}
+    .cs-state > b {order:-1;width:100%}
     .cs-state button:last-child {margin-left:auto}
 }
 @container (max-width:849px) {
