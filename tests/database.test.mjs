@@ -805,7 +805,52 @@ test('Supabase migration, role boundaries, atomic check-in, aggregate and frozen
     await db.exec(await readFile(new URL('../supabase/migrations/20261224230950_joint_approval.sql',import.meta.url),'utf8'));
     await db.exec(await readFile(new URL('../supabase/migrations/20261226025508_admin_solo_certificate.sql',import.meta.url),'utf8'));
     const directSql=await readFile(new URL('../supabase/migrations/20261226091944_agenda_direct_attendance.sql',import.meta.url),'utf8');
+    const receiptsSql=await readFile(new URL('../supabase/migrations/20261226093658_preserve_pending_agenda_counts.sql',import.meta.url),'utf8');
+    await t.test('pending chair counts survive a rate-only change, require fresh review and expire on roster changes',async()=>{
+        await db.exec('begin');
+        try {
+            await db.exec(`reset role; reset test.identity;
+                insert into agendas(id,order_index,type,title,aggregate_written) values
+                    (25,43000,'folder','임시총회',true),(37,43001,'majority','제7-6호',false);
+                update system_settings set active_meeting_id=25,vote_data='{"inactiveMemberIdsByMeeting":{"25":[86]}}';
+                insert into attendance(meeting_id,member_id,type)
+                  select 25,id,case when id<=15 then 'direct' when id<=17 then 'proxy' else 'written' end
+                  from members where id<=43;`);
+            const sheet=async(action='read',data={})=>(await row('select public.votecast_count_sheet(25,$1,$2) board',
+                [action,JSON.stringify(data)])).board.rows[37];
+            await assume('admin');
+            const {chair}=await row("select md5('commission')::uuid as chair");
+            const {basis}=await sheet('assign',{mode:'solo',chair});
+            await assume('commission');
+            const counts={issued:17,returned:17,yes:11,no:6,abstain:0,invalid:0,
+                writtenYes:20,writtenNo:6,writtenAbstain:0,writtenInvalid:0};
+            const old=await sheet('submit',{37:{basis,seq:null,counts}});
+            assert.equal(old.quorum,false);
+            await db.exec('reset role');
+            for(const sql of [directSql,receiptsSql]) await db.exec(sql.replace(/^begin;/m,'').replace(/commit;\s*$/,''));
+            await assume('commission');
+            const next=await sheet();
+            assert.equal(next.chairSubmitted,true);
+            assert.equal(next.quorum,true);
+            assert.deepEqual([next.basis,next.seq,next.counts],[basis,old.seq,counts]);
+            await db.exec('savepoint roster');
+            await db.exec("reset role; update attendance set type='proxy' where meeting_id=25 and member_id=1");
+            await assume('commission');
+            assert.equal((await sheet()).chairSubmitted,false);
+            await db.exec('rollback to roster');
+            const agenda=await row('select * from agendas where id=37');
+            const {decision}=inspectCount({agenda,id:37,type:'majority'},next,null,[]);
+            const confirm=snapshot=>db.query(`update agendas set onsite_yes=11,onsite_no=6,ballot_sheet=$1,vote_snapshot=$2 where id=37`,
+                [JSON.stringify(decision.ballot_sheet),JSON.stringify(snapshot)]);
+            await db.exec('savepoint review');
+            await assert.rejects(confirm(decision.vote_snapshot),/검산/);
+            await db.exec('rollback to review');
+            await confirm({...decision.vote_snapshot,countReview:{sequence:old.seq,original:true,witnessed:true}});
+            assert.equal((await row('select vote_snapshot from agendas where id=37')).vote_snapshot.stats.quorumRule.direct,10);
+        } finally { await db.exec('rollback'); }
+    });
     await db.exec(directSql);
+    await db.exec(receiptsSql);
     await t.test('meeting 25 requires 20% only for the joint election and 10% even for special resolutions',async()=>{
         await db.exec('begin');
         try {
