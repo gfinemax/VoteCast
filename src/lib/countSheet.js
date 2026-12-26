@@ -8,14 +8,14 @@ export const columns = { issued:'기준', returned:'투표수', yes:'찬성', no
 export const writtenColumns = {writtenYes:'찬성',writtenNo:'반대',writtenInvalid:'무효',writtenAbstain:'기권'};
 export const duties = { first:'1차 입력', second:'독립 검산', chair:'위원장', admin:'관리자', observer:'참관',
     assign:'담당자 배정', confirm:'최종 확정', cancel:'확정 취소', broadcast:'결과 송출' };
-export const modes = {solo:'위원장 단독 입력 + 현장 검산', dual:'위원 2인 독립 입력 + 자동 대조 검산'};
-export const canDecide = board => board?.duty==='chair' || (board?.mode!=='solo' && board?.duty==='admin');
+export const modes = {solo:'단독 입력 + 현장 검산', dual:'위원 2인 독립 입력 + 자동 대조 검산'};
+export const canDecide = board => board?.duty==='chair' || board?.duty==='admin';
 export function certificateAccess(board, role) {
     const issue = !!board && !board.unavailable && (!board.enabled || canDecide(board) || role === 'admin');
     return { view: role === 'admin' || issue, issue };
 }
 export const canEnter = board => board?.active && (board.mode==='solo'
-    ? board.duty==='chair' : ['first','second'].includes(board.duty));
+    ? canDecide(board) : ['first','second'].includes(board.duty));
 export function canSetWrittenMode(board,aggregate) {
     return !!board?.enabled && !board.unavailable &&
         (['admin','chair'].includes(board.duty) || (aggregate===true && board.canEnableAggregate===true));

@@ -20,7 +20,7 @@ export function studioCountPreview(board,audit,id,sourceError) {
     if (!board.active) return {status:'담당자 배정 확인 필요'};
     if (server.studio?.needsRecheck) return {status:'재검산 필요',hint:'안건 또는 출석 기준이 변경되었거나 확정이 취소되었습니다. 선관위에서 다시 제출하세요.'};
     const solo=board.mode==='solo';
-    if (solo && !server.chairSubmitted) return {status:'위원장 집계 대기'};
+    if (solo && !server.chairSubmitted) return {status:'집계 입력 대기'};
     if (!solo && !server.matched) {
         if (server.first && server.second) return {status:'검산 불일치',hint:'두 위원의 제출값이 일치할 때까지 표수를 표시하지 않습니다.'};
         return {status:server.first || server.second ? '1인 제출 · 다른 위원 대기' : '선관위 집계 대기'};
@@ -33,7 +33,7 @@ export function studioCountPreview(board,audit,id,sourceError) {
     if (!item.decision) return {status:'검산 필요',hint:item.issue};
     const receipt={
         status:solo?'제출 완료 · 현장 검산 대기':'검산 일치 · 확정 대기',
-        hint:solo?'위원장이 선관위에서 현장 검산을 마치고 최종 확정하면 송출할 수 있습니다.'
+        hint:solo?'위원장 또는 관리자가 현장 검산 후 최종 확정하면 송출할 수 있습니다.'
             :'선관위 개표 집계 입력에서 위원장 또는 관리자가 최종 확정하면 송출할 수 있습니다.',
         submittedAt:server.studio?.submittedAt,result:item.resultLabel
     };

@@ -706,7 +706,7 @@ function MeetingTally({ selectedMeetingId, dataVersion, setSelectedMeetingId, gr
 
 
     const validationError = dataConnectionError
-        || (countStatus?.mode==='solo' && activeTab==='manual' && '위원장 단독 입력 총회입니다. 관리자는 선관위 확인서에서 확정된 결과로 확인서를 저장할 수 있습니다.')
+        || (countStatus?.mode==='solo' && activeTab==='manual' && '단독 입력 총회입니다. 개표 집계 입력에서 현장 검산 후 확정하세요.')
         || (selectedMeeting && 'secret_ballot' in selectedMeeting && !voteData.openingReports?.[selectedMeetingId] && '선관위 업무에서 성원 보고를 먼저 저장하세요.')
         || (rankings.some(g=>!g.saved && g.rows.some(r=>r.agenda.vote_snapshot?.result==='PENDING')) && '확정된 선거의 판정을 먼저 기록하세요.')
         || ((countStatus?.enabled || (selectedMeeting && 'secret_ballot' in selectedMeeting)) && finalResults.some(r=>!r.frozen) && '모든 안건을 확정한 뒤 최종 확인서를 저장하세요.')
@@ -742,7 +742,7 @@ function MeetingTally({ selectedMeetingId, dataVersion, setSelectedMeetingId, gr
     };
 
     const handleConfirm = async (metadataOnly = false, previewSealId) => {
-        if (countStatus?.mode==='solo' && metadataOnly!==true) return alert('위원장만 개표 결과를 확정할 수 있습니다.');
+        if (countStatus?.mode==='solo' && metadataOnly!==true) return alert('개표 집계 입력에서 현장 검산 후 확정하세요.');
         const preserve = metadataOnly === true && !!confirmation?.finalResults;
         if (!selectedMeetingId || !finalResults.length || isSaving) return;
         if (!preserve && validationError) return alert(validationError);

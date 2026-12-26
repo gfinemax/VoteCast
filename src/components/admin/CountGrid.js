@@ -339,7 +339,7 @@ function CountRow({item,papers,editable,review,busy,change,save,show,decide,disc
             <LockKeyhole size={18}/>
             <div><strong>{frozen?'최종 확정':'제출 완료'} · 입력 잠금</strong>
                 {locked && editable && <span>{server.chairSubmitted
-                    ? '총회관리에는 미확정으로 표시됩니다. 현장 검산 후 최종 확정하세요.'
+                    ? '표수를 바꾸려면 ‘집계 수정’을 누르세요. 맞으면 현장 검산 후 최종 확정하세요.'
                     : '수정하려면 ‘집계 수정’을 누르세요.'}</span>}
             </div>
         </div>}
@@ -435,7 +435,7 @@ function CountGuide({board,editable,review,items,rehearsal}) {
                 {editable && <p>제출하면 입력칸이 잠깁니다. 정정할 때는 <b>집계 수정 → 수정 시작</b>을 누르세요. <b>수정 제출</b>로 변경값을 반영하거나 <b>수정 취소</b>로 기존 제출값을 복원합니다.</p>}
                 {editable && solo && <p>제출 후 옆 위원과 원본을 함께 확인하고 <b>현장 검산</b>에서 확정하세요.</p>}
                 {!solo && (editable || review) && <p>두 위원이 각자 원본을 보고 입력합니다. 두 제출값이 일치해야 위원장 또는 관리자가 확정할 수 있습니다.</p>}
-                {solo && board.admin && <p>배정된 위원장이 입력과 현장 검산을 마치면 총회 운영 화면에서 확정 결과를 송출하세요.</p>}
+                {solo && board.admin && <p>관리자와 위원장이 같은 집계표를 사용합니다. 현장 검산 후 확정한 결과는 총회관리에서 송출하세요.</p>}
                 {!solo && review && <p>확정 결과는 관리자가 송출합니다.</p>}
                 {board.duty==='observer' && <p>참관 계정은 안건별 진행 상황을 조회할 수 있습니다.</p>}
                 <p>최종 집계는 찬성 / 반대 / 기권·무효 순입니다. 경선은 득표 / 미선택 / 기권·무효 순입니다.</p>

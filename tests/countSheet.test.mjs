@@ -2,10 +2,10 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { canEnter, canDecide, canSetWrittenMode, certificateAccess, editCountField, inspectCount } from '../src/lib/countSheet.js';
 
-test('admins can issue solo certificates without acquiring chair decisions', () => {
+test('admins can review solo decisions and issue certificates', () => {
     const solo = { enabled:true, mode:'solo', duty:'admin' };
     assert.deepEqual(certificateAccess(solo,'admin'), {view:true,issue:true});
-    assert.equal(canDecide(solo),false);
+    assert.equal(canDecide(solo),true);
     assert.deepEqual(certificateAccess({...solo,mode:'dual'},'admin'), {view:true,issue:true});
     assert.deepEqual(certificateAccess({...solo,duty:'chair'},'commission'), {view:true,issue:true});
     for (const duty of ['observer','first','second']) {
@@ -326,8 +326,9 @@ test('count entry distinguishes the two clerks from decision makers',()=>{
         assert.equal(canEnter({active:true,duty}),['first','second'].includes(duty));
         assert.equal(canDecide({duty}),['chair','admin'].includes(duty));
         assert.equal(canEnter({active:false,duty}),false);
-        assert.equal(canEnter({active:true,mode:'solo',duty}),duty==='chair');
-        assert.equal(canDecide({mode:'solo',duty}),duty==='chair');
+        assert.equal(canEnter({active:true,mode:'solo',duty}),['chair','admin'].includes(duty));
+        assert.equal(canEnter({active:false,mode:'solo',duty}),false);
+        assert.equal(canDecide({mode:'solo',duty}),['chair','admin'].includes(duty));
     }
 });
 test('a solo submission waits for a field review and every new edit requires submission',()=>{

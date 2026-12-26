@@ -279,7 +279,7 @@ export default function CommitteeDesk({meeting,work,status,live,online,collapsed
         !versionReady ? <p role="alert">선관위 데이터베이스 업데이트가 필요합니다. 20261218103000 마이그레이션 적용 후 새로고침하세요.</p> :
         tab==='certificate' && !access.view ?
             !countStatus || countStatus.unavailable ? <p className="cm-help">확인서 권한을 확인하고 있습니다.</p> :
-            <p className="cm-help">이 총회의 확인서 발급은 {countStatus.mode==='solo'?'배정된 위원장이':'위원장과 관리자가'} 담당합니다.</p> :
+            <p className="cm-help">이 총회의 확인서 발급은 위원장과 관리자가 담당합니다.</p> :
         tab==='certificate' ? <Closing key={[certificate?.confirmedAt,access.issue].join(':')} canIssue={access.issue}
             {...{meeting,report,opening,certificate,save,print,busy}} go={id=>{selectWork(id);navigate('verify');}}/> :
         tab==='verify' ? <div className="cm-work">
@@ -303,7 +303,7 @@ export default function CommitteeDesk({meeting,work,status,live,online,collapsed
                 {countStatus?.enabled ?
                     <>
                         {work.vote_snapshot && <p className="cm-help">{work.vote_snapshot.declaration}</p>}
-                        <button className="cm-primary" onClick={()=>navigate('entry',work)}>{countStatus.mode==='solo'?'위원장 단독 입력':'이중 검산'} · 개표 집계 입력으로 이동</button>
+                        <button className="cm-primary" onClick={()=>navigate('entry',work)}>{countStatus.mode==='solo'?'단독 입력':'이중 검산'} · 개표 집계 입력으로 이동</button>
                     </> :
                     <VoteControl committeeMode ref={voteControl} compact agendaId={work.id} live={live} onStep={step}/>}
                 <footer className="cm-actions">

@@ -851,6 +851,7 @@ test('Supabase migration, role boundaries, atomic check-in, aggregate and frozen
     });
     await db.exec(directSql);
     await db.exec(receiptsSql);
+    await db.exec(await readFile(new URL('../supabase/migrations/20261226114301_admin_solo_count_entry.sql',import.meta.url),'utf8'));
     await t.test('meeting 25 requires 20% only for the joint election and 10% even for special resolutions',async()=>{
         await db.exec('begin');
         try {
@@ -1629,8 +1630,8 @@ test('Supabase migration, role boundaries, atomic check-in, aggregate and frozen
         assert.deepEqual(preview.studio.soloCounts,counts);
         assert.ok(Date.parse(preview.studio.submittedAt));
         assert.equal(preview.studio.needsRecheck,false);
-        assert.equal(preview.counts,null);
-        assert.equal(preview.seq,null);
+        assert.deepEqual(preview.counts,counts);
+        assert.equal(preview.seq,submitted.seq);
         const pending=await row('select * from agendas where id=4201');
         assert.equal(pending.vote_snapshot,null);
         assert.equal(pending.ballot_sheet,null);
@@ -1745,9 +1746,9 @@ test('Supabase migration, role boundaries, atomic check-in, aggregate and frozen
         await assert.rejects(confirm({countReview:null}),/원본/);
         await assume('admin');
         assert.deepEqual((await rpc()).studio.soloCounts,counts);
-        await assert.rejects(confirm({}),/위원장/);
-        await assume('commission');
+        await assert.rejects(confirm({countReview:null}),/원본/);
         await confirm({});
+        await assume('commission');
         const saved=await row('select * from agendas where id=31');
         assert.equal(saved.vote_snapshot.stats.total,55);
         assert.equal(saved.vote_snapshot.number,1);
@@ -1774,7 +1775,7 @@ test('Supabase migration, role boundaries, atomic check-in, aggregate and frozen
         await db.exec("reset role; reset test.identity");
     });
 
-    await t.test('solo chair records both on-site checks for exactly the reviewed version',async()=>{
+    await t.test('solo admins and chairs share revisions, require field review and retain actor history',async()=>{
         await db.exec(`
             reset role; reset test.identity;
             insert into agendas(id,order_index,type,title) values
@@ -1805,15 +1806,19 @@ test('Supabase migration, role boundaries, atomic check-in, aggregate and frozen
                 countBasis:basis,stats,totalMembers:stats.totalMembers,fixed:stats.fixed,onsite,sheet,committeeMode:true,
                 votes:{yes:48,no:11,abstain:1},result:'PASSED',resultLabel:'가결',declaration:'가결합니다.',countReview
             })]);
-        await assert.rejects(submit(),/입력 위원/);
-        await assert.rejects(decide(),/위원장/);
+        await assert.rejects(decide(),/현장 검산/);
+        const initial=(await submit(null,{yes:37,no:7})).rows[4101];
+        assert.equal(initial.chairSubmitted,true);
+        assert.equal(initial.counts.yes,37);
         await assume('commission');
         await db.exec("set test.identity='first'");
+        assert.equal((await rpc()).rows[4101].counts,null);
         await assert.rejects(submit(),/입력 위원/);
         await assert.rejects(decide(),/위원장/);
         await db.exec('reset test.identity');
         await assert.rejects(decide(),/현장 검산/);
-        const first=(await submit(null,{yes:38,no:6})).rows[4101];
+        assert.equal((await rpc()).rows[4101].seq,initial.seq);
+        const first=(await submit(initial.seq,{yes:38,no:6})).rows[4101];
         assert.equal(first.chairSubmitted,true);
         assert.equal(first.matched,false);
         const check={original:true,witnessed:true,sequence:first.seq};
@@ -1837,9 +1842,13 @@ test('Supabase migration, role boundaries, atomic check-in, aggregate and frozen
         await assert.rejects(decide({...check,witnessed:false}),/현장 검산/);
         await assert.rejects(decide({...check,original:false}),/현장 검산/);
         await assume('admin');
-        assert.equal((await rpc()).rows[4101].counts,null);
+        assert.deepEqual((await rpc()).rows[4101].counts,{...onsite,...sheet});
         assert.deepEqual((await rpc()).rows[4101].studio.soloCounts,{...onsite,...sheet});
-        await assert.rejects(decide(check),/위원장/);
+        await assert.rejects(submit(first.seq),/변경/);
+        await assert.rejects(decide({...check,witnessed:false}),/현장 검산/);
+        const edited=(await submit(corrected.seq)).rows[4101];
+        await assert.rejects(decide(check),/현장 검산/);
+        check.sequence=edited.seq;
         await assume('commission');
         await db.exec("set test.identity='first'");
         await decide(check);
@@ -1862,19 +1871,22 @@ test('Supabase migration, role boundaries, atomic check-in, aggregate and frozen
         await assert.rejects(document('certificate',paper),/다른 단말/);
         await assert.rejects(db.exec("update system_settings set vote_data=jsonb_set(vote_data,'{tallyConfirmations,4100,finalResults}','[]')"),/위원장/);
         paper.previous=issued.confirmedAt;
-        await assert.rejects(db.exec("update agendas set vote_snapshot=null,correction_reason='오류' where id=4101"),/위원장/);
+        await assert.rejects(db.exec("update agendas set vote_snapshot=null where id=4101"),/사유/);
         await assume('commission');
         await db.exec("set test.identity='first'");
         assert.equal((await document('certificate',paper)).finalResults[0].final.yes,48);
         await assert.rejects(db.exec("update agendas set vote_snapshot=null where id=4101"),/사유/);
+        await db.exec('reset test.identity');
+        await assume('admin');
         await db.exec("update agendas set vote_snapshot=null,correction_reason='다시 검산' where id=4101");
         const events=await rpc('history',{id:4101});
-        assert.deepEqual(events.map(e=>e.duty),['cancel','confirm','chair','chair']);
+        assert.deepEqual(events.map(e=>e.duty),['cancel','confirm','admin','chair','chair','admin']);
         assert.deepEqual(events[1].details.review,check);
         assert.equal(events[0].details.reason,'다시 검산');
-        assert.equal(events[0].actor,'first@example.com');
+        assert.equal(events[0].actor,'admin@example.com');
         assert.equal(events[1].actor,'first@example.com');
-        assert.equal(events[3].actor,'commission@example.com');
+        assert.equal(events[2].actor,'admin@example.com');
+        assert.equal(events[4].actor,'commission@example.com');
         await db.exec('reset test.identity');
         const fresh=(await rpc()).rows[4101];
         assert.equal(fresh.chairSubmitted,false);
@@ -1890,6 +1902,7 @@ test('Supabase migration, role boundaries, atomic check-in, aggregate and frozen
         assert.equal(dual.mode,'dual');
         assert.equal(dual.assignment.coChair,null);
         assert.equal(dual.rows[4101].chairSubmitted,false);
+        await assert.rejects(submit(),/입력 위원/);
         await assume('commission');
         await assert.rejects(submit(),/입력 위원/);
         await assert.rejects(decide(check),/검산/);

@@ -48,7 +48,7 @@ function Assignment({board,names,save,busy,directoryVersion,reloadDirectory}) {
                 <input type="radio" name="count-mode" checked={mode===key} onChange={()=>setMode(key)}/>{label}
             </label>)}
         </fieldset>
-        <p>{mode==='solo'?'위원장만 입력·확정하고, 주변 위원이 원본을 호명하고 화면과 대조합니다.':'두 위원이 제출한 표수가 일치해야 확정할 수 있습니다.'}</p>
+        <p>{mode==='solo'?'위원장과 관리자는 같은 집계표에 입력할 수 있습니다. 현장 위원과 원본을 대조한 뒤 확정하세요.':'두 위원이 제출한 표수가 일치해야 확정할 수 있습니다.'}</p>
         <div className="cs-directory" aria-busy={loading}>
             <div aria-live="polite">
             {loading ? <b>선관위 계정을 불러오는 중입니다.</b> :
@@ -153,7 +153,7 @@ function MeetingCountSheet({mid,onBoard,focusId,entryStatus}) {
         const a=row.agenda;
         if (busy || disconnected) return;
         if (row.frozen) {
-            const message=a.title+' 확정을 취소하면 '+(board.mode==='solo'?'위원장이':'두 위원이')+' 다시 입력해야 합니다.';
+            const message=a.title+' 확정을 취소하면 '+(board.mode==='solo'?'위원장 또는 관리자가':'두 위원이')+' 다시 입력해야 합니다.';
             if (!confirm(message+' 취소할까요?')) return;
             decision=cancelDecisionFields(a,board.mode);
         } else if (board.mode==='solo') {
