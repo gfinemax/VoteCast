@@ -1,4 +1,4 @@
-.cm-desk {display:flex;flex:1;flex-direction:column;min-height:0;--blue:#1457e6;color:#16243b;font-size:15px;font-variant-numeric:tabular-nums}
+.cm-desk {display:flex;flex:1;flex-direction:column;min-height:0;--blue:#1457e6;color:#16243b;font-size:var(--studio-body,15px);font-variant-numeric:tabular-nums}
 .cm-tabs,.cm-tabs button,.cm-bar,.cm-actions,.cm-row,.cm-btn,.cm-primary,.cm-option,.cm-group,.cm-fields,.cm-quantities,.cm-quantities label{display:flex;align-items:center;gap:10px}
 .cm-tabs{border-bottom:1px solid var(--line);padding:0 var(--space);gap:clamp(12px,2vw,40px);overflow-x:auto;flex:none}
 .cm-tabs button{padding:16px 8px;border-bottom:3px solid transparent;font-size:16px;font-weight:700;white-space:nowrap}
@@ -57,10 +57,10 @@
 .cm-bar{background:#f6f8fc;border-bottom:1px solid var(--line);padding:10px 22px;gap:18px;min-height:55px}
 .cm-bar,.cm-fields,.cm-actions,.cm-row,.cm-quantities{flex-wrap:wrap}
 .cm-bar button:first-of-type,.cm-actions button:first-of-type{margin-left:auto}
-.cm-primary,.cm-btn{justify-content:center;white-space:nowrap;border-radius:8px;padding:9px 14px;font-size:14px;font-weight:600}
+.cm-primary,.cm-btn{justify-content:center;white-space:nowrap;border-radius:8px;padding:9px 14px;font-size:var(--studio-control,14px);font-weight:600}
 .cm-primary{background:#1457e6;color:white}
 .cm-btn{border:1px solid #cad5e4;color:#19479d;background:white}
-.cm-desk h2,.cm-preview h2{font-size:20px;font-weight:700;margin-right:auto}
+.cm-desk h2,.cm-preview h2{font-size:var(--studio-heading,20px);font-weight:700;margin-right:auto}
 .cm-desk [role=alert],.cm-desk [role=status],.cm-preview [role=alert],.cm-help{padding:12px 16px;background:#fff4db;color:#863e09;line-height:1.55}
 .cm-desk [role=status]{background:#e7f8f1;color:#036747}
 .cm-desk .cm-warn{color:#a34b00}
@@ -222,20 +222,14 @@
 .cm-actions{position:sticky;bottom:0;padding:14px 0;background:white;border-top:1px solid var(--line);margin-bottom:0;z-index:3}
 .cm-empty{padding:40px;text-align:center;color:#52657e}
 .cm-desk .vc-inspector{padding:0;gap:16px}
-.cm-desk .vc-inspector h1{font-size:23px}
-.cm-desk .vc-inspector .vc-declaration{font-size:17px;color:#17253d;line-height:1.7}
 .cm-desk .vc-inspector section:last-child{display:flex;align-items:center;flex-wrap:wrap;gap:12px}
 .cm-desk .vc-inspector section:last-child>div{width:100%}
 .cm-desk .vc-inspector section:last-child>button{width:auto;margin-left:auto}
-.cm-desk .vc-inspector section:last-child label,.cm-desk .vc-inspector section:last-child button{font-size:15px}
 .cm-sheet input{max-width:80px;text-align:center;min-width:48px;font-weight:600}
 .cm-sheet .cm-quantities{margin:8px 0 12px;font-size:14px}
 .cm-sheet table{min-width:535px}
 .cm-sheet .overflow-x-auto{border:1px solid var(--line);border-radius:8px}
-.cm-sheet .cm-help,.vc-right .cm-sheet{font-size:13px}
-.vc-right .cm-sheet table{min-width:300px;table-layout:fixed;font-size:12px}
-.vc-right .cm-sheet th,.vc-right .cm-sheet td{padding:6px 1px}
-.vc-right .cm-sheet input{padding:6px 1px;min-width:0}
+.cm-sheet .cm-help{font-size:13px}
 .cm-sheet tbody tr:last-child{background:#f5f9ff;font-weight:700}
 .cm-fields{align-items:end}
 .cm-fields label{display:grid;gap:5px;font-size:13px}

@@ -291,7 +291,7 @@ export default function StudioPage() {
                 {status==='open' && voteData.meetingStartedAt?.[meeting.id] && <Elapsed start={voteData.meetingStartedAt[meeting.id]}/>}
             </div>
             <nav className="vc-row">
-                {admin && <button className="vc-small" onClick={toggleDesk}>{committeeView?'총회관리':'선관위 업무'}</button>}
+                {admin && <button className="vc-small vc-desk-switch" onClick={toggleDesk}>{committeeView?'총회관리':'선관위 업무'}</button>}
                 {!committee && <>
                 <Link className="vc-small" href="/checkin" target="_blank" title="안내데스크"><UserCheck size={16}/><span>안내데스크</span></Link>
                 <Link className="vc-small" href="/admin/members" target="_blank" title="조합원 관리"><Users size={16}/><span>조합원 관리</span></Link>

@@ -139,7 +139,7 @@ export default function Rundown({ meeting, rows, selected, work, live, connected
                     choose(row);
                 }}>
                     {open?<FolderOpen size={17}/>:<Folder size={17}/>}
-                    <span className="line-clamp-2">{item.title}</span>
+                    <span className="vc-agenda-title">{item.title}</span>
                     {item.vote_snapshot && <Check className="ml-auto text-emerald-600" size={15}/>}
                 </button>
                 <button className="p-1" aria-label={open?'안건 접기':'안건 펼치기'} onClick={()=>setExpanded({...expanded,[item.id]:!open})}>

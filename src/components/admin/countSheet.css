@@ -1,7 +1,7 @@
 .count-sheet {
     container-type: inline-size;
     color: #162942;
-    font-size: 14px;
+    font-size: var(--studio-body);
     line-height: 1.55;
     font-variant-numeric: tabular-nums;
     background: white;
@@ -11,12 +11,12 @@
     min-width: 0;
 }
 .cm-desk > .count-sheet {overflow: auto; flex: 1; border-radius: 0}
-.count-sheet h2 {font-size: 20px; font-weight: 800; margin-right: auto}
+.count-sheet h2 {font-size: var(--studio-heading); font-weight: 700; margin-right: auto}
 .count-sheet p {padding-block: 7px; color: #495e78}
 .count-sheet p[role=alert] {color: #9b3611; background: #fff2e5; padding: 10px}
 .count-sheet p[role=status] {color: #06634d; background: #e6fbf5; padding: 10px}
 .count-sheet button, .count-sheet select {
-    font-weight: 600; border-radius: 8px; padding: 8px 12px;
+    font-size: var(--studio-control); font-weight: 600; border-radius: 8px; padding: 8px 12px;
     border: 1px solid #cbd6e6; background: white; color: #164ca6;
 }
 .count-sheet button:disabled {opacity: .5; cursor: not-allowed}
@@ -38,7 +38,7 @@
 .cs-modes legend {font-weight: 700; margin-bottom: 4px}
 .cs-modes label, .cs-review label {display: flex; align-items: center; gap: 8px; cursor: pointer; padding: 8px 0}
 .cs-modes input, .cs-review input {width: 18px; height: 18px; accent-color: #1759cf; flex-shrink: 0}
-.cs-review {margin: auto; width: min(92vw, 500px); max-height: 90dvh; overflow: auto; color: #162942; background: white; padding: clamp(16px,3vw,26px); border: none; border-radius: 14px; font-size: 15px}
+.cs-review {margin: auto; width: min(92vw, 500px); max-height: 90dvh; overflow: auto; color: #162942; background: white; padding: clamp(16px,3vw,26px); border: none; border-radius: 14px; font-size: var(--studio-body)}
 .cs-review::backdrop {background: #0c213980}
 .cs-joint-review {width:min(94vw,720px)}
 .cs-joint-review table {min-width:440px}
@@ -47,17 +47,18 @@
 .cs-joint-written {background:#e7f0ff}
 .cs-joint-onsite {background:#e3f8f1}
 .cs-joint-total {border:1px solid #b8cae2}
-.cs-joint h4 {font-size:clamp(16px,2.4cqi,24px);font-weight:750}
+.cs-joint h4 {font-size:var(--studio-heading);font-weight:700}
 .cs-joint-head,.cs-joint-head>div,.cs-joint-head label {display:flex;align-items:center;flex-wrap:wrap;gap:6px}
 .cs-joint-head {justify-content:space-between;margin-bottom:5px}
-.cs-joint-head>div {padding:4px 6px;background:#ffffff80;border-radius:8px;font-size:clamp(13px,1.8cqi,17px)}
-.cs-joint table {table-layout:fixed;width:100%;text-align:center;font-size:clamp(14px,2.4cqi,23px);font-weight:650}
-.cs-joint thead,.cs-joint th small {font-size:clamp(12px,1.8cqi,16px);color:#455972}
+.cs-joint-head>div {padding:4px 6px;background:#ffffff80;border-radius:8px;font-size:var(--studio-control)}
+.cs-joint table {table-layout:fixed;width:100%;text-align:center;font-size:var(--studio-body);font-weight:600}
+.cs-joint thead,.cs-joint th small {font-size:var(--studio-control);color:#455972}
+.cs-joint th {font-weight:600}
 .cs-joint th:first-child {width:26%;text-align:left}
 .cs-joint th small {display:inline-block}
 .cs-joint td,.cs-joint th {padding:3px}
 .cs-joint tbody tr+tr {border-top:1px solid #1027481a}
-.count-sheet .cs-joint input:not([type=checkbox]) {background:#fff;border-radius:7px;border:1px solid #b3c6e1;text-align:center;width:100%;min-width:0;padding:4px 2px;font-size:inherit;font-weight:700;min-height:38px}
+.count-sheet .cs-joint input:not([type=checkbox]) {background:#fff;border-radius:7px;border:1px solid #b3c6e1;text-align:center;width:100%;min-width:0;padding:4px 2px;font-size:inherit;font-weight:600;min-height:38px}
 .count-sheet .cs-joint-head input:not([type=checkbox]) {width:3em;min-height:32px}
 .count-sheet .cs-joint input:focus {outline:3px solid #1859ea}
 .cs-joint-field {display:block;position:relative}
@@ -95,7 +96,7 @@
 .cs-toolbar .cs-issues[aria-pressed=true] {background:#943908; color:white; border-color:#943908}
 .cs-toolbar .cs-issues:disabled {color:#566881; background:transparent; border-color:#ccd7e7; opacity:1}
 .cs-guide {margin-top:2px}
-.cs-guide summary {width:fit-content; cursor:pointer; color:#214e91; font-weight:650; padding:10px 6px; border-radius:6px}
+.cs-guide summary {width:fit-content; cursor:pointer; color:#214e91; font-weight:600; padding:10px 6px; border-radius:6px}
 .cs-guide summary:focus-visible {outline:2px solid #2465e7; outline-offset:1px}
 .cs-guide-body {display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,310px),1fr)); gap:18px 24px; padding:16px 18px; background:#f6f9fe; border-radius:8px; margin-bottom:12px}
 @container (min-width:1020px) {
@@ -116,39 +117,38 @@
 .cs-list-head,.cs-find,.cs-progress,.cs-agenda strong,.cs-attendance,.cs-top,.cs-subtotal,.cs-warning,.cs-state,.cs-sum {display:flex;align-items:center;gap:8px}
 .cs-list-head,.cs-find {padding:0 7px 12px}
 .cs-opening {padding:0 7px 10px;font-size:14px;font-weight:600;word-break:keep-all}
-.cs-list-head h2 {font-size:clamp(19px,1.85cqi,25px)}
 .cs-list-head button {display:none}
 .cs-list-head b,.cs-sum strong b {color:#1253db}
 .cs-find label {position:relative;flex:1;min-width:0}
 .cs-find svg {position:absolute;left:10px;top:50%;transform:translateY(-50%);color:#55657b}
-.count-sheet .cs-find input[type=search],.cs-find select {width:100%;height:42px;border:1px solid #b9c9de;background:white;border-radius:8px;padding:6px 8px 6px 34px;font-size:15px}
-.cs-find select {width:36%;font-size:13px;padding:4px;color:#364c67}
+.count-sheet .cs-find input[type=search],.cs-find select {width:100%;height:42px;border:1px solid #b9c9de;background:white;border-radius:8px;padding:6px 8px 6px 34px;font-size:var(--studio-body)}
+.cs-find select {width:36%;font-size:var(--studio-control);padding:4px;color:#364c67}
 .cs-agendas {overflow:auto;min-height:0;scrollbar-width:thin;padding-bottom:8px}
 .count-sheet .cs-agenda {position:relative;display:block;text-align:left;width:100%;color:inherit;padding:clamp(10px,1.05cqi,16px) 26px clamp(10px,1.05cqi,16px) 13px;border:0;border-bottom:1px solid #e1e8f0;border-radius:0}
-.cs-agenda strong {font-size:clamp(15px,1.47cqi,21px);font-weight:750}
+.cs-agenda strong {font-size:var(--studio-body);font-weight:600}
 .cs-agenda > svg {position:absolute;right:6px;top:26px}
 .cs-agenda[aria-current] {background:#e7f0ff;box-shadow:inset 5px 0 #1557e9;border-radius:7px}
 .cs-agenda[aria-current] > svg {color:#1253db}
 .cs-agenda:focus-visible {outline-offset:-3px}
-.cs-progress {color:#586780;font-size:clamp(13px,1.25cqi,17px);margin-top:5px;gap:6px}
+.cs-progress {color:#586780;font-size:var(--studio-control);margin-top:5px;gap:6px}
 .cs-good {color:#047040}
 .cs-warn,.cs-warning {font-weight:700;color:#994300}
 .cs-result {margin-top:9px;margin-right:-12px;display:grid;grid-template-columns:repeat(3,1fr);padding:9px 0;background:#eaf9f4;border-radius:9px;text-align:center}
 .cs-result > span+span {border-left:1px solid #bed4d3}
-.cs-result b {display:block;font-size:clamp(22px,2.6cqi,36px);line-height:1.25}
+.cs-result b {display:block;font-size:var(--studio-heading);font-weight:600;line-height:1.25}
 .cs-result > span:first-child b {color:#1155dd}
 .cs-result > span:last-child b {color:#45546a}
 .cs-editor {overflow:auto;padding:0 clamp(14px,1.55cqi,26px);container-type:inline-size}
 .cs-top {border-bottom:1px solid #dce4ef;padding:6px 0;flex-wrap:wrap;gap:0 12px}
 .cs-attendance {display:contents}
-.cs-roster,.cs-targets {display:flex;flex-wrap:wrap;gap:4px 16px;align-items:center;font-size:clamp(14px,1.85cqi,17px)}
+.cs-roster,.cs-targets {display:flex;flex-wrap:wrap;gap:4px 16px;align-items:center;font-size:var(--studio-body)}
 .cs-roster span {font-weight:600;color:#425775}
 .cs-targets {order:1;width:100%;padding:3px 0 4px}
 .cs-targets strong {display:inline-block}
 .cs-top :is(.cs-management,.cs-guide)[open],.cs-delta {order:2}
 .cs-top > details {font-weight:500}
 .cs-management {margin-left:auto}
-.cs-management summary,.cs-guide summary {cursor:pointer;color:#334c72;font-weight:650;padding:9px 2px}
+.cs-management summary,.cs-guide summary {cursor:pointer;color:#334c72;font-size:var(--studio-control);font-weight:600;padding:9px 2px}
 .cs-management[open],.cs-guide[open],.cs-delta {flex:1 0 100%;min-width:0}
 .cs-management[open] summary,.cs-guide[open] summary {margin-left:auto;width:fit-content}
 .cs-toolbar {background:#f4f8fc;border-radius:8px;padding:12px;gap:8px 14px;margin-bottom:6px}
@@ -157,11 +157,11 @@
 .cs-toolbar .cs-assign summary {margin:0}
 .cs-row {display:grid;grid-template-columns:minmax(0,1fr);gap:clamp(12px,2cqi,16px);padding:14px 0;outline:none}
 .cs-heading {display:grid;gap:4px}
-.cs-heading h3 {font-weight:800;font-size:clamp(21px,3.65cqi,34px);line-height:1.3}
-.cs-heading small,.cs-sum small {color:#52647f;font-size:clamp(14px,2cqi,18px)}
+.cs-heading h3 {font-weight:600;font-size:var(--studio-agenda-title);line-height:1.375}
+.cs-heading small,.cs-sum small {color:#52647f;font-size:var(--studio-control)}
 .count-sheet .cs-lock[role=status] {
     display:flex;align-items:center;gap:9px;padding:10px 13px;border-radius:9px;
-    background:#eaf8f0;color:#096245;font-size:clamp(14px,1.8cqi,17px);
+    background:#eaf8f0;color:#096245;font-size:var(--studio-body);
 }
 .cs-lock svg {flex:none}
 .cs-lock strong {margin-right:9px}
@@ -172,34 +172,33 @@
 .cs-written {background:#e5f0ff;color:#124ec6}
 .cs-onsite {background:#e7f9f2;color:#056340}
 .cs-regular {display:contents}
-.cs-subtotal {gap:6px 12px;flex-wrap:wrap;font-size:clamp(16px,2.45cqi,23px)}
-.cs-subtotal strong {font-size:1.17em;font-weight:800}
-.cs-subtotal span {display:inline-flex;align-items:center;gap:4px;color:#9a4300;font-weight:700;font-size:.82em}
+.cs-subtotal {gap:6px 12px;flex-wrap:wrap;font-size:var(--studio-body)}
+.cs-subtotal strong {font-size:var(--studio-heading);font-weight:700}
+.cs-subtotal span {display:inline-flex;align-items:center;gap:4px;color:#9a4300;font-weight:700;font-size:var(--studio-control)}
 .cs-subtotal [data-match=true] {color:#036239;background:#c7f2dc;padding:3px 8px;border-radius:6px}
 .cs-numbers {display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:clamp(7px,1.5cqi,18px)}
-.cs-numbers label,.cs-balance {display:grid;grid-template-rows:auto 1fr;text-align:center;gap:6px;min-width:0;font-weight:650;font-size:clamp(14px,2.1cqi,19px);color:#273953}
+.cs-numbers label,.cs-balance {display:grid;grid-template-rows:auto 1fr;text-align:center;gap:6px;min-width:0;font-weight:600;font-size:var(--studio-body);color:#273953}
 .cs-auto {display:inline-block;color:#1e5090;border-radius:4px;font-size:11px;font-weight:600;margin-left:3px}
-.cs-numbers b,.cs-numbers output,.count-sheet .cs-numbers input:not([type=checkbox]) {display:grid;place-items:center;width:100%;min-width:0;border:1px solid #b9c8dd;background:white;border-radius:9px;color:#13243e;text-align:center;font-size:clamp(21px,3.9cqi,40px);font-weight:750;min-height:clamp(48px,8cqi,80px);padding:4px 2px;line-height:1.2}
+.cs-numbers b,.cs-numbers output,.count-sheet .cs-numbers input:not([type=checkbox]) {display:grid;place-items:center;width:100%;min-width:0;border:1px solid #b9c8dd;background:white;border-radius:9px;color:#13243e;text-align:center;font-size:var(--studio-body);font-weight:600;min-height:clamp(48px,8cqi,80px);padding:4px 2px;line-height:1.2}
 .cs-numbers b,.cs-numbers output {background:#ffffffb5;border-color:transparent}
 .count-sheet .cs-numbers input:focus {outline:3px solid #1859ea;outline-offset:0}
 .cs-four {grid-row:2;grid-column:1/-1;align-items:end;grid-template-columns:repeat(3,minmax(0,1fr)) minmax(0,1.15fr)}
 .cs-breakdown {grid-area:1/2;display:flex;align-items:center;justify-content:flex-end;gap:6px}
-small.cs-breakdown {font-size:clamp(13px,1.8cqi,16px);font-weight:600}
-.cs-breakdown button {padding:4px;font-size:clamp(13px,1.95cqi,18px);color:#144fc7;background:transparent;border:0}
+small.cs-breakdown {font-size:var(--studio-control);font-weight:600}
+.cs-breakdown button {padding:4px;font-size:var(--studio-control);color:#144fc7;background:transparent;border:0}
 .cs-breakdown .cs-numbers {grid-template-columns:auto}
 .cs-breakdown label {display:flex;align-items:center}
-.count-sheet .cs-breakdown input:not([type=checkbox]) {width:66px;font-size:20px;min-height:40px}
+.count-sheet .cs-breakdown input:not([type=checkbox]) {width:66px;min-height:40px}
 .cs-art {display:none}
-.cs-warning {grid-column:1/-1;font-size:clamp(14px,2.2cqi,20px)}
+.cs-warning {grid-column:1/-1;font-size:var(--studio-body)}
 .cs-warning svg {flex:none}
-.cs-sum {flex-wrap:wrap;gap:6px clamp(10px,2cqi,22px);font-size:clamp(15px,2.1cqi,20px);padding-block:14px;border-block:1px solid #d4dfed}
-.cs-sum strong b {font-size:1.4em}
+.cs-sum {flex-wrap:wrap;gap:6px clamp(10px,2cqi,22px);font-size:var(--studio-body);padding-block:14px;border-block:1px solid #d4dfed}
+.cs-sum strong b {font-size:var(--studio-heading);font-weight:600}
 .cs-sum strong {padding-right:16px;border-right:1px solid #cbd5e1}
-.cs-sum small {font-size:14px}
 .cs-state {flex-wrap:wrap;color:#53637c;gap:7px}
 .cs-state b {margin-right:auto;font-size:14px}
-.cs-state button {display:inline-flex;align-items:center;justify-content:center;gap:5px;min-height:44px;font-size:clamp(15px,2cqi,18px);padding:9px clamp(10px,1.9cqi,22px)}
-.cs-state .cs-link {padding:5px;font-size:14px}
+.cs-state button {display:inline-flex;align-items:center;justify-content:center;gap:5px;min-height:44px;padding:9px clamp(10px,1.9cqi,22px)}
+.cs-state .cs-link {padding:5px}
 .cs-state button:disabled {background:#e5e9f0;color:#68748a;border-color:transparent;opacity:1}
 .cs-state .cs-review {color:#162942}
 .cs-state .cs-review .cs-line {justify-content:flex-end}
@@ -209,7 +208,6 @@ small.cs-breakdown {font-size:clamp(13px,1.8cqi,16px);font-weight:600}
     .cs-art {display:block;position:absolute;right:0;bottom:0;width:36%;max-height:98%;object-fit:contain;object-position:right bottom;pointer-events:none}
 }
 @media (max-height:920px) {
-    .cs-heading h3 {font-size:clamp(21px,3.65cqi,30px)}
     .cs-numbers b,.cs-numbers output,.count-sheet .cs-numbers input:not([type=checkbox]) {min-height:clamp(44px,8cqi,64px)}
     .cs-sum {padding-block:10px}
     .cs-row {gap:12px}
@@ -223,7 +221,7 @@ small.cs-breakdown {font-size:clamp(13px,1.8cqi,16px);font-weight:600}
     .cs-workspace {grid-template-columns:minmax(0,1fr);grid-template-rows:auto minmax(0,1fr)}
     .cs-sidebar {padding:8px;border:0;border-bottom:1px solid #d4dfed}
     .cs-list-head {padding:0 2px}
-    .cs-list-head button {display:block;padding:6px;font-size:13px}
+    .cs-list-head button {display:block;padding:6px}
     .cs-sidebar[data-open=false] :is(.cs-opening,.cs-find,.cs-agendas) {display:none}
     .cs-find {padding:6px 3px}
     .cs-agendas {max-height:clamp(90px,22dvh,200px)}
@@ -237,15 +235,13 @@ small.cs-breakdown {font-size:clamp(13px,1.8cqi,16px);font-weight:600}
     .count-sheet .cs-lock[role=status] {padding:7px 9px;gap:6px}
     .cs-lock strong {display:block;margin:0 0 3px}
     .cs-top {gap:0 8px}
-    .cs-heading h3 {font-size:20px}
-    .cs-roster,.cs-targets {font-size:13px;column-gap:10px}
+    .cs-roster,.cs-targets {column-gap:10px}
     .cs-numbers {gap:5px}
-    .cs-numbers label,.cs-balance {font-size:13px}
     .cs-auto {margin-left:2px}
     .cs-written,.cs-onsite {display:flex;flex-direction:column;align-items:stretch;padding:11px;gap:8px}
     .cs-breakdown {order:3}
     .cs-subtotal {gap:6px}
     .cs-four {grid-template-columns:repeat(2,minmax(0,1fr))}
-    .cs-state button {padding:7px;font-size:14px}
+    .cs-state button {padding:7px}
     .cs-sum strong {width:100%;border:0}
 }

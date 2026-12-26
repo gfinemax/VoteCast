@@ -26,6 +26,15 @@ body {
   font-family: Arial, Helvetica, sans-serif;
 }
 
+.vc-studio, .count-sheet {
+  font-family: Pretendard, "Noto Sans KR", "Apple SD Gothic Neo", "Malgun Gothic", Arial, sans-serif;
+  letter-spacing: -.012em;
+  --studio-body: 15px;
+  --studio-control: 14px;
+  --studio-heading: 20px;
+  --studio-agenda-title: 23px;
+}
+
 /* Custom Background Patterns */
 .bg-grid-pattern {
   background-image: linear-gradient(rgba(255, 255, 255, 0.05) 1px, transparent 1px),
