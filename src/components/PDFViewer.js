@@ -1,14 +1,15 @@
 'use client';
 
-import { useEffect, useMemo, useReducer, useRef, useState } from 'react';
+import { useEffect, useReducer, useRef, useState } from 'react';
 import { pdfErrorMessage } from '@/lib/pdfErrors';
+import { isUploadedDeck, sharePdfTask } from '../lib/pdfTasks';
 
 let pdfjsPromise = null;
 let pdfSourceCacheDbPromise = null;
 const pdfDocumentCache = new Map();
 const renderedPageCache = new Map();
 const renderingPages = new Map();
-const pendingPdfSourceFetches = new Map();
+const activeSources = new Map();
 const MAX_RENDERED_PAGE_CACHE = 24;
 const MAX_RENDERED_PIXELS = 32 * 1024 * 1024;
 const PDF_SOURCE_CACHE_DB = 'votecast-pdf-source-cache';
@@ -46,7 +47,7 @@ function canUsePersistentPdfCache(url) {
     try { if (!window.indexedDB) return false; }
     catch { return false; }
     // Authenticated projector documents must not survive sign-out in IndexedDB.
-    if (String(url).startsWith('/projector/')) return false;
+    if (new URL(url, window.location.href).pathname.startsWith('/projector/')) return false;
     return !String(url).startsWith('blob:') && !String(url).startsWith('data:');
 }
 
@@ -164,60 +165,66 @@ async function fetchPdfSourceBlob(url, reload) {
     };
 }
 
-async function getCachedPdfObjectUrl(url, cacheVersion = '', reload = false) {
-    if (!canUsePersistentPdfCache(url)) {
-        return { objectUrl: url, shouldRevoke: false };
-    }
+async function saveSource(db, key, url, blob, sourceSignature) {
+    const now = Date.now();
+    const saved = await writePdfSourceRecord(db, {
+        key, sourceUrl: url, sourceSignature, blob, size: blob.size,
+        createdAt: now, lastAccessedAt: now
+    });
+    if (saved) await trimPdfSourceCache(db, key);
+}
 
-    const cacheKey = getPersistentPdfCacheKey(url, cacheVersion);
+async function resolveSource(url, cacheVersion, reload) {
+    if (!canUsePersistentPdfCache(url)) return { url };
+    const key = getPersistentPdfCacheKey(url, cacheVersion);
     const db = await openPdfSourceCacheDb().catch(() => null);
-    if (!db) return { objectUrl: url, shouldRevoke: false };
+    if (!db) return { url };
 
-    const cachedRecord = !reload && await readPdfSourceRecord(db, cacheKey).catch(() => null);
-    if (cachedRecord?.blob) {
-        const remoteSignature = await getRemotePdfSourceSignature(url);
-        const cachedSignature = cachedRecord.sourceSignature || null;
-        const canUseCachedRecord = !remoteSignature || (cachedSignature && remoteSignature === cachedSignature);
-
-        if (canUseCachedRecord) {
-            writePdfSourceRecord(db, {
-                ...cachedRecord,
-                lastAccessedAt: Date.now()
-            }).catch(() => {});
-
-            return {
-                objectUrl: URL.createObjectURL(cachedRecord.blob),
-                shouldRevoke: true
-            };
+    const uploaded = !reload && isUploadedDeck(url);
+    if (uploaded && pdfDocumentCache.has(url)) return { url };
+    const record = !reload && await readPdfSourceRecord(db, key).catch(() => null);
+    if (record?.blob) {
+        const signature = uploaded ? null : await getRemotePdfSourceSignature(url);
+        if (!signature || signature === record.sourceSignature) {
+            writePdfSourceRecord(db, { ...record, lastAccessedAt: Date.now() }).catch(() => {});
+            return { url: URL.createObjectURL(record.blob), revoke: true, cacheUrl: uploaded ? url : null };
         }
     }
 
-    let fetchPromise = pendingPdfSourceFetches.get(cacheKey);
-    if (!fetchPromise) {
-        fetchPromise = fetchPdfSourceBlob(url, reload)
-            .then(async ({ blob, sourceSignature }) => {
-                await writePdfSourceRecord(db, {
-                    key: cacheKey,
-                    sourceUrl: url,
-                    sourceSignature,
-                    blob,
-                    size: blob.size,
-                    createdAt: Date.now(),
-                    lastAccessedAt: Date.now()
-                }).catch(() => false);
-                await trimPdfSourceCache(db, cacheKey).catch(() => {});
-                return blob;
-            })
-            .finally(() => {
-                pendingPdfSourceFetches.delete(cacheKey);
-            });
-        pendingPdfSourceFetches.set(cacheKey, fetchPromise);
+    if (uploaded) {
+        // Let PDF.js stream and range-load the original file. Persist the
+        // worker's bytes after parsing without a second network download.
+        return { url, persist: async doc => {
+            const bytes = await doc.getData();
+            await saveSource(db, key, url, new Blob([bytes], { type: 'application/pdf' }), null);
+        }};
     }
+    const { blob, sourceSignature } = await fetchPdfSourceBlob(url, reload);
+    saveSource(db, key, url, blob, sourceSignature).catch(() => {});
+    return { url: URL.createObjectURL(blob), revoke: true };
+}
 
-    const blob = await fetchPromise;
+function acquireSource(url, version, attempt) {
+    const key = JSON.stringify([url, version, attempt]);
+    let entry = activeSources.get(key);
+    if (!entry) {
+        entry = { readers: 0, promise: resolveSource(url, version, attempt > 0) };
+        activeSources.set(key, entry);
+    }
+    entry.readers++;
     return {
-        objectUrl: URL.createObjectURL(blob),
-        shouldRevoke: true
+        promise: entry.promise,
+        release() {
+            if (--entry.readers) return;
+            // React Strict Mode and switches between monitors can remount immediately.
+            queueMicrotask(() => {
+                if (entry.readers || activeSources.get(key) !== entry) return;
+                activeSources.delete(key);
+                entry.promise.then(source => {
+                    if (source.revoke) URL.revokeObjectURL(source.url);
+                }).catch(() => {});
+            });
+        }
     };
 }
 
@@ -232,19 +239,24 @@ function loadPdfjs() {
     return pdfjsPromise;
 }
 
-function getPdfDocument(url) {
+function getPdfDocument(url, persist, key = url) {
     if (!url) return null;
 
-    let documentPromise = pdfDocumentCache.get(url);
+    let documentPromise = pdfDocumentCache.get(key);
+    if (documentPromise) {
+        pdfDocumentCache.delete(key);
+        pdfDocumentCache.set(key, documentPromise);
+    }
     if (!documentPromise) {
         documentPromise = loadPdfjs().then((pdfjs) => pdfjs.getDocument({
             url,
             disableAutoFetch: false,
             disableStream: false
         }).promise);
-        pdfDocumentCache.set(url, documentPromise);
+        if (persist) documentPromise.then(persist).catch(() => {});
+        pdfDocumentCache.set(key, documentPromise);
         documentPromise.catch(() => {
-            if (pdfDocumentCache.get(url) === documentPromise) pdfDocumentCache.delete(url);
+            if (pdfDocumentCache.get(key) === documentPromise) pdfDocumentCache.delete(key);
         });
         while (pdfDocumentCache.size > 8) {
             const oldest = pdfDocumentCache.keys().next().value;
@@ -296,7 +308,9 @@ function trimRenderedPageCache() {
 function getFittedViewport(page, width, height) {
     const baseViewport = page.getViewport({ scale: 1 });
     const cssScale = Math.min(width / baseViewport.width, height / baseViewport.height);
-    const pixelRatio = Math.min(window.devicePixelRatio || 1, 2);
+    // Keep a high-DPI projector frame within a 4K canvas budget.
+    const pixels = baseViewport.width * baseViewport.height * cssScale * cssScale;
+    const pixelRatio = Math.min(window.devicePixelRatio || 1, 2, Math.sqrt(3840 * 2160 / pixels));
     const scale = Math.max(0.1, cssScale * pixelRatio);
 
     return {
@@ -305,10 +319,14 @@ function getFittedViewport(page, width, height) {
     };
 }
 
-async function renderPageToCache(url, pageNumber, width, height) {
-    const pdfDocument = await getPdfDocument(url);
+async function renderPageToCache(source, pageNumber, width, height, signal) {
+    signal.throwIfAborted();
+    const { url, persist } = source;
+    const key = source.cacheUrl || url;
+    const pdfDocument = await getPdfDocument(url, persist, key);
+    signal.throwIfAborted();
     const safePageNumber = Math.min(normalizePageNumber(pageNumber), pdfDocument.numPages);
-    const cacheKey = getCacheKey(url, safePageNumber, width, height);
+    const cacheKey = getCacheKey(key, safePageNumber, width, height);
     const cached = renderedPageCache.get(cacheKey);
 
     if (cached) {
@@ -316,15 +334,13 @@ async function renderPageToCache(url, pageNumber, width, height) {
         renderedPageCache.set(cacheKey, cached);
         return cached;
     }
-    if (!renderingPages.has(cacheKey)) {
-        renderingPages.set(cacheKey, renderPage(pdfDocument, safePageNumber, width, height, cacheKey)
-            .finally(() => renderingPages.delete(cacheKey)));
-    }
-    return renderingPages.get(cacheKey);
+    return sharePdfTask(renderingPages, cacheKey, taskSignal =>
+        renderPage(pdfDocument, safePageNumber, width, height, cacheKey, taskSignal), signal);
 }
 
-async function renderPage(pdfDocument, safePageNumber, width, height, cacheKey) {
+async function renderPage(pdfDocument, safePageNumber, width, height, cacheKey, signal) {
     const page = await pdfDocument.getPage(safePageNumber);
+    signal.throwIfAborted();
     const { viewport, pixelRatio } = getFittedViewport(page, width, height);
     const canvas = document.createElement('canvas');
     const context = canvas.getContext('2d', { alpha: false });
@@ -332,10 +348,15 @@ async function renderPage(pdfDocument, safePageNumber, width, height, cacheKey) 
     canvas.width = Math.floor(viewport.width);
     canvas.height = Math.floor(viewport.height);
 
-    await page.render({
-        canvasContext: context,
-        viewport
-    }).promise;
+    const task = page.render({ canvasContext: context, viewport });
+    const cancel = () => task.cancel();
+    signal.addEventListener('abort', cancel, { once: true });
+    try {
+        await task.promise;
+        signal.throwIfAborted();
+    } finally {
+        signal.removeEventListener('abort', cancel);
+    }
 
     const renderedPage = {
         numPages: pdfDocument.numPages,
@@ -355,8 +376,8 @@ async function renderPage(pdfDocument, safePageNumber, width, height, cacheKey) 
 function paintRenderedPage(targetCanvas, renderedPage) {
     const context = targetCanvas.getContext('2d', { alpha: false });
 
-    targetCanvas.width = renderedPage.width;
-    targetCanvas.height = renderedPage.height;
+    if (targetCanvas.width !== renderedPage.width) targetCanvas.width = renderedPage.width;
+    if (targetCanvas.height !== renderedPage.height) targetCanvas.height = renderedPage.height;
     targetCanvas.style.width = `${renderedPage.cssWidth}px`;
     targetCanvas.style.height = `${renderedPage.cssHeight}px`;
     context.drawImage(renderedPage.canvas, 0, 0);
@@ -366,37 +387,20 @@ export default function PDFViewer({ url, pageNumber, preloadPages = [], classNam
     const [attempt, retry] = useReducer(value => value + 1, 0);
     const containerRef = useRef(null);
     const canvasRef = useRef(null);
-    const renderTokenRef = useRef(0);
-    const hasPaintedRef = useRef(false);
     const [containerSize, setContainerSize] = useState({ width: 0, height: 0 });
     const targetPage = normalizePageNumber(pageNumber);
-    const pdfSourceKey = useMemo(() => getPersistentPdfCacheKey(url, cacheVersion) + '|try:' + attempt, [cacheVersion, url, attempt]);
-    const sourceKey = url ? `${pdfSourceKey}|${targetPage}` : '';
-    const [resolvedSourceState, setResolvedSourceState] = useState({
-        key: '',
-        url: null,
-        hasError: false
-    });
-    const [statusState, setStatusState] = useState({
-        key: sourceKey,
-        value: url ? 'loading' : 'empty'
-    });
-    const resolvedUrl = url
-        && resolvedSourceState.key === pdfSourceKey
-        && !resolvedSourceState.hasError
-        ? resolvedSourceState.url
-        : null;
-    const effectiveStatus = !url
-        ? 'empty'
-        : resolvedSourceState.key !== pdfSourceKey || !resolvedUrl
-            ? (resolvedSourceState.key === pdfSourceKey && resolvedSourceState.hasError ? 'error' : 'loading')
-            : (statusState.key === sourceKey ? statusState.value : 'loading');
-    const normalizedPreloadPages = useMemo(() => {
-        const pages = new Set(preloadPages.map(normalizePageNumber));
-        pages.delete(targetPage);
-        return Array.from(pages).slice(0, 8);
-    }, [preloadPages, targetPage]);
-    const message = resolvedSourceState.hasError ? resolvedSourceState.message : statusState.message;
+    const pdfSourceKey = JSON.stringify([url, cacheVersion, attempt]);
+    const sourceKey = pdfSourceKey + '|' + targetPage;
+    const [resolved, setResolved] = useState(null);
+    const [status, setStatus] = useState(null);
+    const source = resolved?.key === pdfSourceKey ? resolved.source : null;
+    const effectiveStatus = !url ? 'empty'
+        : resolved?.key === pdfSourceKey && !source ? 'error'
+        : status?.key === sourceKey && status.source === source ? status.value : 'loading';
+    const preloadKey = [...new Set(preloadPages.map(normalizePageNumber))]
+        .filter(page => page !== targetPage).slice(0, 2).join(',');
+
+    const message = source ? status?.message : resolved?.message;
 
     useEffect(() => {
         if (effectiveStatus !== 'error') return;
@@ -405,9 +409,9 @@ export default function PDFViewer({ url, pageNumber, preloadPages = [], classNam
     }, [effectiveStatus, retry]);
 
     useEffect(() => {
-        if (effectiveStatus === 'error') onPageCount?.(resolvedUrl ? statusState.count || 0 : 0, message, retry);
+        if (effectiveStatus === 'error') onPageCount?.(source ? status?.count || 0 : 0, message, retry);
         else if (effectiveStatus === 'loading') onPageCount?.(0);
-    }, [effectiveStatus, message, resolvedUrl, statusState.count, onPageCount, retry]);
+    }, [effectiveStatus, message, source, status?.count, onPageCount, retry]);
 
     useEffect(() => {
         const element = containerRef.current;
@@ -415,141 +419,88 @@ export default function PDFViewer({ url, pageNumber, preloadPages = [], classNam
 
         const updateSize = () => {
             const rect = element.getBoundingClientRect();
-            setContainerSize({
-                width: Math.max(1, Math.floor(rect.width)),
-                height: Math.max(1, Math.floor(rect.height))
-            });
+            const width = Math.max(1, Math.floor(rect.width));
+            const height = Math.max(1, Math.floor(rect.height));
+            setContainerSize(old => old.width === width && old.height === height ? old : { width, height });
         };
 
         updateSize();
-
-        const resizeObserver = new ResizeObserver(updateSize);
+        let timer;
+        const resizeObserver = new ResizeObserver(() => {
+            clearTimeout(timer);
+            timer = setTimeout(updateSize, 100);
+        });
         resizeObserver.observe(element);
-
-        return () => resizeObserver.disconnect();
+        return () => {
+            clearTimeout(timer);
+            resizeObserver.disconnect();
+        };
     }, []);
 
     useEffect(() => {
-        let isActive = true;
-
-        if (!url) {
-            hasPaintedRef.current = false;
-            Promise.resolve().then(() => {
-                if (isActive) {
-                    setResolvedSourceState({
-                        key: '',
-                        url: null,
-                        hasError: false
-                    });
-                }
-            });
-            return () => {
-                isActive = false;
-            };
-        }
-
-        let objectUrlToRevoke = null;
-        hasPaintedRef.current = false;
-
-        getCachedPdfObjectUrl(url, cacheVersion, attempt > 0)
-            .then(({ objectUrl, shouldRevoke }) => {
-                if (!isActive) {
-                    if (shouldRevoke) URL.revokeObjectURL(objectUrl);
-                    return;
-                }
-
-                objectUrlToRevoke = shouldRevoke ? objectUrl : null;
-                setResolvedSourceState({
-                    key: pdfSourceKey,
-                    url: objectUrl,
-                    hasError: false
-                });
-            })
-            .catch((error) => {
-                if (!isActive) return;
-                setResolvedSourceState({
-                    key: pdfSourceKey,
-                    url: null,
-                    message: pdfErrorMessage(error, navigator.onLine),
-                    hasError: true
-                });
-            });
-
+        if (!url) return;
+        let active = true;
+        loadPdfjs().catch(() => {});
+        const handle = acquireSource(url, cacheVersion, attempt);
+        handle.promise.then(source => {
+            if (active) setResolved({ key: pdfSourceKey, source });
+        }).catch(error => {
+            if (active) setResolved({ key: pdfSourceKey, source: null, message: pdfErrorMessage(error, navigator.onLine) });
+        });
         return () => {
-            isActive = false;
-            if (objectUrlToRevoke) {
-                URL.revokeObjectURL(objectUrlToRevoke);
-            }
+            active = false;
+            handle.release();
         };
     }, [cacheVersion, pdfSourceKey, url, attempt]);
 
     useEffect(() => {
-        if (!resolvedUrl) {
-            return undefined;
-        }
+        const { width, height } = containerSize;
+        if (!source || !width || !height) return;
+        const controller = new AbortController();
+        const { signal } = controller;
+        let cancelIdle;
+        const render = page => renderPageToCache(source, page, width, height, signal);
+        const renderWithRetry = (attempt = 0) => render(targetPage).catch(error => {
+            if (attempt >= 2 || signal.aborted) throw error;
+            return new Promise(resolve => setTimeout(resolve, 250 * (attempt + 1)))
+                .then(() => renderWithRetry(attempt + 1));
+        });
 
-        if (!containerSize.width || !containerSize.height) return undefined;
+        renderWithRetry().then(rendered => {
+            if (signal.aborted || !canvasRef.current) return;
+            // Never paint a fallback page when the requested page no longer exists.
+            if (targetPage > rendered.numPages) {
+                setStatus({source,key:sourceKey,value:'error',count:rendered.numPages,
+                    message:'전체 '+rendered.numPages+'쪽입니다. 지정한 페이지를 확인하세요.'});
+                return;
+            }
+            paintRenderedPage(canvasRef.current, rendered);
+            onPageCount?.(rendered.numPages);
+            setStatus({ key: sourceKey, source, value: 'ready' });
 
-        const renderToken = renderTokenRef.current + 1;
-        renderTokenRef.current = renderToken;
-
-        const shouldShowLoading = !hasPaintedRef.current;
-        if (shouldShowLoading) {
-            Promise.resolve().then(() => {
-                if (renderTokenRef.current === renderToken) {
-                    setStatusState({
-                        key: sourceKey,
-                        value: 'loading'
-                    });
+            const queue = preloadKey.split(',').map(Number).filter(n => n > 0 && n <= rendered.numPages);
+            function scheduleNext() {
+                if (!queue.length || signal.aborted) return;
+                const run = () => render(queue.shift()).catch(() => {}).then(scheduleNext);
+                if (window.requestIdleCallback) {
+                    const id = window.requestIdleCallback(run);
+                    cancelIdle = () => window.cancelIdleCallback(id);
+                } else {
+                    const id = setTimeout(run, 100);
+                    cancelIdle = () => clearTimeout(id);
                 }
-            });
-        }
+            }
+            scheduleNext();
+        }).catch(error => {
+            if (signal.aborted) return;
+            setStatus({ key: sourceKey, source, value: 'error', message: pdfErrorMessage(error, navigator.onLine) });
+        });
 
-        const renderWithRetry = (attempt = 0) => renderPageToCache(resolvedUrl, targetPage, containerSize.width, containerSize.height)
-            .catch((error) => {
-                if (attempt >= 2 || renderTokenRef.current !== renderToken) throw error;
-                return new Promise((resolve) => {
-                    window.setTimeout(resolve, 250 * (attempt + 1));
-                }).then(() => renderWithRetry(attempt + 1));
-            });
-
-        renderWithRetry()
-            .then((renderedPage) => {
-                if (renderTokenRef.current !== renderToken || !canvasRef.current) return;
-
-                // Never paint a fallback page when the requested page no longer exists.
-                if (targetPage > renderedPage.numPages) {
-                    setStatusState({key:sourceKey,value:'error',count:renderedPage.numPages,
-                        message:'전체 '+renderedPage.numPages+'쪽입니다. 지정한 페이지를 확인하세요.'});
-                    return;
-                }
-                paintRenderedPage(canvasRef.current, renderedPage);
-                onPageCount?.(renderedPage.numPages);
-                hasPaintedRef.current = true;
-                setStatusState({
-                    key: sourceKey,
-                    value: 'ready'
-                });
-
-                const runWhenIdle = window.requestIdleCallback || ((callback) => window.setTimeout(callback, 50));
-                runWhenIdle(async () => {
-                    for (const page of normalizedPreloadPages) {
-                        if (renderTokenRef.current !== renderToken) return;
-                        await renderPageToCache(resolvedUrl, page, containerSize.width, containerSize.height).catch(() => {});
-                    }
-                }, { timeout: 1500 });
-            })
-            .catch((error) => {
-                if (renderTokenRef.current !== renderToken) return;
-                setStatusState({
-                    key: sourceKey,
-                    message: pdfErrorMessage(error, navigator.onLine),
-                    value: 'error'
-                });
-            });
-
-        return () => { renderTokenRef.current++; };
-    }, [containerSize.height, containerSize.width, normalizedPreloadPages, resolvedUrl, sourceKey, targetPage, onPageCount]);
+        return () => {
+            cancelIdle?.();
+            controller.abort();
+        };
+    }, [containerSize, preloadKey, source, sourceKey, targetPage, onPageCount]);
 
     return (
         <div
