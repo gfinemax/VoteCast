@@ -67,6 +67,25 @@ function Opening({doc}) {
     </>;
 }
 
+function CertificateReview({doc}) {
+    return <>
+        <p>조회 시점의 검토 자료입니다. 공식 발급 및 서명·날인에는 사용할 수 없습니다.</p>
+        <p>개최 일시　{doc.held || '미등록'}　　장소　{doc.place || '미등록'}</p>
+        <p>{doc.members.map(m=>m.role+' '+(m.name || '미등록')).join('　')}</p>
+        {doc.opening ? <Opening doc={doc.opening}/> : <p>개회 성원 보고 미저장</p>}
+        <table className="results"><thead>
+            <tr><th colSpan={6}>선관위 확인서 · 검토용 (공식 발급본 아님)</th></tr>
+            <tr>{['안건','참석','찬성·득표','반대·미선택','기권·무효','결과'].map(h=><th key={h}>{h}</th>)}</tr>
+        </thead><tbody>{doc.rows.map(r=><tr key={r.key??r.id}>
+            <td>{r.title}</td>
+            {r.frozen ? <>
+                <td>{r.attendanceCount}</td><td>{r.final.yes}</td><td>{r.final.no}</td><td>{r.final.abstain}</td>
+                <td>{r.result}{r.mismatch && ' · 검산 필요'}</td>
+            </> : <td colSpan={5}>미확정</td>}
+        </tr>)}</tbody></table>
+    </>;
+}
+
 function Certificate({doc,section}) {
     const changes=doc.finalResults.filter(r=>r.snapshot.number>1);
     if (section === 0) return <>
@@ -117,11 +136,12 @@ function Decision({item,meeting}) {
 // Roster pages are optional, private point-in-time extracts, never part of saved documents.
 export default function CommitteePrint({meeting,request,close}) {
     const {kind,doc,items=[],roster}=request;
-    const portrait=kind==='certificate';
+    const review=kind==='review';
+    const portrait=kind==='certificate' || review;
     const sections=['선관위 확인서','안건별 확정 기록','선거관리위원 확인'];
     const pages=roster ? Array.from({length:Math.ceil(roster.length/10)},(_,i)=>roster.slice(i*10,i*10+10)) :
-        portrait ? sections.map(()=>null) : items.length ? items : [null];
-    const title={roster:'성원 보고서 상세 명부 · 내부용',opening:'성원 보고서',decision:'의결 결과 보고서',certificate:'선관위 확인서'}[kind];
+        kind==='certificate' ? sections.map(()=>null) : items.length ? items : [null];
+    const title={roster:'성원 보고서 상세 명부 · 내부용',opening:'성원 보고서',decision:'의결 결과 보고서',certificate:'선관위 확인서',review:'선관위 확인서 · 검토용'}[kind];
     const dialog=useRef(null);
     const [frame,setFrame]=useState(null);
     const [busy,setBusy]=useState(false);
@@ -141,7 +161,9 @@ export default function CommitteePrint({meeting,request,close}) {
             const opening=data.openingReports?.[meeting.id];
             const certificate=data.tallyConfirmations?.[meeting.id];
             if (!latest || (kind==='opening' && opening?.confirmedAt!==doc.confirmedAt)
-                || (portrait && (certificate?.confirmedAt!==doc.confirmedAt || !currentCertificate(doc,latest.items,opening,data.electionReviews?.[meeting.id] || [])))
+                || (review && (opening?.confirmedAt!==doc.opening?.confirmedAt || latest.items.length!==doc.items.length
+                    || latest.items.some((item,i)=>decisionKey(item)!==decisionKey(doc.items[i]))))
+                || (kind==='certificate' && (certificate?.confirmedAt!==doc.confirmedAt || !currentCertificate(doc,latest.items,opening,data.electionReviews?.[meeting.id] || [])))
                 || items.some(a=>!latest.items.some(x=>decisionKey(x)===decisionKey(a)))) {
                 throw new Error('확정 내용이 바뀌었습니다. 미리보기를 닫고 최신본을 선택하세요.');
             }
@@ -160,17 +182,17 @@ export default function CommitteePrint({meeting,request,close}) {
             <style>{styles+'@page{size:A4 '+(portrait?'portrait':'landscape')+';margin:12mm}'}</style>
             {pages.map((item,index)=>{
                 const snap=item?.vote_snapshot;
-                const number=roster ? (index+1)+' / '+pages.length : snap ? meeting.id+'-'+item.id+'-'+(snap.number||1) : doc.documentNumber || doc.confirmedAt;
+                const number=review ? '미발급 자료' : roster ? (index+1)+' / '+pages.length : snap ? meeting.id+'-'+item.id+'-'+(snap.number||1) : doc.documentNumber || doc.confirmedAt;
                 return <article key={number+'-'+index} className={portrait?'certificate':''} style={{width:portrait?'210mm':'297mm',minHeight:portrait?'297mm':'210mm'}}>
                     <header><span>{doc?.title || doc?.meetingDetails?.title || meeting.title}</span><span>{snap?.result==='JOINT_APPROVAL'?'투표 결과 보고 · 의장용':title} · {number}</span></header>
-                    <h1>{portrait?sections[index]:snap?.title || item?.title || title}</h1>
-                    {roster ? <>
+                    <h1>{review?title:portrait?sections[index]:snap?.title || item?.title || title}</h1>
+                    {review ? <CertificateReview doc={doc}/> : roster ? <>
                         <p>조회 조건에 해당하는 {roster.length}명 · 개인정보 포함 · 외부 배포 금지</p>
                         <table className="roster"><thead><tr>{request.headers.map(h=><th key={h}>{h}</th>)}</tr></thead>
                             <tbody>{item.map((row,i)=><tr key={i}>{row.map((value,j)=><td key={j} style={{width:j===0?'21%':undefined}}>{value}</td>)}</tr>)}</tbody></table>
                     </> : snap ? <Decision item={item} meeting={meeting}/> : portrait ? <Certificate doc={doc} section={index}/> : <Opening doc={doc}/>}
                     <footer><span>선거관리위원회　{snap?.number>1?'정정본 · '+snap.number+'차 확정':''}</span>
-                        <span>{roster?'조회':'확정'} {koreanTime(snap?.timestamp || doc?.confirmedAt)}</span></footer>
+                        <span>{roster || review?'조회':'확정'} {koreanTime(review ? doc.createdAt : snap?.timestamp || doc?.confirmedAt)}</span></footer>
                 </article>;
             })}
         </>,frame.contentDocument.body)}

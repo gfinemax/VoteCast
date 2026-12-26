@@ -13,7 +13,7 @@ import { rankElection, electionGroups } from '@/lib/electionManagement';
 import VoteControl from '@/components/admin/VoteControl';
 import dynamic from 'next/dynamic';
 import { changeWrittenMode, useCountStatus } from '@/components/admin/useCountBoard';
-import { canDecide, canEnter, canSetWrittenMode, countStorageKey, inspectCount, readCountDrafts } from '@/lib/countSheet';
+import { certificateAccess, canEnter, canSetWrittenMode, countStorageKey, inspectCount, readCountDrafts } from '@/lib/countSheet';
 import { WrittenDialog } from '@/components/admin/WrittenAdmission';
 import CommitteePrint, { koreanTime } from './CommitteePrint';
 import { stageProgress } from '@/lib/committeeProgress';
@@ -81,7 +81,7 @@ function WrittenSummary({meeting,board,open,errors,report}) {
     </section>;
 }
 
-function Closing({meeting,report,opening,certificate,print,save,busy,go}) {
+function Closing({meeting,report,opening,certificate,print,save,busy,go,canIssue}) {
     const {state,actions}=useStore();
     const {voteData,agendas,attendance,writtenVotes,mailElectionVotes,ballotErrors}=state;
     const defaults=voteData.certificateDefaults?.[meeting.id];
@@ -101,7 +101,7 @@ function Closing({meeting,report,opening,certificate,print,save,busy,go}) {
         : missing.length?'총회관리의 선거 관리에서 판정을 기록하세요. '+missing.map(g=>g.position).join(', ')
         : !members[0]?.name.trim()?'위원장 성명을 입력하세요.':'';
     const valid=currentCertificate(certificate,meeting.items,opening,reviews);
-    const commit=()=>save('certificate',{
+    const commit=()=>canIssue && save('certificate',{
         previous:certificate?.confirmedAt, opening:opening.confirmedAt, location:place, heldAt:held,
         committeeMembers:members, reviews,
         results:Object.fromEntries(audit.agendaResults.map(r=>[r.id,{snapshot:r.agenda.vote_snapshot,thresholdLabel:r.thresholdLabel}]))
@@ -121,25 +121,32 @@ function Closing({meeting,report,opening,certificate,print,save,busy,go}) {
                     {' · '}{s.votes.candidates ? approvalSummary(s.votes) : [s.votes.yes,s.votes.no,s.votes.abstain].join(' / ')} · {row.reason} · 처리자 {row.actor}</p>;
             })}</div>}
         <p>개회 보고 {opening ? koreanTime(opening.confirmedAt) : '미저장'}　|　확인서 {certificate ? koreanTime(certificate.confirmedAt) : '미발행'}</p>
-        {certificate && !valid && <p role="alert">기존 확인서와 최신 확정 자료를 대조한 뒤 다시 저장하세요.</p>}
+        {certificate && !valid && <p role="alert">확정 자료가 변경되어 확인서를 다시 발급해야 합니다.</p>}
         <div className="overflow-auto"><table><thead><tr>{['안건','확정 시 참석','찬성·득표','반대·미선택','기권/무효','결과','검산'].map(t=><th key={t}>{t}</th>)}</tr></thead>
             <tbody>{audit.agendaResults.flatMap(approvalReportRows).map(r=><tr key={r.key??r.id}>
                 <th><button onClick={()=>go(r.id)}>{r.title}</button></th>
                 {[r.attendanceCount,r.final.yes,r.final.no,r.final.abstain,r.result].map((x,i)=><td key={i}>{r.frozen?x:'—'}</td>)}
                 <td>{!r.frozen?'대기':r.mismatch?'불일치':r.changedSinceConfirmation?'확정 후 변동':'확정'}</td></tr>)}</tbody></table></div>
         {groups.map(g=><p key={g.position}>{g.position} · {g.saved ? g.rows.map(r=>r.title+' '+r.decision).join(' / ') : g.problem || '후보별 결과 참조'}</p>)}
-        <div className="cm-fields">
+        <fieldset disabled={!canIssue} className="cm-fields">
             <label>개최 일시<input value={held} onChange={e=>setHeld(e.target.value)}/></label>
             <label>장소<input value={place} onChange={e=>setPlace(e.target.value)}/></label>
             {members.map((member,i)=><label key={i}>{member.role}
                 <input value={member.name} onChange={e=>setMembers(members.map((m,j)=>j===i?{...m,name:e.target.value}:m))}/></label>)}
-            <button className="cm-btn" onClick={()=>setMembers([...members,{role:'선거관리위원',name:''}])}>위원 추가</button>
-            {members.length>1 && <button className="cm-btn" onClick={()=>setMembers(members.slice(0,-1))}>마지막 위원 삭제</button>}
-        </div>
-        <p>서명·날인용 출력입니다. 등록 직인은 관리자가 선거 관리에서 적용합니다.</p>
-        <footer className="cm-actions"><span className="cm-warn">{problem}</span>
-            <button className="cm-btn" disabled={!!problem || busy} onClick={commit}>확인서 최종 저장</button>
-            <button className="cm-primary" disabled={!valid || busy} onClick={()=>print({kind:'certificate',doc:certificate})}>저장본 인쇄 / PDF</button></footer>
+            {canIssue && <button className="cm-btn" onClick={()=>setMembers([...members,{role:'선거관리위원',name:''}])}>위원 추가</button>}
+            {canIssue && members.length>1 && <button className="cm-btn" onClick={()=>setMembers(members.slice(0,-1))}>마지막 위원 삭제</button>}
+        </fieldset>
+        {!canIssue && <p>관리자는 내용을 확인하고 인쇄할 수 있습니다. 최종 저장은 발급 담당자가 진행합니다.</p>}
+        {valid && <p>서명·날인용 출력입니다. 등록 직인은 관리자가 선거 관리에서 적용합니다.</p>}
+        <footer className="cm-actions">
+            {canIssue && <><span className="cm-warn">{problem}</span>
+                <button className="cm-btn" disabled={!!problem || busy} onClick={commit}>확인서 최종 저장</button></>}
+            {!valid && state.role==='admin' ?
+                <button className="cm-primary" disabled={busy} onClick={()=>print({kind:'review',doc:{
+                    title:meeting.title,held,place,members,opening,rows:audit.agendaResults.flatMap(approvalReportRows),
+                    items:meeting.items,createdAt:new Date().toISOString()
+                }})}>검토용 미리보기 · 인쇄 / PDF</button> :
+                <button className="cm-primary" disabled={!valid || busy} onClick={()=>print({kind:'certificate',doc:certificate})}>저장본 인쇄 / PDF</button>}</footer>
     </main>;
 }
 
@@ -177,6 +184,7 @@ export default function CommitteeDesk({meeting,work,status,live,online,collapsed
     const {stats,roster}=report;
     const opening=voteData.openingReports?.[meeting.id];
     const certificate=voteData.tallyConfirmations?.[meeting.id];
+    const access=certificateAccess(countStatus,state.role);
     const info=meetingReportStats(meeting,meeting.items,stats,roster.length);
     const {q}=quorumReport(info);
     const counting=isWrittenCountingOpen(voteData,meeting.id,state.activeMeetingId);
@@ -260,9 +268,11 @@ export default function CommitteeDesk({meeting,work,status,live,online,collapsed
         {tab==='overview' ? <CommitteeOverview {...{meeting,report,state,status,navigate,openWritten}} control={voteControl}/> :
         tab==='entry' ? <CountSheet mid={meeting.id} focusId={column?.id} onBoard={setLiveBoard} entryStatus={entryStatus}/> :
         !versionReady ? <p role="alert">선관위 데이터베이스 업데이트가 필요합니다. 20261218103000 마이그레이션 적용 후 새로고침하세요.</p> :
-        tab==='certificate' && countStatus?.enabled && !canDecide(countStatus) ?
+        tab==='certificate' && !access.view ?
+            !countStatus || countStatus.unavailable ? <p className="cm-help">확인서 권한을 확인하고 있습니다.</p> :
             <p className="cm-help">이 총회의 확인서 발급은 {countStatus.mode==='solo'?'배정된 위원장이':'위원장과 관리자가'} 담당합니다.</p> :
-        tab==='certificate' ? <Closing {...{meeting,report,opening,certificate,save,print,busy}} go={id=>{selectWork(id);navigate('verify');}}/> :
+        tab==='certificate' ? <Closing key={[certificate?.confirmedAt,access.issue].join(':')} canIssue={access.issue}
+            {...{meeting,report,opening,certificate,save,print,busy}} go={id=>{selectWork(id);navigate('verify');}}/> :
         tab==='verify' ? <div className="cm-work">
             <aside className="cm-list"><h2>안건 <b>{meeting.items.filter(a=>a.vote_snapshot).length} / {meeting.items.length} 확정</b></h2>
                 <div className="cm-scroll">{meeting.items.map(a=>{

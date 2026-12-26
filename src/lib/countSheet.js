@@ -10,6 +10,10 @@ export const duties = { first:'1차 입력', second:'독립 검산', chair:'위�
     assign:'담당자 배정', confirm:'최종 확정', cancel:'확정 취소', broadcast:'결과 송출' };
 export const modes = {solo:'위원장 단독 입력 + 현장 검산', dual:'위원 2인 독립 입력 + 자동 대조 검산'};
 export const canDecide = board => board?.duty==='chair' || (board?.mode!=='solo' && board?.duty==='admin');
+export function certificateAccess(board, role) {
+    const issue = !!board && !board.unavailable && (!board.enabled || canDecide(board));
+    return { view: role === 'admin' || issue, issue };
+}
 export const canEnter = board => board?.active && (board.mode==='solo'
     ? board.duty==='chair' : ['first','second'].includes(board.duty));
 export function canSetWrittenMode(board,aggregate) {

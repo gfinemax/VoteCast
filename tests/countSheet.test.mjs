@@ -1,6 +1,21 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { canEnter, canDecide, canSetWrittenMode, editCountField, inspectCount } from '../src/lib/countSheet.js';
+import { canEnter, canDecide, canSetWrittenMode, certificateAccess, editCountField, inspectCount } from '../src/lib/countSheet.js';
+
+test('admins can review and print solo certificates without acquiring chair decisions', () => {
+    const solo = { enabled:true, mode:'solo', duty:'admin' };
+    assert.deepEqual(certificateAccess(solo,'admin'), {view:true,issue:false});
+    assert.equal(canDecide(solo),false);
+    assert.deepEqual(certificateAccess({...solo,mode:'dual'},'admin'), {view:true,issue:true});
+    assert.deepEqual(certificateAccess({...solo,duty:'chair'},'commission'), {view:true,issue:true});
+    for (const duty of ['observer','first','second']) {
+        assert.deepEqual(certificateAccess({...solo,duty},'commission'), {view:false,issue:false});
+    }
+    for (const board of [null,{enabled:false,unavailable:true}]) {
+        assert.deepEqual(certificateAccess(board,'admin'), {view:true,issue:false});
+        assert.deepEqual(certificateAccess(board,'commission'), {view:false,issue:false});
+    }
+});
 
 const counts={issued:34,returned:34,yes:26,no:8,abstain:0,invalid:0};
 const stats={onsite:34,fixed:{yes:37,no:0,abstain:0},total:71,totalMembers:85,complete:true};
