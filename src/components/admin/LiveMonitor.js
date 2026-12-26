@@ -5,7 +5,7 @@ import { useStore } from '@/lib/store';
 import { getElectionRule } from '@/lib/electionRules';
 import { buildDefaultDeclaration, getAgendaIdsForMeeting } from '@/lib/voteCalculations';
 import ProgramScreen from '@/components/ProgramScreen';
-import { configuredRule, evaluateQuorum, specialLabel } from '@/lib/quorum';
+import { configuredRule, evaluateQuorum, specialLabel, usesOfficerRates } from '@/lib/quorum';
 import { calculateAgendaPass, getAgendaAttendanceDisplayStats, getAgendaVoteBuckets, getExcludedMemberIds, getKeyboardNavigableAgendaIds, getMeetingAttendanceStats, normalizeAgendaType } from '@/lib/store';
 import { Monitor, Play, Settings } from 'lucide-react';
 import AlertModal from '@/components/ui/AlertModal';
@@ -512,7 +512,7 @@ export default function LiveMonitor({ mode = 'admin' }) {
                         <ProgramScreen program={{ kind:'quorum', meeting:agendas.find(a=>a.id===meetingId)?.title }}
                             stats={{...displayStats,totalMembers:liveTotalMembers,quorumScope:normalizedType,
                                 quorumRule:configuredRule(agendas.find(a=>a.id===meetingId),currentAgenda),
-                                specialLabel:currentAgenda && specialLabel([currentAgenda])}}/>
+                                officerRates:usesOfficerRates(meetingId),specialLabel:currentAgenda && specialLabel([currentAgenda])}}/>
                         <div className="absolute top-1 left-1 px-1 py-0.5 bg-black/60 text-[8px] text-slate-300 font-mono rounded z-10">SCREEN 3</div>
                         {projectorMode === 'WAITING' && <OnAirBadge />}
                         {projectorMode !== 'WAITING' && <PreviewBadge />}

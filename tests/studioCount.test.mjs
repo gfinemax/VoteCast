@@ -11,6 +11,7 @@ const agendas=[{id:25,type:'folder',aggregate_written:true},
     {id:27,type:'majority',vote_revision:86,ballot_sheet:null,vote_snapshot:null}];
 const audit=buildTallyAudit({meetingId:25,agendas,members,attendance});
 const stats={direct:21,proxy:4,onsite:25,fixedAttendanceCount:30,aggregateWritten:true,
+    quorumRule:{target:'majority',direct:10,proxy:true,written:true,agendaDirect:true},
     totalMembers:85,total:55,complete:true,fixed:{yes:0,no:0,abstain:0}};
 const counts={issued:25,returned:25,yes:16,no:6,abstain:3,invalid:1,
     writtenYes:20,writtenNo:5,writtenAbstain:3,writtenInvalid:2};
@@ -45,6 +46,7 @@ test('studio hides partial and conflicting independent submissions until both ma
 
 test('no stale preview or manual entry on unavailable, outdated or cancelled submissions',()=>{
     assert.equal(preview({},{enabled:false}),null);
+    assert.equal(preview({stats:{...stats,quorumRule:null}}).status,'출석 기준 동기화 중');
     for (const result of [preview({},{admin:false}),preview({},{active:false}),preview({},{unavailable:true}),
         preview({chairSubmitted:false}),preview({studio:null}),preview({revision:85}),
         preview({stats:{...stats,onsite:22,total:52}}),preview({studio:{...studio,needsRecheck:true}}),

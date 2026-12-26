@@ -44,7 +44,7 @@ test('review counts conflicted members once and excludes unrelated mail, meeting
     const other={member_id:5,agenda_id:50,meeting_id:1};
     const {quorum,checks,papers}=admissionReview(meeting,report,attendance,[other]);
     assert.equal(quorum.q.included,6);
-    assert.equal(quorum.rows[2].label,'규약 변경');
+    assert.deepEqual(quorum.rows.map(r=>r.label),['총회 개의','그 외 직접 10%','임원 선출 직접 20%','규약 변경']);
     assert.equal(papers.mail,1);
     assert.deepEqual(checks.map(c=>c[2]),[true,false,true,false]);
     const direct=attendance.map(r=>r.type==='direct'?{...r,has_election:false}:r);

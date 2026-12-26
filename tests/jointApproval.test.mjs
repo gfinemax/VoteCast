@@ -5,7 +5,8 @@ import { inspectCount } from '../src/lib/countSheet.js';
 import { studioCountPreview } from '../src/lib/studioCount.js';
 import { emptyPractice, practiceBoard, practiceAudit, submitPractice, decidePractice, sampleOnsite } from '../src/lib/rehearsal.js';
 
-const stats={aggregateWritten:true,complete:true,onsite:25,fixedAttendanceCount:30,total:55,direct:21,proxy:4,totalMembers:85};
+const stats={aggregateWritten:true,complete:true,onsite:25,fixedAttendanceCount:30,total:55,direct:21,proxy:4,totalMembers:85,
+    quorumRule:{target:'majority',direct:20,proxy:true,written:true,agendaDirect:true}};
 const server={jointApproval:true,stats,quorum:true,basis:'a',seq:null,revision:1};
 const row={id:31,agenda:{id:31,type:'majority',vote_revision:1},jointApproval:true};
 function filled() {
@@ -97,7 +98,7 @@ test('chair receipts and matched dual counts are the only admin previews',()=>{
     assert.ok(!inspectCount(row,{...server,quorum:false},draft).submission);
     assert.ok(!inspectCount(row,{...server,jointApproval:false},draft).submission);
     const counts=item.submission.counts;
-    const audit={meetingId:25,meeting:{aggregate_written:true},meetingStats:{...stats,written:30},activeMembers:Array(85),memberRows:[],agendaResults:[row]};
+    const audit={meetingId:25,meeting:{id:25,aggregate_written:true},meetingStats:{...stats,written:30},activeMembers:Array(85),memberRows:[],agendaResults:[row]};
     const preview=(mode,fields)=>studioCountPreview({enabled:true,active:true,admin:true,mode,rows:{31:{...server,...fields}}},audit,31);
     assert.equal(preview('dual',{counts,first:true}).votes,undefined);
     assert.equal(preview('dual',{counts,first:true,second:true}).votes,undefined);

@@ -1,7 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useState, useMemo } from 'react';
-import { configuredRule, evaluateQuorum } from '@/lib/quorum';
+import { configuredRule, evaluateQuorum, quorumTarget, usesOfficerRates } from '@/lib/quorum';
 import dynamic from 'next/dynamic';
 import { electionMode } from '@/lib/admissionRoster';
 import { useDeskViewport } from './useDeskViewport';
@@ -162,6 +162,9 @@ function CheckInSession({phase,refreshPhase}) {
     }, [displayMeetingId, activeMemberIdSet, activeMembers.length, attendance, electionAgendas, showingElection, mailElectionVotes, currentAgendaId, currentMeeting, papers, meetingAttendanceRecords]);
     const displayedTotal = stats.displayed;
     const displayedDirect = stats.q.direct;
+    const directTargets = !showingElection && usesOfficerRates(displayMeetingId)
+        ? [['직접 참석 · 임원 선출 20%',quorumTarget(20,stats.total)],['직접 참석 · 그 외 10%',quorumTarget(10,stats.total)]]
+        : [[showingElection ? '선거 현장 참여' : '직접참석',stats.q.directTarget]];
 
 
     const electionAgendaIdSet = useMemo(
@@ -336,15 +339,15 @@ function CheckInSession({phase,refreshPhase}) {
 
                                     {/* Progress Bars (Target) */}
                                     <div className="space-y-4">
-                                        <div className="space-y-1.5">
+                                        {directTargets.map(([label,target])=><div key={label} className="space-y-1.5">
                                             <div className="flex justify-between text-sm font-bold text-slate-700">
-                                                <span>{showingElection ? '선거 현장 참여' : '직접참석'} <span className="text-xs font-medium text-slate-500">({stats.q.directTarget}명 목표)</span></span>
-                                                <span className={displayedDirect >= stats.q.directTarget ? "text-cyan-600" : ""}>{displayedDirect}/{stats.q.directTarget}</span>
+                                                <span>{label} <span className="text-xs font-medium text-slate-500">({target}명 목표)</span></span>
+                                                <span className={displayedDirect >= target ? "text-cyan-600" : ""}>{displayedDirect}/{target}</span>
                                             </div>
                                             <div className="h-1.5 w-full bg-slate-100 rounded-full overflow-hidden">
-                                                <div className={`h-full ${displayedDirect >= stats.q.directTarget ? 'bg-cyan-500' : 'bg-slate-300'}`} style={{ width: `${Math.min(100, (displayedDirect / (stats.q.directTarget || 1)) * 100)}%` }}></div>
+                                                <div className={`h-full ${displayedDirect >= target ? 'bg-cyan-500' : 'bg-slate-300'}`} style={{ width: `${Math.min(100, (displayedDirect / (target || 1)) * 100)}%` }}></div>
                                             </div>
-                                        </div>
+                                        </div>)}
                                         <div className="space-y-1.5">
                                             <div className="flex justify-between text-sm font-bold text-slate-700">
                                                 <span>{showingElection ? '선거 성원' : '전체 성원'} <span className="text-xs font-medium text-slate-500">({stats.q.label})</span></span>

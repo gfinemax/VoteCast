@@ -5,7 +5,7 @@ import { supabase } from '@/lib/supabase';
 import { useStore } from '@/lib/store';
 import { cancelDecisionFields } from '@/lib/committee';
 import { getMeetingAdmissionStatus } from '@/lib/storeHelpers';
-import { attendanceMatches, countStorageKey, duties, modes } from '@/lib/countSheet';
+import { attendanceMatches, countStorageKey, duties, modes, needsAttendanceMigration } from '@/lib/countSheet';
 import { usesPaperDesk, paperTotals } from '@/lib/paperIssue';
 import CountGrid from './CountGrid';
 import ChairAccountButton from './ChairAccountButton';
@@ -102,6 +102,7 @@ function MeetingCountSheet({mid,onBoard,focusId,entryStatus}) {
     const [notice,setNotice]=useState('');
     const [busy,setBusy]=useState(false);
     const mismatch=board?.enabled && !attendanceMatches(audit,board);
+    const needsMigration=mismatch && needsAttendanceMigration(audit,board);
     const disconnected=!!sync || !!dataConnectionError || !!mismatch;
     const serial=useRef(0);
     const refresh=useCallback(async()=>{
@@ -126,7 +127,7 @@ function MeetingCountSheet({mid,onBoard,focusId,entryStatus}) {
     // An independent roster refresh may arrive even when its signal was lost.
     // Allow the parallel RPC to finish first, then repair a lingering mismatch.
     useEffect(()=>{
-        if (!mismatch || busy) return;
+        if (!mismatch || needsMigration || busy) return;
         const modeChanged=board && audit.agendaResults.some(row=>!row.isElection && !row.frozen && !row.agenda.secret_ballot &&
             !!board.rows[row.id]?.stats.aggregateWritten!==!!audit.meeting?.aggregate_written);
         const timer=setTimeout(()=>{
@@ -134,7 +135,7 @@ function MeetingCountSheet({mid,onBoard,focusId,entryStatus}) {
             void synchronize();
         },350);
         return ()=>clearTimeout(timer);
-    },[mismatch,busy,synchronize,board,audit,actions]);
+    },[mismatch,needsMigration,busy,synchronize,board,audit,actions]);
     async function save(action,data) {
         if (busy || (action==='submit' && disconnected)) return false;
         serial.current++;
@@ -190,7 +191,8 @@ function MeetingCountSheet({mid,onBoard,focusId,entryStatus}) {
             {tools}
         </div>}
         {(sync || dataConnectionError) && <p role="alert">{sync || dataConnectionError} {board?.enabled && '연결 상태를 확인하고 집계 관리에서 새로고침하세요.'}</p>}
-        {mismatch && !sync && !dataConnectionError && <p role="status">접수 인원과 개표 기준을 맞추고 있습니다. 일치할 때까지 제출과 확정을 잠시 중지합니다.</p>}
+        {needsMigration && <p role="alert">서버에 안건별 직접 참석 기준이 적용되지 않았습니다. 관리자에게 DB 업데이트를 요청하세요. 업데이트 후 집계 관리에서 새로고침하세요.</p>}
+        {mismatch && !needsMigration && !sync && !dataConnectionError && <p role="status">접수 인원과 개표 기준을 맞추고 있습니다. 일치할 때까지 제출과 확정을 잠시 중지합니다.</p>}
         {error && <p role="alert">{error}</p>}
         {notice && <p role="status">{notice}</p>}
         {!board && !sync && <p>검산 기록을 불러오는 중입니다.</p>}

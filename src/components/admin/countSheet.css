@@ -141,7 +141,11 @@
 .cs-editor {overflow:auto;padding:0 clamp(14px,1.55cqi,26px);container-type:inline-size}
 .cs-top {border-bottom:1px solid #dce4ef;padding:6px 0;flex-wrap:wrap;gap:0 12px}
 .cs-attendance {display:contents}
-.cs-top > strong {font-size:clamp(14px,2.05cqi,19px)}
+.cs-roster,.cs-targets {display:flex;flex-wrap:wrap;gap:4px 16px;align-items:center;font-size:clamp(14px,1.85cqi,17px)}
+.cs-roster span {font-weight:600;color:#425775}
+.cs-targets {order:1;width:100%;padding:3px 0 4px}
+.cs-targets strong {display:inline-block}
+.cs-top :is(.cs-management,.cs-guide)[open],.cs-delta {order:2}
 .cs-top > details {font-weight:500}
 .cs-management {margin-left:auto}
 .cs-management summary,.cs-guide summary {cursor:pointer;color:#334c72;font-weight:650;padding:9px 2px}
@@ -234,7 +238,7 @@ small.cs-breakdown {font-size:clamp(13px,1.8cqi,16px);font-weight:600}
     .cs-lock strong {display:block;margin:0 0 3px}
     .cs-top {gap:0 8px}
     .cs-heading h3 {font-size:20px}
-    .cs-top > strong {font-size:13px}
+    .cs-roster,.cs-targets {font-size:13px;column-gap:10px}
     .cs-numbers {gap:5px}
     .cs-numbers label,.cs-balance {font-size:13px}
     .cs-auto {margin-left:2px}

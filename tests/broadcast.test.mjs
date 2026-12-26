@@ -36,6 +36,11 @@ test('renaming all four opening folders preserves old attachments, program conte
     assert.throws(()=>renameOpeningFolder(names,renamed[0],'가'.repeat(37)));
 });
 
+test('general resolutions repeat the quorum cue only when the direct minimum changes',()=>{
+    const meeting={id:25,items:[[27,'운영'],[28,'회계'],[31,'감사'],[32,'추인'],[46,'차입']].map(([id,title])=>({id,title,type:'majority'}))};
+    assert.deepEqual(makeRundown(meeting).filter(r=>r.kind==='quorum' && r.agenda).map(r=>r.agenda.id),[27,31,32]);
+});
+
 test('the agenda sequence supports interludes and separate meeting and election quorum screens', () => {
     const [a,b] = meetings();
     const cue = { id:'extra', title:'휴식', kind:'notice', after:'1:2:vote' };

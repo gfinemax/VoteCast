@@ -17,6 +17,20 @@ const special = { id:2, type:'twoThirds',title:'조합규약 변경의 건' };
 const opening = (direct, written, items=[special]) => quorumReport(
     meetingReportStats(meeting,items,{direct,proxy:5,written},85));
 
+test('17 onsite with 2 proxies opens at 43 but leaves 15 direct attendees for voting', () => {
+    const stats={totalMembers:85,direct:15,proxy:2,fixedAttendanceCount:26};
+    const open=evaluateQuorum('folder',stats,85);
+    assert.deepEqual([open.included,open.target,open.ready],[43,43,true]);
+    const vote=evaluateQuorum('majority',stats,85);
+    assert.deepEqual([vote.direct,vote.directPercent,vote.directTarget,vote.ready],[15,20,17,false]);
+    assert.equal(agendaQuorumIssue(stats,'majority'),'직접 참석 2명 부족');
+    assert.equal(agendaQuorumIssue(stats,'twoThirds'),'특별결의 출석 14명 부족 · 직접 참석 2명 부족');
+    const rule={...defaultRule('majority'),direct:10};
+    const ordinary=evaluateQuorum('majority',stats,85,rule);
+    assert.deepEqual([ordinary.directPercent,ordinary.directTarget,ordinary.ready],[10,9,true]);
+    assert.equal(evaluateQuorum('special',stats,85,{...rule,target:'twoThirds'}).directPercent,20);
+});
+
 test('opening is independent from in-person voting and special attendance', () => {
     const early = opening(10,31);
     assert.equal(early.q.ready,true);
@@ -35,6 +49,35 @@ test('opening is independent from in-person voting and special attendance', () =
     assert.equal(evaluateQuorum('majority',{direct:17,proxy:26},85).ready,true);
     assert.equal(evaluateQuorum('twoThirds',{direct:17,proxy:39},85).ready,false);
     assert.equal(evaluateQuorum('twoThirds',{direct:17,proxy:40},85).ready,true);
+});
+
+test('a majority ballot can require 10% or 20% without changing the vote or opening denominator',()=>{
+    const ordinary={id:32,type:'majority',title:'제7-1호 추인'};
+    const audit={id:31,type:'majority',title:'제6호 감사 선출'};
+    const folder={id:25};
+    const stats={direct:15,proxy:2,written:26};
+    const report=quorumReport(meetingReportStats(folder,[ordinary,audit],stats,85));
+    assert.equal(report.q.ready,true);
+    assert.deepEqual(report.rows.map(r=>[r.count,r.target,r.met]),[
+        [43,43,true],[15,9,true],[15,17,false]
+    ]);
+    for (const id of [31,50,51,52]) {
+        const agenda={id,type:id===31?'majority':'election'};
+        assert.equal(configuredRule(folder,agenda).direct,20);
+    }
+    for (let id=26;id<=49;id++) {
+        if(id===31) continue;
+        const type=id===26?'twoThirds':'majority';
+        const rule=configuredRule(folder,{id,type});
+        const q=evaluateQuorum(type,stats,85,rule);
+        assert.deepEqual([q.directPercent,q.directTarget,q.directMet],[10,9,true]);
+        assert.equal(q.ready,id!==26);
+    }
+    const specialStats={...stats,totalMembers:85,quorumRule:configuredRule(folder,special)};
+    assert.equal(agendaQuorumIssue(specialStats,'special'),'특별결의 출석 14명 부족');
+    const before={stats:{quorumRule:null}};
+    assert.equal(evaluateQuorum('majority',stats,85,frozenRule(before,'majority')).directTarget,17);
+    assert.equal(configuredRule({id:24},ordinary),null);
 });
 
 test('custom rules count only eligible attendees, round upward and preserve earlier decisions', () => {

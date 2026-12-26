@@ -1,7 +1,7 @@
 import { buildDefaultDeclaration, calculateAgendaPass } from './voteCalculations.js';
 import { getElectionResultLabel, getElectionRule } from './electionRules.js';
 import { paperReference } from './paperIssue.js';
-import { agendaQuorumIssue, configuredRule, evaluateQuorum } from './quorum.js';
+import { agendaQuorumIssue, configuredRule, evaluateQuorum, usesOfficerRates } from './quorum.js';
 import { inspectApproval } from './jointApproval.js';
 
 export const columns = { issued:'기준', returned:'투표수', yes:'찬성', no:'반대', abstain:'기권·무효', invalid:'중 무효' };
@@ -41,14 +41,23 @@ export function countAttendance(audit) {
     return {total,direct,proxy,written,election,onsite,mail:election-onsite,opening};
 }
 
+export function needsAttendanceMigration(audit,board) {
+    return usesOfficerRates(audit.meetingId) && audit.agendaResults.some(row=>{
+        const stats=board.rows[row.id]?.stats;
+        return !row.frozen && stats && !stats.quorumRule?.agendaDirect;
+    });
+}
+
 // The roster and the count RPC arrive independently. Compare each open agenda
 // against its own electorate. Named mail totals count completed ballots only.
 export function attendanceMatches(audit,board) {
+    if (needsAttendanceMigration(audit,board)) return false;
     const current=countAttendance(audit);
     return audit.agendaResults.every(row=>{
         if (row.frozen) return true;
         const stats=board.rows[row.id]?.stats;
         if (!stats || stats.totalMembers!==audit.activeMembers.length) return false;
+        if ((stats.quorumRule?.direct ?? 20)!==(configuredRule(audit.meeting,row.agenda)?.direct ?? 20)) return false;
         if (!row.isElection) return !!stats.aggregateWritten===(!!audit.meeting?.aggregate_written && !row.agenda.secret_ballot)
             && stats.total===current.total && stats.direct===current.direct &&
             stats.proxy===current.proxy && stats.fixedAttendanceCount===current.written;

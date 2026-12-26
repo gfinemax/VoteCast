@@ -20,14 +20,16 @@ export function QuorumFooter({ stats }) {
         {divider}
         <span>{scope === 'election' ? '선거 참여' : '전체 참석'} <b className={color(q.totalMet)}>{q.included}</b> / {q.target}명</span>
         {divider}
-        <span>직접 참석 <b className={color(rows[1].met)}>{q.direct}</b> / {rows[1].target}명</span>
+        {opening && stats.officerRates ? <span>직접 {q.direct}명 · 그 외 <b className={color(rows[1].met)}>{rows[1].target}명</b> · 임원 선출 <b className={color(rows[2].met)}>{rows[2].target}명</b></span> :
+            <span>직접 참석 <b className={color(rows[1].met)}>{q.direct}</b> / {rows[1].target}명</span>}
     </div>;
 }
 
-function Meter({ row, members }) {
+function Meter({ row, members, split }) {
     const { label, count, target, met } = row;
     const percent = n => Math.min(100, 100 * n / (members || 1)) + '%';
-    return <div className="grid grid-cols-[15%_1fr_17%] items-center gap-[1.6cqw] text-[2.65cqw] font-bold">
+    return <div className="grid grid-cols-[15%_1fr_17%] items-center gap-[1.6cqw] text-[2.65cqw] font-bold"
+        style={split ? {gridTemplateColumns:'29% 1fr 17%',fontSize:'2.15cqw'} : undefined}>
         <span className="text-left">{label}</span>
         <div className="flex h-[1.85cqw] overflow-hidden rounded-full bg-slate-400/45" aria-hidden="true">
             <div className={met ? 'bg-emerald-300' : 'bg-amber-300'} style={{width:percent(Math.min(count,target))}}/>
@@ -45,7 +47,8 @@ export default function QuorumScreen({ program, stats }) {
     const { scope, q, rows, message, met } = quorumReport(stats, program.agendaType);
     const election = scope === 'election';
     const dense = rows.length > 2;
-    const title = { opening:'총회', majority:'일반 안건', twoThirds:stats.specialLabel || '특별결의', election:'선거' }[scope];
+    const officerVote = q.rule.agendaDirect && q.directPercent===20;
+    const title = officerVote ? '임원 선출' : { opening:'총회', majority:'일반 안건', twoThirds:stats.specialLabel || '특별결의', election:'선거' }[scope];
     return <div className="w-[82%] text-center leading-tight tabular-nums">
         <p className="truncate text-[2.05cqw] text-amber-200">{program.meeting}</p>
         <h1 className="mt-[.45cqw] text-[4.1cqw] font-bold">{title} 성원 현황</h1>
@@ -58,7 +61,7 @@ export default function QuorumScreen({ program, stats }) {
         </div>
         <p className="mb-[.65cqw] text-right text-[1.65cqw] font-medium">현재 / 기준</p>
         <div className={dense ? 'space-y-[1cqw]' : 'space-y-[2cqw]'}>
-            {rows.map(row => <Meter key={row.label} row={row} members={q.members}/>)}
+            {rows.map(row => <Meter key={row.label} row={row} members={q.members} split={scope==='opening' && stats.officerRates}/>)}
         </div>
         <p className={'mt-[2.4cqw] text-[2.55cqw] font-bold ' + (met ? 'text-emerald-200':'text-amber-200')}>{message}</p>
     </div>;

@@ -4,6 +4,7 @@ import { useEffect, useImperativeHandle, useRef, useState } from 'react';
 import Image from 'next/image';
 import { ArrowLeft, ArrowRight, CheckCircle2, ChevronRight, Circle, LockKeyhole, Move, Pencil, Search, TriangleAlert } from 'lucide-react';
 import { usesPaperDesk, paperTotals } from '@/lib/paperIssue';
+import { evaluateQuorum, scopeFor } from '@/lib/quorum';
 import { canDecide, canEnter, columns, editCountField, countDifference, readCountDrafts, countAttendance, displacedCounts, duties, inspectCount } from '@/lib/countSheet';
 import './countSheet.css';
 import ApprovalPanel, { ApprovalTable } from './ApprovalPanel';
@@ -158,18 +159,41 @@ function FieldReview({item,close,approve,disabled}) {
     </dialog>;
 }
 
-function AttendanceSummary({audit,current,papers,mode,disconnected,children}) {
+function AttendanceTarget({label,count,target}) {
+    return <strong className={count>=target?'cs-good':'cs-warn'}>
+        {label} {count}/{target}명 · {count>=target?'충족':(target-count)+'명 부족'}
+    </strong>;
+}
+
+function AttendanceSummary({audit,current,selected,papers,mode,disconnected,children}) {
     const joint=audit.agendaResults.some(r=>r.jointApproval);
     const {opening,total,direct,proxy,written,election,onsite,mail}=current;
+    const stats=selected?.stats;
+    const scope=scopeFor(stats?.quorumScope || selected?.row.agenda.type);
+    const pending=disconnected || (selected && !selected.row.frozen && selected.server.revision!==selected.row.agenda.vote_revision);
+    const vote=selected && !selected.row.frozen && !pending &&
+        evaluateQuorum(scope,stats,stats.totalMembers,stats.quorumRule);
     const [seen,setSeen]=useState(current);
     const changes=Object.entries({total:'일반 출석',direct:'직접',proxy:'대리',written:'서면',election:'선거 참여',onsite:'현장',mail:'우편'})
         .filter(([key])=>seen[key]!==current[key])
         .map(([key,name])=>name+' '+seen[key]+' → '+current[key]+'명');
     const label={open:'접수 중 · 자동 연동',closed:'접수 마감',fixed:'출석 고정',manual:'가상 출석'};
     return <div className="cs-attendance" aria-live="polite">
-        <strong>현장 {direct+proxy}명</strong><strong>서면 {written}명</strong>
-        <strong className={opening.ready?'cs-good':'cs-warn'}>개회 기준 {opening.ready?'충족':(opening.target-opening.included)+'명 부족'} {opening.included} / {opening.target}명</strong>
-        {disconnected && <b className="cs-warn">동기화 대기</b>}
+        <div className="cs-roster">
+            <strong>현장 {direct+proxy}명 <span>(직접 {direct}명 · 대리 {proxy}명)</span></strong>
+            <strong>서면 {written}명</strong>
+        </div>
+        <div className="cs-targets">
+            {pending ? <b className="cs-warn">출석 기준 동기화 대기</b> :
+                !opening.members || (vote && !vote.members) ? <b className="cs-warn">재적 인원 확인 필요</b> : <>
+                    <AttendanceTarget label="개회 출석" count={opening.included} target={opening.target}/>
+                    {vote && (scope!=='majority' || vote.target!==opening.target || vote.included!==opening.included) &&
+                        <AttendanceTarget label={scope==='election'?'선거 참여':scope==='twoThirds'?'특별결의 출석':'의결 출석'}
+                            count={vote.included} target={vote.target}/>}
+                    {vote && vote.directTarget>0 &&
+                        <AttendanceTarget label={'의결 시 직접 참석 (재적 '+vote.directPercent+'%)'} count={vote.direct} target={vote.directTarget}/>}
+                </>}
+        </div>
         <details className="cs-management">
             <summary>집계 관리</summary>
             <div className="cs-line cs-toolbar">
@@ -374,6 +398,8 @@ function CountGuide({board,editable,review,items,rehearsal}) {
         </summary>
         <div className="cs-guide-body">
             <section>
+                <h3>개회와 의결 기준</h3>
+                <p>현장 인원은 직접 참석과 대리 참석의 합계입니다. 개회 출석 기준을 충족해도 의결 시에는 본인이 직접 참석한 인원을 따로 확인합니다. 대리·서면은 직접 참석에 포함되지 않습니다.</p>
                 <h3>투표수 확인</h3>
                 <p>현장 투표수의 기본값은 직접·대리 참석자의 합계입니다. 실제 투표수와 다르면 수정한 뒤 원인을 확인하세요.</p>
             </section>
@@ -571,8 +597,8 @@ export default function CountGrid({board,audit,ballotErrors,getHistory,save,busy
                 <button type="button" aria-expanded={listOpen} onClick={()=>setListOpen(!listOpen)}>{listOpen?'목록 접기':'목록 열기'}</button>
             </div>
             <div className={'cs-opening '+(!disconnected && opening.ready?'cs-good':'cs-warn')}>
-                {disconnected?'총회 성원 확인 대기':!opening.members?'재적 인원 확인 필요':
-                    <>{opening.ready?'총회 성원 충족':'총회 성원 미달'} · 출석 {opening.included}명 / 기준 {opening.target}명</>}
+                {disconnected?'개회 기준 확인 대기':!opening.members?'재적 인원 확인 필요':
+                    <>{opening.ready?'개회 기준 충족':'개회 기준 미달'} · 출석 {opening.included}명 / 기준 {opening.target}명</>}
             </div>
             <div className="cs-find">
                 <label><Search size={18}/><input type="search" aria-label="안건명 검색" placeholder="안건명 검색" value={query} onChange={e=>setQuery(e.target.value)}/></label>
@@ -588,7 +614,7 @@ export default function CountGrid({board,audit,ballotErrors,getHistory,save,busy
         </aside>
         <div className="cs-editor" ref={editor}>
             <div className="cs-top">
-                <AttendanceSummary current={attendance} papers={papers} audit={audit} mode={attendanceMode} disconnected={disconnected}>
+                <AttendanceSummary current={attendance} selected={current} papers={papers} audit={audit} mode={attendanceMode} disconnected={disconnected}>
                     <b>{sampleCounts && '리허설 · '}{duties[board.duty]}</b>
                     {secretElections.length>0 && <button aria-pressed={filter==='secret'} className={filter==='secret'?'cs-primary':''}
                         onClick={()=>selectFilter(filter==='secret'?'all':'secret')}>비밀선거 통합 개표</button>}

@@ -24,11 +24,17 @@ export function defaultRule(type) {
     };
 }
 
+// Meeting 25 presents the auditor and delegates together in agenda 6 (31).
+// The separate candidate records (50–52) belong to the same vote.
+export const usesOfficerRates = id => id===25;
+
 export function configuredRule(meeting, agenda) {
     const scope = scopeFor(agenda?.type || 'folder');
     const rules = meeting?.quorum_rules;
-    if (!rules) return null;
-    return (scope === 'election' && rules['election_' + agenda?.id]) || rules[scope] || null;
+    const base = (scope==='election' && rules?.['election_'+agenda.id]) || rules?.[scope] || null;
+    if (!usesOfficerRates(meeting?.id) || scope==='opening') return base;
+    const direct = [31,50,51,52].includes(agenda.id) ? 20 : 10;
+    return {...(base || defaultRule(scope)),direct,agendaDirect:true};
 }
 
 export function quorumTarget(target, size) {
@@ -47,12 +53,13 @@ export function evaluateQuorum(type, stats, size, configured = null) {
     const included = direct + (rule.proxy && !election ? Number(stats?.proxy) || 0 : 0)
         + (rule.written ? fixed : 0);
     const target = quorumTarget(rule.target, members);
-    const directTarget = quorumTarget(scopeFor(type)==='twoThirds' && rule.direct > 0
-        ? Math.max(20,rule.direct) : rule.direct, members);
+    const directPercent = scopeFor(type)==='twoThirds' && !rule.agendaDirect && rule.direct > 0
+        ? Math.max(20,rule.direct) : rule.direct;
+    const directTarget = quorumTarget(directPercent, members);
     const label = rule.target === 'majority' ? '과반수' : rule.target === 'twoThirds' ? '2/3 이상' : rule.target + '% 이상';
     const directMet = direct >= directTarget;
     const totalMet = members > 0 && included >= target;
-    return { rule, members, included, target, label, direct, directTarget, directMet, totalMet,
+    return { rule, members, included, target, label, direct, directPercent, directTarget, directMet, totalMet,
         ready: totalMet && (scopeFor(type) === 'opening' || directMet) };
 }
 
@@ -83,10 +90,15 @@ export function quorumReport(stats, type = 'folder') {
         ? evaluateQuorum('twoThirds', stats, q.members, stats.specialRule) : null;
     // A later change of agenda type can introduce a stricter requirement.
     const requiredDirect = Math.max(q.directTarget, special?.directTarget || 0);
+    const rates = opening && stats.officerRates ? [10,20] : null;
+    const directRows = rates?.length ? rates.map(percent=>{
+        const target=quorumTarget(percent,q.members);
+        return { label:percent===20?'임원 선출 직접 20%':'그 외 직접 10%', count:q.direct, target, met:q.direct>=target };
+    }) : [{ label:'직접 참석', count:q.direct, target:requiredDirect, met:q.direct>=requiredDirect }];
     const rows = [
         { label: opening ? '총회 개의' : scope === 'election' ? '선거 참여' : scope === 'twoThirds' ? stats.specialLabel || '특별결의' : '전체 참석',
             count: q.included, target: q.target, met: q.totalMet },
-        { label: '직접 참석', count: q.direct, target: requiredDirect, met: q.direct >= requiredDirect }
+        ...directRows
     ];
     if (special) rows.push({ label: stats.specialLabel, count: special.included, target: special.target, met: special.totalMet });
     const missing = rows.find(r => !r.met);
@@ -98,5 +110,5 @@ export function quorumReport(stats, type = 'folder') {
 
 export function meetingReportStats(meeting, items, stats, totalMembers) {
     return { ...stats, totalMembers, quorumScope: 'folder', quorumRule: configuredRule(meeting),
-        specialLabel: specialLabel(items), specialRule: meeting.quorum_rules?.twoThirds };
+        specialLabel: specialLabel(items), specialRule: meeting.quorum_rules?.twoThirds, officerRates:usesOfficerRates(meeting.id) };
 }

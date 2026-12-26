@@ -1,4 +1,5 @@
 import { ratificationAgenda, usesPaperDesk } from './paperIssue.js';
+import { configuredRule, defaultRule } from './quorum.js';
 
 const memberSlides = [
     '조합원 협조 요청사항', '토지 매입과 자기자본', '토지분담금 납부 기준', '미납 안내와 최종 소명',
@@ -173,7 +174,7 @@ export function makeRundown(meeting, additions = [], memberSlidesAvailable = tru
     });
     section = 'decisions';
     if (reports.length && decisions.length) push('deliberation', '안건 심의 시작', 'notice', '안건 심의');
-    let generalShown = false;
+    let lastGeneralDirect;
     const firstRatification = usesPaperDesk(meeting.id) && decisions.find(item=>ratificationAgenda(item.id));
     for (const item of decisions) {
         if (item===firstRatification) {
@@ -184,10 +185,13 @@ export function makeRundown(meeting, additions = [], memberSlidesAvailable = tru
         }
         push(item.id + ':slides', '안건 설명', 'slides', item.title, '', item);
         const general = ['majority','general'].includes(item.type);
-        if (!general || !generalShown) {
-            const title = item.type === 'election' ? '선거 성원 현황' : general ? '일반 안건 성원 현황' : '특별결의 성원 현황';
+        const rule = configuredRule(meeting,item) || defaultRule(item.type);
+        const direct = rule.direct;
+        if (!general || lastGeneralDirect!==direct) {
+            const title = rule.agendaDirect && direct===20 ? '임원 선출 성원 현황' :
+                item.type === 'election' ? '선거 성원 현황' : general ? '일반 안건 성원 현황' : '특별결의 성원 현황';
             push(item.id + ':quorum', title, 'quorum', title, '', item);
-            if (general) generalShown = true;
+            if (general) lastGeneralDirect = direct;
         }
         push(item.id + ':vote', '투표 안내', 'notice', '투표를 진행해 주세요', item.title, item);
         push(item.id + ':count', '개표 안내', 'notice', '개표가 진행 중입니다', '집계가 끝날 때까지 잠시 기다려 주세요.', item);

@@ -1,7 +1,7 @@
 'use client';
 
 import { useState } from 'react';
-import { defaultRule, quorumScopes, quorumTarget, specialLabel } from '@/lib/quorum';
+import { defaultRule, quorumScopes, quorumTarget, specialLabel, usesOfficerRates } from '@/lib/quorum';
 import { useStore } from '@/lib/store';
 import { writtenReport } from '@/lib/writtenCounting';
 
@@ -29,7 +29,8 @@ export default function QuorumSettings({ meeting, close }) {
     }
     const size = writtenReport(state,meeting.id).roster.length;
     const elections = meeting.items.filter(a=>a.type==='election');
-    const review = meeting.items.filter(a=>a.type!=='election' && /(임원|조합장|이사|대의원|감사).*(선출|선임)/.test(a.title));
+    const officerRates = usesOfficerRates(meeting.id);
+    const review = meeting.items.filter(a=>!(officerRates && a.id===31) && a.type!=='election' && /(임원|조합장|이사|대의원|감사).*(선출|선임)/.test(a.title));
     const reserved = !!specialLabel(meeting.items) || !!elections.length;
     const individual = key.startsWith('election_');
     const election = key.startsWith('election');
@@ -67,7 +68,7 @@ export default function QuorumSettings({ meeting, close }) {
     return <form className="space-y-4 p-5 text-sm" onSubmit={save}>
         <div className="font-bold">{meeting.title} · 재적 {size}명</div>
         <div className="rounded-xl bg-blue-50 p-3 leading-6 text-blue-950">
-            개의 {quorumTarget(rules.opening.target,size)}명 · 의결 시 본인 {quorumTarget(direct,size)}명
+            개의 {quorumTarget(rules.opening.target,size)}명{!officerRates && <> · 의결 시 본인 {quorumTarget(direct,size)}명</>}
             {specialLabel(meeting.items) && ' · ' + specialLabel(meeting.items) + ' ' + quorumTarget('twoThirds',size) + '명'}
             <p className="text-xs leading-5">개의는 전체 출석으로 판단합니다. 투표 안내와 의결 확정 시 해당 안건의 출석 및 직접 참석을 다시 확인합니다.</p>
         </div>
@@ -87,15 +88,22 @@ export default function QuorumSettings({ meeting, close }) {
                 setRules(e.target.value==='standard'?initialRules():{...rules,bylaws:false});
                 setKey('opening'); setError('');
             }}>
-                <option value="standard">조합규약 적용 · 중요 안건 포함 총회</option>
+                <option value="standard">{officerRates?'기본 출석 기준 · 안건별 직접 참석':'조합규약 적용 · 중요 안건 포함 총회'}</option>
                 <option value="custom">별도 기준 직접 설정</option>
             </select>
         </label>
+        {officerRates ? <div className="space-y-1 rounded-xl border border-slate-200 p-3">
+            <b>의결 시 직접 참석 · 재적 기준</b>
+            <p>제6호 대의원·감사 선출　20% · {quorumTarget(20,size)}명 이상</p>
+            <p>그 외 안건(규약 변경 포함)　10% · {quorumTarget(10,size)}명 이상</p>
+            <p className="text-xs leading-5 text-amber-900">이번 총회에 지정한 기준입니다. 중요사항을 의결하는 총회 전체에 20% 요건이 적용될 수 있으므로 실제 의결 전에 적용 기준을 확인하세요.</p>
+        </div> : <>
         <label className="block">의결 시 직접 참석 비율 (%) · 재적 기준
             <input type="number" required min={reserved?20:10} max={100} value={direct || ''} disabled={rules.bylaws}
                 className={input} onChange={e=>updateDirect(Number(e.target.value))}/>
         </label>
         <p className="text-xs leading-5 text-slate-600">자금 차입·임원 선임 등 중요사항을 의결하면 20% 이상으로 설정하세요. 안건명으로 법적 요건을 자동 판정하지 않습니다.</p>
+        </>}
         <label className="block font-semibold">출석 기준 구분
             <select className={input} value={key} onChange={e=>setKey(e.target.value)}>
                 {Object.entries(quorumScopes).map(([k,name])=><option key={k} value={k}>{name}</option>)}
@@ -118,7 +126,7 @@ export default function QuorumSettings({ meeting, close }) {
             </label>
             {custom && <input aria-label="재적 대비 출석 비율" className={input} required type="number" min="51" max="100"
                 value={rule.target} onChange={e=>change({target:e.target.value})}/>}
-            {election && <label className="block">선거 직접 참석 비율 (%)
+            {election && !officerRates && <label className="block">선거 직접 참석 비율 (%)
                 <input className={input} required type="number" min={Math.max(20,direct)} max="100" value={rule.direct || ''}
                     onChange={e=>change({direct:Number(e.target.value)})}/></label>}
             <div className="flex flex-wrap gap-4">

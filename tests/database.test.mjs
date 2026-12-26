@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 import { inspectCount } from '../src/lib/countSheet.js';
 import { initialApproval, candidates } from '../src/lib/jointApproval.js';
 import { CANCEL_REASON, cancelDecisionFields } from '../src/lib/committee.js';
-import { defaultRule, quorumReport } from '../src/lib/quorum.js';
+import { configuredRule, defaultRule, quorumReport } from '../src/lib/quorum.js';
 import { makeRundown, materialCueId, prepareProgram } from '../src/lib/broadcast.js';
 import { getAgendaAttendanceDisplayStats, getMeetingAttendanceStats } from '../src/lib/voteCalculations.js';
 
@@ -804,6 +804,55 @@ test('Supabase migration, role boundaries, atomic check-in, aggregate and frozen
     await db.exec(await readFile(new URL('../supabase/migrations/20261224222201_studio_count_preview.sql',import.meta.url),'utf8'));
     await db.exec(await readFile(new URL('../supabase/migrations/20261224230950_joint_approval.sql',import.meta.url),'utf8'));
     await db.exec(await readFile(new URL('../supabase/migrations/20261226025508_admin_solo_certificate.sql',import.meta.url),'utf8'));
+    const directSql=await readFile(new URL('../supabase/migrations/20261226091944_agenda_direct_attendance.sql',import.meta.url),'utf8');
+    await db.exec(directSql);
+    await t.test('meeting 25 requires 20% only for the joint election and 10% even for special resolutions',async()=>{
+        await db.exec('begin');
+        try {
+            await db.exec(`reset role;
+                insert into agendas(id,order_index,type,title,aggregate_written) values
+                    (25,43000,'folder','2026년 임시총회',true),(26,43001,'twoThirds','제1호 조합규약 변경',false),
+                    (27,43002,'majority','제2호 안건: 운영규정 제정의 건',false),
+                    (31,43006,'majority','제6호 안건: 대의원 및 감사 선출의 건',false),
+                    (32,43007,'majority','제7-1호 안건: 용역비 청구·정산 추인의 건',false),
+                    (46,43021,'majority','제8호 자금차입',false),(47,43022,'majority','제9호 추가분담금',false),
+                    (48,43023,'majority','제10호 탈퇴 조합원 환불처리',false),(49,43024,'majority','제11호 예산',false);
+                update system_settings set active_meeting_id=25,vote_data='{"inactiveMemberIdsByMeeting":{"25":[86]}}';
+                insert into attendance(meeting_id,member_id,type)
+                    select 25,id,case when id<=15 then 'direct' when id<=17 then 'proxy' else 'written' end
+                    from members where id<=43;`);
+            const meeting=await row('select id,quorum_rules from agendas where id=25');
+            const check=async(id,percent,ready)=>{
+                const a=await row(`select id,type,title,s as stats,votecast_private.quorum_met(s) as ready
+                    from agendas cross join lateral votecast_private.totals(id) s where id=$1`,[id]);
+                assert.equal(a.stats.totalMembers,85);
+                assert.equal(a.stats.quorumRule?.direct ?? 20,percent);
+                assert.deepEqual(a.stats.quorumRule,configuredRule(meeting,a));
+                assert.equal(a.ready,ready);
+                assert.equal(quorumReport(a.stats).q.ready,ready);
+            };
+            await check(25,20,true);
+            for (const id of [27,32,46,47,48,49]) await check(id,10,true);
+            await check(26,10,false);
+            await check(31,20,false);
+            await assume('admin');
+            const publish=id=>db.query('update system_settings set projector_data=$1 where id=1',
+                [JSON.stringify({program:{id:'25:'+id+':vote',agendaId:id,kind:'notice'}})]);
+            await publish(32);
+            assert.equal((await row('select public.votecast_projector() as feed')).feed.displayStats.quorumRule.direct,10);
+            await db.exec('savepoint denied');
+            await assert.rejects(publish(31),/직접 참석/);
+            await db.exec('rollback to denied');
+            await db.exec("update agendas set title='변경된 이름' where id=31");
+            await check(31,20,false);
+            await db.exec(`reset role; insert into attendance(meeting_id,member_id,type)
+                select 25,id,'written' from generate_series(44,57) id`);
+            await check(26,10,true);
+            await check(31,20,false);
+            await db.exec("update attendance set type='direct' where meeting_id=25 and type='proxy'");
+            await check(31,20,true);
+        } finally { await db.exec('rollback'); }
+    });
     await t.test('closed desks can prepare new QR devices without access until their own meeting opens',async()=>{
         const manage=async(action,account)=> (await db.query(
             'select public.votecast_desks($1,5,$2,$3,$4) as result',

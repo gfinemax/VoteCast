@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useEffectEvent, useRef, useState } from 'react';
 import { ChevronLeft, ChevronRight, Coffee, ExternalLink, FileText, Lock, Maximize2, Monitor, MonitorOff, Play, Radio, Users, X } from 'lucide-react';
 import { useStore, getMeetingAttendanceStats, getAgendaAttendanceDisplayStats, getExcludedMemberIds } from '@/lib/store';
-import { configuredRule, specialLabel, evaluateQuorum } from '@/lib/quorum';
+import { configuredRule, specialLabel, evaluateQuorum, usesOfficerRates } from '@/lib/quorum';
 import { isCorrectionFor, isDecisionMaterial, liveSlides, pageAllowed, pageRangeLabel, prepareProgram, showsQuorumFooter } from '@/lib/broadcast';
 import { shouldHandleGlobalShortcut } from './keyboardScope';
 import ProgramScreen from '@/components/ProgramScreen';
@@ -18,7 +18,7 @@ function quorumPreview(state, meeting, agenda) {
     const activeMemberIdSet = new Set(members.filter(m=>m.is_active!==false && !excluded.has(m.id)).map(m=>m.id));
     const meetingStats = getMeetingAttendanceStats(attendance,meetingId,activeMemberIdSet);
     return { totalMembers:activeMemberIdSet.size, quorumScope: agenda?.type || 'folder',
-        quorumRule: configuredRule(meeting,agenda),
+        quorumRule: configuredRule(meeting,agenda), officerRates:usesOfficerRates(meetingId),
         specialLabel: specialLabel(agenda ? [agenda] : meeting.items),
         specialRule: meeting.quorum_rules?.twoThirds,
         ...getAgendaAttendanceDisplayStats({ agenda, meetingId, meetingStats, attendance, mailElectionVotes, activeMemberIdSet }) };
