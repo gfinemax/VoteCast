@@ -158,8 +158,7 @@ function FieldReview({item,close,approve,disabled}) {
     </dialog>;
 }
 
-function AttendanceSummary({audit,papers,mode,disconnected,children}) {
-    const current=countAttendance(audit);
+function AttendanceSummary({audit,current,papers,mode,disconnected,children}) {
     const joint=audit.agendaResults.some(r=>r.jointApproval);
     const {opening,total,direct,proxy,written,election,onsite,mail}=current;
     const [seen,setSeen]=useState(current);
@@ -444,6 +443,8 @@ function AgendaEntry({item,selected,navigate}) {
 }
 
 export default function CountGrid({board,audit,ballotErrors,getHistory,save,busy,storageKey,decide,disconnected,sampleCounts,attendanceMode,focusId,tools,entryStatus}) {
+    const attendance=countAttendance(audit);
+    const {opening}=attendance;
     const [drafts,setDrafts]=useState(()=>readCountDrafts(storageKey));
     const [previous,setPrevious]=useState(board);
     if (previous!==board) {
@@ -569,6 +570,10 @@ export default function CountGrid({board,audit,ballotErrors,getHistory,save,busy
                 {editable && draftCount>0 && <span className="cs-warn">미제출 {draftCount}건</span>}
                 <button type="button" aria-expanded={listOpen} onClick={()=>setListOpen(!listOpen)}>{listOpen?'목록 접기':'목록 열기'}</button>
             </div>
+            <div className={'cs-opening '+(!disconnected && opening.ready?'cs-good':'cs-warn')}>
+                {disconnected?'총회 성원 확인 대기':!opening.members?'재적 인원 확인 필요':
+                    <>{opening.ready?'총회 성원 충족':'총회 성원 미달'} · 출석 {opening.included}명 / 기준 {opening.target}명</>}
+            </div>
             <div className="cs-find">
                 <label><Search size={18}/><input type="search" aria-label="안건명 검색" placeholder="안건명 검색" value={query} onChange={e=>setQuery(e.target.value)}/></label>
                 <select aria-label="안건 필터" value={filter} onChange={e=>selectFilter(e.target.value)}>
@@ -583,7 +588,7 @@ export default function CountGrid({board,audit,ballotErrors,getHistory,save,busy
         </aside>
         <div className="cs-editor" ref={editor}>
             <div className="cs-top">
-                <AttendanceSummary papers={papers} audit={audit} mode={attendanceMode} disconnected={disconnected}>
+                <AttendanceSummary current={attendance} papers={papers} audit={audit} mode={attendanceMode} disconnected={disconnected}>
                     <b>{sampleCounts && '리허설 · '}{duties[board.duty]}</b>
                     {secretElections.length>0 && <button aria-pressed={filter==='secret'} className={filter==='secret'?'cs-primary':''}
                         onClick={()=>selectFilter(filter==='secret'?'all':'secret')}>비밀선거 통합 개표</button>}

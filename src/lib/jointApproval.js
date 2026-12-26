@@ -1,3 +1,5 @@
+import { agendaQuorumIssue } from './quorum.js';
+
 // One resolution, two paper types, three independent approval decisions.
 // Never use a single candidate's votes as the agenda's yes/no totals.
 export const candidates = [
@@ -140,7 +142,7 @@ export function inspectApproval(row,server,draft,sourceError) {
         : !server.jointApproval?'제6호 집계 DB 업데이트 필요'
         : stale || (!draft && server.needsRecheck)?'변경된 자료 확인'
         : !stats.aggregateWritten || !stats.complete || sourceError || stats.onsite+stats.fixedAttendanceCount!==stats.total?'서면·현장 기준 확인'
-        : !server.quorum?'정족수 미달'
+        : !server.quorum?agendaQuorumIssue(stats,agenda.type)
         : approval.groups.some(g=>g.papers.some(p=>!p.ok))?'교부·회수 수량 확인'
         : (draft || server.counts) && approval.progress!==3?'후보별 표수 확인':'';
     const status=frozen?server.published?'송출 완료':'최종 확정'

@@ -8,6 +8,7 @@ import { isCorrectionFor, isDecisionMaterial, liveSlides, pageAllowed, pageRange
 import { shouldHandleGlobalShortcut } from './keyboardScope';
 import ProgramScreen from '@/components/ProgramScreen';
 import AudioPlayer from './AudioPlayer';
+import VideoPlayer from './VideoPlayer';
 import ScreenDialog from './ScreenDialog';
 
 function quorumPreview(state, meeting, agenda) {
@@ -57,7 +58,7 @@ export function ProgramMonitor({ meeting, live, feed, offline, connected, onPage
     </>;
 }
 
-export default function BroadcastDesk({ meeting, rows, selected, work, live, feed, offline, connected, projector, onPrepare, onPublished }) {
+export default function BroadcastDesk({ meeting, rows, selected, work, live, feed, offline, connected, projector, onPrepare, onPublished, addVideo }) {
     const {actions,state} = useStore();
     const [pageOverride,setPage] = useState(null);
     const [media,setMedia] = useState(null);
@@ -220,6 +221,8 @@ export default function BroadcastDesk({ meeting, rows, selected, work, live, fee
             <button disabled={locked} onClick={()=>send({kind:'blank',label:'화면 가림'},false)}><MonitorOff/>화면 가림</button>
         </div>
         <div className="relative"><AudioPlayer/></div>
+        <VideoPlayer videos={rows.filter(row=>row.kind==='video')} selected={selected}
+            onSelect={select} onAdd={meeting && rows.length ? addVideo : null}/>
         {zoom && preview && <ScreenDialog program={preview} stats={previewStats} preview close={()=>setZoom(false)}/>}
     </main>;
 }

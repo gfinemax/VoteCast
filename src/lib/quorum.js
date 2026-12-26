@@ -56,6 +56,18 @@ export function evaluateQuorum(type, stats, size, configured = null) {
         ready: totalMet && (scopeFor(type) === 'opening' || directMet) };
 }
 
+// Explain a rejected count without overriding the server's decision.
+export function agendaQuorumIssue(stats, type) {
+    const scope = scopeFor(stats.quorumScope || type);
+    const q = evaluateQuorum(scope, stats, stats.totalMembers, stats.quorumRule);
+    if (!q.members) return '재적 인원 확인 필요';
+    const missing = [];
+    const label = scope === 'twoThirds' ? '특별결의 출석' : scope === 'election' ? '선거 참여' : '의결 출석';
+    if (!q.totalMet) missing.push(label+' '+(q.target-q.included)+'명 부족');
+    if (!q.directMet) missing.push('직접 참석 '+(q.directTarget-q.direct)+'명 부족');
+    return missing.join(' · ') || '서버 의결 기준 확인 필요';
+}
+
 export function specialLabel(items = []) {
     const special = items.filter(a => scopeFor(a.type) === 'twoThirds');
     if (!special.length) return null;

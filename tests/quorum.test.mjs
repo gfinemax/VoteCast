@@ -1,6 +1,16 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { configuredRule, defaultRule, evaluateQuorum, frozenRule, meetingReportStats, quorumReport } from '../src/lib/quorum.js';
+import { agendaQuorumIssue, configuredRule, defaultRule, evaluateQuorum, frozenRule, meetingReportStats, quorumReport } from '../src/lib/quorum.js';
+
+test('a majority can open the meeting while individual votes still require attendance', () => {
+    const stats={totalMembers:100,direct:16,proxy:5,fixedAttendanceCount:30};
+    assert.equal(evaluateQuorum('folder',stats,100).ready,true);
+    assert.equal(evaluateQuorum('folder',{...stats,direct:15},100).ready,false);
+    assert.equal(agendaQuorumIssue(stats,'majority'),'직접 참석 4명 부족');
+    assert.equal(agendaQuorumIssue(stats,'special'),'특별결의 출석 16명 부족 · 직접 참석 4명 부족');
+    assert.equal(agendaQuorumIssue(stats,'election'),'선거 참여 5명 부족 · 직접 참석 4명 부족');
+    assert.equal(agendaQuorumIssue({...stats,direct:20},'majority'),'서버 의결 기준 확인 필요');
+});
 
 const meeting = { id:1, type:'folder' };
 const special = { id:2, type:'twoThirds',title:'조합규약 변경의 건' };

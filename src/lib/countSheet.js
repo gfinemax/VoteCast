@@ -1,7 +1,7 @@
 import { buildDefaultDeclaration, calculateAgendaPass } from './voteCalculations.js';
 import { getElectionResultLabel, getElectionRule } from './electionRules.js';
 import { paperReference } from './paperIssue.js';
-import { configuredRule, evaluateQuorum } from './quorum.js';
+import { agendaQuorumIssue, configuredRule, evaluateQuorum } from './quorum.js';
 import { inspectApproval } from './jointApproval.js';
 
 export const columns = { issued:'기준', returned:'투표수', yes:'찬성', no:'반대', abstain:'기권·무효', invalid:'중 무효' };
@@ -202,7 +202,7 @@ export function inspectCount(row, server, draft, elections, sourceError, papers)
         !stats.complete || sourceError ? (isElection?'우편':'서면')+' 원본 확인' : '';
     const outdated = server.revision!==agenda.vote_revision;
     const issue = frozen ? '' : outdated ? '동기화 대기' : stale || (!draft && server.needsRecheck) ? '변경된 자료 확인' : sourceIssue || countWarning ||
-        (!server.quorum ? '정족수 미달' : (counts || draft) && formatError) || (diff ? '합계 불일치' : '');
+        (!server.quorum ? agendaQuorumIssue(stats,agenda.type) : (counts || draft) && formatError) || (diff ? '합계 불일치' : '');
     // In dual entry the other clerk's receipt is visible before their counts are.
     // Rehearsal can also retain counts after a receipt has been invalidated.
     const submitted = !frozen && !!server.counts && !!(server.chairSubmitted || server.first || server.second || server.matched);

@@ -314,6 +314,7 @@ export default function StudioPage() {
                     folder:row?.kind==='slides' && (row.report || isDecisionMaterial(row)) ? rows.find(r=>r.id===row.after) : null})}
                 manage={()=>setPanel({kind:'manage',originalId:currentAgendaId})}/>}
             <BroadcastDesk key={'desk-'+meeting?.id} {...{meeting,rows,selected,live,feed,offline,connected,projector}} work={reporting ? null : work}
+                addVideo={()=>setPanel({kind:'edit',meetingId:meeting.id,defaultKind:'video'})}
                 onPrepare={choose} onPublished={async program=>{
                     const pos=rows.findIndex(row=>row.id===program.id);
                     if (pos<0) return;
@@ -377,7 +378,7 @@ export default function StudioPage() {
         </Modal>}
         {panel?.kind==='renameFolder' && <OpeningFolderEditor row={panel.row} save={saveFolderName} close={close}/>}
         {panel?.kind==='edit' && meeting && <Modal title={(panel.folder?.folderName?'발표 자료':panel.folder?.memberIntro?'조합원 협조 요청사항 발표 자료':panel.folder?.agenda?'의결안건 발표 자료':panel.folder?'보고 발표 자료':'안내 및 자료')+(panel.row?' 편집':' 추가')} onClose={close}>
-            <CueEditor initial={panel.row} folder={panel.folder}
+            <CueEditor initial={panel.row} folder={panel.folder} defaultKind={panel.defaultKind}
                 presentations={panel.folder && !panel.row ? presentationChoices(meeting,additions,rows) : undefined}
                 rows={rows} after={selected?.after || selected?.id} onSave={saveCue} onClose={close}/>
         </Modal>}

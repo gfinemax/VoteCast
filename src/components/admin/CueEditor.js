@@ -13,8 +13,8 @@ const types = {
     video: ['동영상', 'video/mp4,video/webm']
 };
 
-export default function CueEditor({ rows, initial, folder, presentations=[], after, onSave, onClose }) {
-    const [kind, setKind] = useState(folder ? 'slides' : initial?.kind || 'notice');
+export default function CueEditor({ rows, initial, folder, presentations=[], after, onSave, onClose, defaultKind='notice' }) {
+    const [kind, setKind] = useState(folder ? 'slides' : initial?.kind || defaultKind);
     const [selected, setSelected] = useState(presentations[0]?.src || '');
     const reused = presentations.find(item=>item.src===selected);
     const removed = !!selected && !reused;
@@ -115,12 +115,12 @@ export default function CueEditor({ rows, initial, folder, presentations=[], aft
             {removed && <span role="alert" className="text-sm text-red-700">자료 목록이 변경되었습니다. 파일을 다시 선택하세요.</span>}
         </label>}
         {!reused && <label>제목<input ref={titleInput} name="title" defaultValue={initial?.title} maxLength={36} disabled={busy} required
-            placeholder={kind==='slides'?'파일 선택 시 자동 입력':'예시 · 휴식 후 2부를 시작합니다'}/></label>}
+            placeholder={kind==='slides' || kind==='video'?'파일 선택 시 자동 입력':'예시 · 휴식 후 2부를 시작합니다'}/></label>}
         {kind==='notice' ? <label>안내 문구<textarea name="body" maxLength={80} rows={3} defaultValue={initial?.body} /></label> : <>
             {!reused && <>
             <label>{kind==='slides'?'발표 자료 (PPT · PPTX · PDF)':'자료 파일'}<input key={kind} type="file" name="file" disabled={busy} accept={types[kind][1]} onChange={e=>{
                 const file = e.target.files?.[0];
-                if (file && kind==='slides' && !titleInput.current.value.trim()) titleInput.current.value=file.name.replace(/\.[^.]+$/,'').slice(0,36);
+                if (file && (kind==='slides' || kind==='video') && !titleInput.current.value.trim()) titleInput.current.value=file.name.replace(/\.[^.]+$/,'').slice(0,36);
             }}/></label>
             <label>{kind==='slides'?'또는 공개 PDF 주소':'또는 공개 파일 주소'}<input type="url" disabled={busy} value={src} onChange={e=>setSrc(e.target.value)} placeholder="https://…"/></label>
             </>}

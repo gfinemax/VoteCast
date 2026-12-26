@@ -115,6 +115,7 @@
 .cs-sidebar {display:flex;flex-direction:column;padding:12px 8px 0;border-right:1px solid #d4dfed}
 .cs-list-head,.cs-find,.cs-progress,.cs-agenda strong,.cs-attendance,.cs-top,.cs-subtotal,.cs-warning,.cs-state,.cs-sum {display:flex;align-items:center;gap:8px}
 .cs-list-head,.cs-find {padding:0 7px 12px}
+.cs-opening {padding:0 7px 10px;font-size:14px;font-weight:600;word-break:keep-all}
 .cs-list-head h2 {font-size:clamp(19px,1.85cqi,25px)}
 .cs-list-head button {display:none}
 .cs-list-head b,.cs-sum strong b {color:#1253db}
@@ -219,7 +220,7 @@ small.cs-breakdown {font-size:clamp(13px,1.8cqi,16px);font-weight:600}
     .cs-sidebar {padding:8px;border:0;border-bottom:1px solid #d4dfed}
     .cs-list-head {padding:0 2px}
     .cs-list-head button {display:block;padding:6px;font-size:13px}
-    .cs-sidebar[data-open=false] :is(.cs-find,.cs-agendas) {display:none}
+    .cs-sidebar[data-open=false] :is(.cs-opening,.cs-find,.cs-agendas) {display:none}
     .cs-find {padding:6px 3px}
     .cs-agendas {max-height:clamp(90px,22dvh,200px)}
     .cs-result {display:flex;justify-content:space-around;margin:5px 0 0;padding:3px}
