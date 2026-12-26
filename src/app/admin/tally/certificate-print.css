@@ -1,3 +1,22 @@
+#certificate-print-area .certificate-sheet {
+    position: relative;
+}
+
+#certificate-print-area .certificate-watermark {
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    transform: translate(-50%, -50%) rotate(-32deg);
+    z-index: 1;
+    pointer-events: none;
+    user-select: none;
+    white-space: nowrap;
+    font-size: 68px;
+    font-weight: 900;
+    letter-spacing: .12em;
+    color: rgb(154 52 18 / 13%);
+}
+
 #certificate-print-area:not([data-printing]) .certificate-sheet > footer {
     margin: 2.5rem 0;
 }
@@ -14,7 +33,6 @@
 }
 
 #certificate-print-area[data-printing] .certificate-sheet {
-    position: relative;
     height: 264mm;
 }
 

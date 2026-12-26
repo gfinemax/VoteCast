@@ -3,12 +3,14 @@
 import { useEffect, useRef } from 'react';
 import './certificate-print.css';
 
-export function CertificateSheet({ number, children }) {
+export function CertificateSheet({ number, children, draft }) {
     return (
         <div className="certificate-sheet">
+            {draft && <span className="certificate-watermark" aria-hidden="true">테스트용</span>}
             <div className="certificate-content">{children}</div>
             <footer className="flex justify-between border-t border-slate-300 pt-2 text-xs text-slate-500">
                 <span>대방동지역주택조합 · 선거관리위원회 투표결과 확인서</span>
+                {draft && <strong className="text-amber-900">테스트용 · 미확정</strong>}
                 <span>{number} / 3</span>
             </footer>
         </div>

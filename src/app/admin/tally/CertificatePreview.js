@@ -1,6 +1,6 @@
 'use client';
 
-import { Plus, Printer, Save, Trash2 } from 'lucide-react';
+import { Eye, Plus, Printer, Save, Trash2 } from 'lucide-react';
 import { approvalReportRows } from '@/lib/jointApproval';
 import CertificateSeal, { useCertificateSeal } from '@/components/admin/CertificateSeal';
 import { CertificateSheet, useCertificatePrint } from './CertificatePrint';
@@ -110,10 +110,11 @@ export default function CertificatePreview({
             electionMailMemberIds.add(row.member.id);
         }
     });
-    const savedDetails = confirmation?.meetingDetails || meetingDetails;
-    const savedCommittee = confirmation?.committeeMembers || committeeMembers;
+    const draft = !confirmation?.finalResults;
+    const savedDetails = draft ? meetingDetails : confirmation.meetingDetails || meetingDetails;
+    const savedCommittee = draft ? committeeMembers : confirmation.committeeMembers || committeeMembers;
     const seal = useCertificateSeal(confirmation);
-    const savedSeal = seal.printImage;
+    const savedSeal = draft ? null : seal.printImage;
     const electionMailCount = confirmation?.electionMailCount ?? electionMailMemberIds.size;
     const electionOnsiteCount = Math.max((audit.meetingStats.election || 0) - electionMailCount, 0);
 
@@ -218,19 +219,22 @@ export default function CertificatePreview({
                             <Button
                                 variant="secondary"
                                 className="h-9 w-full rounded-md border-slate-200 text-xs font-black transition-all active:scale-[0.98] hover:bg-slate-50"
-                                onClick={onPrint}
-                                disabled={isSaving || !seal.ready}
+                                onClick={draft ? () => window.print() : onPrint}
+                                disabled={isSaving || (!draft && !seal.ready)}
                             >
-                                <Printer size={16} className="mr-2" />
-                                확인서 PDF 저장 / 인쇄 · A4 3쪽
+                                {draft ? <><Eye size={16} />테스트용 미리보기 · A4 3쪽</> :
+                                    <><Printer size={16} />확인서 PDF 저장 / 인쇄 · A4 3쪽</>}
                             </Button>
+                            {draft && <p className="text-xs leading-relaxed text-slate-600">
+                                저장 없이 인쇄 미리보기에서 레이아웃을 확인하세요. 직인 없이 각 쪽에 ‘테스트용’이 표시됩니다.
+                            </p>}
                         </div>
                     </aside>
                 </div>
             </Card>
 
             <div id="certificate-print-area" ref={printArea} className="bg-white px-8 py-10 text-slate-950 shadow-sm ring-1 ring-slate-200">
-                <CertificateSheet number={1}>
+                <CertificateSheet number={1} draft={draft}>
                     <div className="text-center">
                         <div className="text-sm font-bold text-slate-700">대방동지역주택조합</div>
                         <h1 className="mt-[6px] text-[28px] font-black tracking-normal">선거관리위원회 투표결과 확인서</h1>
@@ -309,7 +313,7 @@ export default function CertificatePreview({
                     {firstElection > 0 && <CertificateResults election rows={electionResults.slice(0, firstElection)} />}
                 </CertificateSheet>
 
-                <CertificateSheet number={2}>
+                <CertificateSheet number={2} draft={draft}>
                     {(firstStandard < standardResults.length || !hasElection) && (
                         <CertificateResults rows={standardResults.slice(firstStandard)} offset={firstStandard} />
                     )}
@@ -318,7 +322,7 @@ export default function CertificatePreview({
                     )}
                 </CertificateSheet>
 
-                <CertificateSheet number={3}>
+                <CertificateSheet number={3} draft={draft}>
                     <section className="mt-7">
                         <h2 className="border-b-2 border-slate-900 pb-2 text-base font-black">선거관리위원회 확인</h2>
                         <p className="mt-4 text-sm leading-7">
