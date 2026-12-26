@@ -1,6 +1,7 @@
 'use client';
 
 import { useImperativeHandle, useMemo, useRef, useState } from 'react';
+import Link from 'next/link';
 import { LayoutDashboard, Users, FilePenLine, ListChecks, FileCheck2, Printer, ChevronRight, LockKeyhole } from 'lucide-react';
 import { useStore } from '@/lib/store';
 import { isWrittenCountingOpen } from '@/lib/storeHelpers';
@@ -83,6 +84,7 @@ function WrittenSummary({meeting,board,open,errors,report}) {
 
 function Closing({meeting,report,opening,certificate,print,save,busy,go,canIssue}) {
     const {state,actions}=useStore();
+    const admin=state.role==='admin';
     const {voteData,agendas,attendance,writtenVotes,mailElectionVotes,ballotErrors}=state;
     const defaults=voteData.certificateDefaults?.[meeting.id];
     const [members,setMembers]=useState(certificate?.committeeMembers || defaults?.committeeMembers || ['선거관리위원장','선거관리위원','선거관리위원'].map(role=>({role,name:''})));
@@ -111,7 +113,11 @@ function Closing({meeting,report,opening,certificate,print,save,busy,go,canIssue
             <button className="cm-btn" onClick={async()=>{
                 try { setHistory(await actions.committeeDocument(meeting.id,'history'));setError(''); }
                 catch(e){ setError(e.message); }
-            }}>확정·정정 이력</button></div>
+            }}>확정·정정 이력</button>
+            {admin && <Link className="cm-primary" target="_blank" rel="noopener"
+                href={'/admin/tally?tab=certificate&meeting='+encodeURIComponent(meeting.id)}>
+                <Printer size={17}/>직인 양식 열기 · A4 3쪽
+            </Link>}</div>
         {error && <p role="alert">{error}</p>}
         {history && <div className="cm-history"><button className="cm-btn" onClick={()=>setHistory(null)}>닫기</button>
             {!history.length && <p>기록이 없습니다.</p>}
@@ -137,16 +143,19 @@ function Closing({meeting,report,opening,certificate,print,save,busy,go,canIssue
             {canIssue && members.length>1 && <button className="cm-btn" onClick={()=>setMembers(members.slice(0,-1))}>마지막 위원 삭제</button>}
         </fieldset>
         {!canIssue && <p>관리자는 내용을 확인하고 인쇄할 수 있습니다. 최종 저장은 발급 담당자가 진행합니다.</p>}
-        {valid && <p>서명·날인용 출력입니다. 등록 직인은 관리자가 선거 관리에서 적용합니다.</p>}
+        {admin ? <p>{!valid ? '직인 양식은 미리볼 수 있으며, 최종 저장 후 인쇄할 수 있습니다.' :
+            certificate.sealId ? '직인 양식에서 저장된 직인을 확인하고 인쇄하세요.' :
+            '저장본에 직인이 없습니다. 직인 양식에서 ‘이 확인서에 기본 직인 적용’을 선택한 뒤 인쇄하세요.'}</p> :
+            valid && <p>서명·날인용 출력입니다. 등록 직인은 관리자가 선거 관리에서 적용합니다.</p>}
         <footer className="cm-actions">
             {canIssue && <><span className="cm-warn">{problem}</span>
                 <button className="cm-btn" disabled={!!problem || busy} onClick={commit}>확인서 최종 저장</button></>}
-            {!valid && state.role==='admin' ?
-                <button className="cm-primary" disabled={busy} onClick={()=>print({kind:'review',doc:{
+            {!valid && admin ?
+                <button className="cm-btn" disabled={busy} onClick={()=>print({kind:'review',doc:{
                     title:meeting.title,held,place,members,opening,rows:audit.agendaResults.flatMap(approvalReportRows),
                     items:meeting.items,createdAt:new Date().toISOString()
-                }})}>검토용 미리보기 · 인쇄 / PDF</button> :
-                <button className="cm-primary" disabled={!valid || busy} onClick={()=>print({kind:'certificate',doc:certificate})}>저장본 인쇄 / PDF</button>}</footer>
+                }})}>검토용 인쇄 / PDF · 직인 없음</button> :
+                <button className={admin?'cm-btn':'cm-primary'} disabled={!valid || busy} onClick={()=>print({kind:'certificate',doc:certificate})}>직접 서명·날인용 인쇄 / PDF</button>}</footer>
     </main>;
 }
 
