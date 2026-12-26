@@ -803,6 +803,7 @@ test('Supabase migration, role boundaries, atomic check-in, aggregate and frozen
     await db.exec(await readFile(new URL('../supabase/migrations/20261224124611_meeting_co_chair.sql',import.meta.url),'utf8'));
     await db.exec(await readFile(new URL('../supabase/migrations/20261224222201_studio_count_preview.sql',import.meta.url),'utf8'));
     await db.exec(await readFile(new URL('../supabase/migrations/20261224230950_joint_approval.sql',import.meta.url),'utf8'));
+    await db.exec(await readFile(new URL('../supabase/migrations/20261226025508_admin_solo_certificate.sql',import.meta.url),'utf8'));
     await t.test('closed desks can prepare new QR devices without access until their own meeting opens',async()=>{
         const manage=async(action,account)=> (await db.query(
             'select public.votecast_desks($1,5,$2,$3,$4) as result',
@@ -1758,7 +1759,15 @@ test('Supabase migration, role boundaries, atomic check-in, aggregate and frozen
         const opening=await document('opening',{counts:[stats.totalMembers,40,5,15],rule:null});
         const paper={opening:opening.confirmedAt,results:{4101:{snapshot:live.vote_snapshot}},reviews:[],committeeMembers:[{name:'위원장'}]};
         await assume('admin');
-        await assert.rejects(document('certificate',paper),/위원장/);
+        await assert.rejects(document('certificate',{...paper,results:{}}),/변경된 안건/);
+        await assert.rejects(document('certificate',{...paper,sealId:'not-a-seal'}),/직인/);
+        const issued=await document('certificate',{...paper,title:'확인서 제목',certificateDate:'2026-12-26'});
+        assert.equal(issued.meetingDetails.title,'확인서 제목');
+        assert.equal(issued.meetingDetails.certificateDate,'2026-12-26');
+        assert.equal(issued.finalResults[0].final.yes,48);
+        await assert.rejects(document('certificate',paper),/다른 단말/);
+        await assert.rejects(db.exec("update system_settings set vote_data=jsonb_set(vote_data,'{tallyConfirmations,4100,finalResults}','[]')"),/위원장/);
+        paper.previous=issued.confirmedAt;
         await assert.rejects(db.exec("update agendas set vote_snapshot=null,correction_reason='오류' where id=4101"),/위원장/);
         await assume('commission');
         await db.exec("set test.identity='first'");

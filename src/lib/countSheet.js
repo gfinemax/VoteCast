@@ -11,7 +11,7 @@ export const duties = { first:'1차 입력', second:'독립 검산', chair:'위�
 export const modes = {solo:'위원장 단독 입력 + 현장 검산', dual:'위원 2인 독립 입력 + 자동 대조 검산'};
 export const canDecide = board => board?.duty==='chair' || (board?.mode!=='solo' && board?.duty==='admin');
 export function certificateAccess(board, role) {
-    const issue = !!board && !board.unavailable && (!board.enabled || canDecide(board));
+    const issue = !!board && !board.unavailable && (!board.enabled || canDecide(board) || role === 'admin');
     return { view: role === 'admin' || issue, issue };
 }
 export const canEnter = board => board?.active && (board.mode==='solo'

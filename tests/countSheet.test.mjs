@@ -2,9 +2,9 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { canEnter, canDecide, canSetWrittenMode, certificateAccess, editCountField, inspectCount } from '../src/lib/countSheet.js';
 
-test('admins can review and print solo certificates without acquiring chair decisions', () => {
+test('admins can issue solo certificates without acquiring chair decisions', () => {
     const solo = { enabled:true, mode:'solo', duty:'admin' };
-    assert.deepEqual(certificateAccess(solo,'admin'), {view:true,issue:false});
+    assert.deepEqual(certificateAccess(solo,'admin'), {view:true,issue:true});
     assert.equal(canDecide(solo),false);
     assert.deepEqual(certificateAccess({...solo,mode:'dual'},'admin'), {view:true,issue:true});
     assert.deepEqual(certificateAccess({...solo,duty:'chair'},'commission'), {view:true,issue:true});

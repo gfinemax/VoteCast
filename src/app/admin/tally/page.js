@@ -706,7 +706,7 @@ function MeetingTally({ selectedMeetingId, dataVersion, setSelectedMeetingId, gr
 
 
     const validationError = dataConnectionError
-        || (countStatus?.mode==='solo' && ['manual','certificate'].includes(activeTab) && '위원장 단독 입력 총회입니다. 위원장이 선관위 업무에서 확인서를 저장합니다.')
+        || (countStatus?.mode==='solo' && activeTab==='manual' && '위원장 단독 입력 총회입니다. 관리자는 선관위 확인서에서 확정된 결과로 확인서를 저장할 수 있습니다.')
         || (selectedMeeting && 'secret_ballot' in selectedMeeting && !voteData.openingReports?.[selectedMeetingId] && '선관위 업무에서 성원 보고를 먼저 저장하세요.')
         || (rankings.some(g=>!g.saved && g.rows.some(r=>r.agenda.vote_snapshot?.result==='PENDING')) && '확정된 선거의 판정을 먼저 기록하세요.')
         || ((countStatus?.enabled || (selectedMeeting && 'secret_ballot' in selectedMeeting)) && finalResults.some(r=>!r.frozen) && '모든 안건을 확정한 뒤 최종 확인서를 저장하세요.')
@@ -742,13 +742,29 @@ function MeetingTally({ selectedMeetingId, dataVersion, setSelectedMeetingId, gr
     };
 
     const handleConfirm = async (metadataOnly = false, previewSealId) => {
-        if (countStatus?.mode==='solo') return alert('위원장이 선관위 업무에서 확인서를 저장합니다.');
+        if (countStatus?.mode==='solo' && metadataOnly!==true) return alert('위원장만 개표 결과를 확정할 수 있습니다.');
         const preserve = metadataOnly === true && !!confirmation?.finalResults;
         if (!selectedMeetingId || !finalResults.length || isSaving) return;
         if (!preserve && validationError) return alert(validationError);
         setIsSaving(true);
         try {
             const opening = voteData.openingReports?.[selectedMeetingId];
+            if (countStatus?.mode==='solo') {
+                if (validationError) return alert(validationError);
+                if (!committeeMembers[0]?.name?.trim()) return alert('위원장 성명을 입력하세요.');
+                await actions.committeeDocument(selectedMeetingId, 'certificate', {
+                    version: dataVersion, previous: confirmation?.confirmedAt,
+                    opening: opening?.confirmedAt, reviews: reviews || [],
+                    title: meetingDetails.title, location: meetingDetails.location,
+                    heldAt: meetingDetails.heldAt, certificateDate: meetingDetails.certificateDate,
+                    committeeMembers, sealId: confirmation ? confirmation.sealId ?? null : previewSealId,
+                    results: Object.fromEntries(audit.agendaResults.map(row => [row.id, {
+                        snapshot: row.agenda.vote_snapshot, thresholdLabel: row.thresholdLabel
+                    }]))
+                });
+                alert('확정된 개표 결과로 확인서 정보를 저장했습니다.');
+                return;
+            }
             const payload = {
                 opening,
                 meetingId: selectedMeetingId,
@@ -923,7 +939,7 @@ function MeetingTally({ selectedMeetingId, dataVersion, setSelectedMeetingId, gr
                         onApplySeal={handleApplySeal}
                         confirmation={confirmation}
                         onPrint={handlePrint}
-                        onSave={countStatus?.mode==='solo' ? null : sealId => handleConfirm(true, sealId)}
+                        onSave={countStatus && !countStatus.unavailable && !dataConnectionError ? sealId => handleConfirm(true, sealId) : null}
                         isSaving={isSaving}
                     />
                 )}
