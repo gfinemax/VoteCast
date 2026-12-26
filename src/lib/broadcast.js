@@ -28,7 +28,7 @@ export function presentationChoices(meeting, additions, rows) {
         const parent = anchors.get(after);
         if (!parent || kind!=='slides' || !title || choices.has(src)) continue;
         if (!/^https:\/\/[^\s]+$/i.test(src) || /\.pptx?([?#]|$)/i.test(src)) continue;
-        choices.set(src,{src,title,context:parent.report ? parent.body : parent.agenda?.title || parent.label});
+        choices.set(src,{src,title,context:parent.report ? parent.body : parent.agenda?.title || parent.folderName || parent.label});
     }
     const src = meeting.presentation_source;
     if (/^https:\/\/[^\s?#]+\.pdf([?#]\S*)?$/i.test(src) && !choices.has(src)) {
@@ -119,7 +119,19 @@ export function groupDecisionRows(meetingId, rows) {
     return entries;
 }
 
-export function makeRundown(meeting, additions = [], memberSlidesAvailable = true) {
+// Opening folders are an operator view of existing cues. Keep the meeting-scoped
+// ID, projector text and attachment anchors independent of the editable name.
+export function renameOpeningFolder(names = {}, row, value) {
+    if (!row?.folderName || row.custom || row.section !== 'opening') throw new Error('개회 순서를 다시 확인하세요.');
+    const name = value.trim();
+    if (!name || name.length > 36) throw new Error('폴더 이름을 1~36자로 입력하세요.');
+    const updated = { ...names };
+    if (name === row.label) delete updated[row.id];
+    else updated[row.id] = name;
+    return updated;
+}
+
+export function makeRundown(meeting, additions = [], memberSlidesAvailable = true, openingFolderNames = {}) {
     if (!meeting) return [];
     const rows = [];
     // Meeting 25 presents all three candidates together in agenda 6. Keep the
@@ -139,10 +151,15 @@ export function makeRundown(meeting, additions = [], memberSlidesAvailable = tru
         }
         return row;
     };
-    push('intro', '개회 전 안내', 'notice', '잠시 후 총회를 시작합니다', '휴대전화를 진동으로 전환해 주세요.');
-    push('quorum', '성원 보고', 'quorum', '성원 현황');
-    push('open', '개회 선언', 'notice', '개회 선언', meeting.title);
-    push('greet', '인사말', 'notice', '인사말');
+    function opening(key, label, kind, title, body) {
+        const row = push(key, label, kind, title, body);
+        const name = openingFolderNames?.[row.id];
+        row.folderName = typeof name === 'string' && name.trim() || label;
+    }
+    opening('intro', '개회 전 안내', 'notice', '잠시 후 총회를 시작합니다', '휴대전화를 진동으로 전환해 주세요.');
+    opening('quorum', '성원 보고', 'quorum', '성원 현황');
+    opening('open', '개회 선언', 'notice', '개회 선언', meeting.title);
+    opening('greet', '인사말', 'notice', '인사말');
     const reports = meeting.report_items || [];
     section = 'reports';
     if (reports.length) push('reports', '보고안건 시작', 'notice', '보고안건');

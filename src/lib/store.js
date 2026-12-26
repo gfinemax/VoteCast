@@ -966,7 +966,7 @@ export function StoreProvider({ children, role, deskOnly = false }) {
             const { error, data } = await updateSystemSettings({ vote_data: newVoteData });
             if (error || !data) throw error || new Error('저장된 설정을 확인할 수 없습니다.');
             setState(prev => ({ ...prev, voteData: newVoteData }));
-            broadcastSystemSettingsSync({ vote_data: newVoteData }, field === 'broadcastCues');
+            broadcastSystemSettingsSync({ vote_data: newVoteData }, field === 'broadcastCues' || field === 'openingFolderNames');
         },
 
         publishProgram: async program => {

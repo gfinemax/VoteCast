@@ -98,9 +98,9 @@ export default function CueEditor({ rows, initial, folder, presentations=[], aft
     }
 
     return <form onSubmit={save} className="vc-cue-form">
-        {folder ? <p className="rounded-lg bg-blue-50 p-3 text-sm font-semibold text-blue-900">{folder.agenda?.title || folder.label}</p> : <>
+        {folder ? <p className="rounded-lg bg-blue-50 p-3 text-sm font-semibold text-blue-900">{folder.agenda?.title || folder.folderName || folder.label}</p> : <>
             <label>삽입할 위치<select name="after" defaultValue={anchor.id} disabled={busy}>
-                {anchors.map(row=><option key={row.id} value={row.id}>{row.agenda ? row.agenda.title+' · ' : ''}{row.label} 다음</option>)}
+                {anchors.map(row=><option key={row.id} value={row.id}>{row.agenda ? row.agenda.title+' · ' : ''}{row.folderName || row.label} 다음</option>)}
             </select></label>
             <label>종류<select value={kind} disabled={busy} onChange={e=>{setKind(e.target.value);setSrc('');}}>
                 {Object.entries(types).map(([value,[name]])=><option value={value} key={value}>{name}</option>)}

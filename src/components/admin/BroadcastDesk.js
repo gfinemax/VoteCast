@@ -80,10 +80,12 @@ export default function BroadcastDesk({ meeting, rows, selected, work, live, fee
     const resultLocked = selected?.kind==='result' && !preview;
     const supported = feed?.broadcastVersion===1;
     const locked = !supported || busy || offline || !!state.dataConnectionError;
-    const label = selected?.agenda ? selected.agenda.title+' · '+selected.label : selected?.label;
+    const label = selected?.agenda ? selected.agenda.title+' · '+selected.label : selected?.folderName || selected?.label;
     const memberPage = page=>rows.find(row=>row.memberNotice && !row.custom && row.page===page);
     const slides = selected?.memberNotice ? (selected.kind==='slides' ? selected
         : rows.find(row=>row.memberIntro && isDecisionMaterial(row)) || memberPage(1))
+        : selected?.section==='opening'
+        ? selected.kind==='slides' ? selected : rows.find(row=>row.kind==='slides' && row.after===(selected.after || selected.id))
         : selected?.section==='reports'
         ? selected.kind==='slides' ? selected : rows.find(row=>row.kind==='slides' && row.report && row.report.id===selected.report?.id)
         : selected && isDecisionMaterial(selected) ? selected
@@ -213,7 +215,7 @@ export default function BroadcastDesk({ meeting, rows, selected, work, live, fee
         </section>
         <div className="vc-quick">
             <button disabled={!quorum} title="성원 현황 준비 · 3 키로 즉시 송출" onClick={()=>select(quorum)}><Users/>성원 현황</button>
-            <button disabled={!slides} title="현재 안건 발표 자료 준비 · 미리보기 확인 후 2 키로 송출" onClick={()=>select(slides)}><FileText/>발표 자료</button>
+            <button disabled={!slides} title="현재 순서의 발표 자료 준비 · 미리보기 확인 후 2 키로 송출" onClick={()=>select(slides)}><FileText/>발표 자료</button>
             <button disabled={!pause} onClick={()=>select(pause)}><Coffee/>휴식 안내</button>
             <button disabled={locked} onClick={()=>send({kind:'blank',label:'화면 가림'},false)}><MonitorOff/>화면 가림</button>
         </div>

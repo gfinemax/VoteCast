@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { copyReports, groupDecisionRows, isCorrectionFor, isDecisionMaterial, liveSlides, makeRundown, materialCueId, meetingGroups, moveMaterial, normalizeMaterials, pageAllowed, pastReportIds, prepareProgram, presentationChoices, programSettings, publishedProgram, showsQuorumFooter } from '../src/lib/broadcast.js';
+import { copyReports, groupDecisionRows, isCorrectionFor, isDecisionMaterial, liveSlides, makeRundown, materialCueId, meetingGroups, moveMaterial, normalizeMaterials, pageAllowed, pastReportIds, prepareProgram, presentationChoices, programSettings, publishedProgram, renameOpeningFolder, showsQuorumFooter } from '../src/lib/broadcast.js';
 
 const meetings = () => meetingGroups([
     { id:1, type:'folder', title:'A', presentation_source:'master.pdf' },
@@ -8,6 +8,33 @@ const meetings = () => meetingGroups([
     { id:3, type:'election', title:'선거', presentation_source:'local.pdf' },
     { id:4, type:'folder', title:'B' }
 ]);
+
+test('renaming all four opening folders preserves old attachments, program content and other meetings', () => {
+    const [a,b] = meetings();
+    const anchors = makeRundown(a).filter(row=>row.folderName);
+    const defaults = ['개회 전 안내','성원 보고','개회 선언','인사말'];
+    assert.deepEqual(anchors.map(row=>row.folderName),defaults);
+    const files = anchors.map((row,index)=>({
+        id:materialCueId(row,'slides'),after:row.id,title:'자료 '+index,kind:'slides',
+        src:'https://example.com/'+index+'.pdf',page:3,endPage:4
+    }));
+    const old = makeRundown(a,files);
+    let names = {};
+    for (const row of anchors) names = renameOpeningFolder(names,row,'  새 '+row.label+'  ');
+    const renamed = makeRundown(a,files,true,names);
+    assert.deepEqual(renamed.filter(row=>row.folderName).map(row=>row.folderName),defaults.map(label=>'새 '+label));
+    assert.deepEqual(renamed.filter(row=>row.section==='opening').map(row=>row.id),
+        anchors.flatMap((row,i)=>[row.id,files[i].id]));
+    assert.deepEqual(renamed.map(row=>prepareProgram(row,a)),old.map(row=>prepareProgram(row,a)));
+    assert.deepEqual(makeRundown(b,[],true,names).filter(row=>row.folderName).map(row=>row.folderName),defaults);
+    assert.equal(presentationChoices(a,files,renamed).find(choice=>choice.src===files[0].src).context,'새 개회 전 안내');
+    const reset = renameOpeningFolder(names,renamed[0],defaults[0]);
+    assert.equal(makeRundown(a,files,true,reset)[0].folderName,defaults[0]);
+    assert.equal(names[anchors[0].id],'새 개회 전 안내');
+    assert.throws(()=>renameOpeningFolder(names,renamed[1],'다른 자료'));
+    assert.throws(()=>renameOpeningFolder(names,renamed[0],'  '));
+    assert.throws(()=>renameOpeningFolder(names,renamed[0],'가'.repeat(37)));
+});
 
 test('the agenda sequence supports interludes and separate meeting and election quorum screens', () => {
     const [a,b] = meetings();

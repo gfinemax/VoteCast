@@ -26,7 +26,7 @@ function MaterialStatus({ sync, syncError, refreshMaterials }) {
 }
 
 export default function Rundown({ meeting, rows, selected, work, live, connected, choose, edit, manage, tallyUrl, sync, syncError, refreshMaterials,
-    manageReports, addMaterial, reorder, moving }) {
+    manageReports, addMaterial, reorder, moving, renameFolder }) {
     const [expanded,setExpanded] = useState({});
     const [folded,setFolded] = useState({});
     const list = useRef(null);
@@ -54,25 +54,30 @@ export default function Rundown({ meeting, rows, selected, work, live, connected
             <Plus size={15}/>발표 자료 추가
         </button>;
     }
-    function renderReport(row) {
-        const id = row.report.id;
-        const active = liveRow?.report?.id===id;
-        const prepared = selected?.report?.id===id;
+    function renderCueFolder(row) {
+        const id = row.id;
+        const name = row.folderName || row.label;
+        const children = row.folderName
+            ? rows.filter(child=>child.id===id || child.after===id)
+            : rows.filter(child=>child.report?.id===row.report.id);
+        const active = children.some(child=>child.id===live?.id);
+        const prepared = children.some(child=>child.id===selected?.id);
         const open = expanded[id] ?? (active || prepared);
-        const children = rows.filter(child=>child.report?.id===id);
         const files = children.filter(child=>child.kind==='slides').length;
-        const state = active ? 'vc-current' : prepared ? 'vc-selected' : past.has(id) ? 'vc-past' : '';
+        const state = active ? 'vc-current' : prepared ? 'vc-selected' : past.has(row.report?.id) ? 'vc-past' : '';
         return <div key={row.id}>
             <div className={'vc-group vc-report '+state}>
-                <button className="flex min-w-0 flex-1 items-center gap-2 text-left" title={row.label}
+                <button className="flex min-w-0 flex-1 items-center gap-2 text-left" title={name}
                     onClick={()=>{setExpanded({...expanded,[id]:true});choose(row);}}>
                     {open ? <FolderOpen size={16}/> : <Folder size={16}/>}
-                    <span className="min-w-0 flex-1 break-keep [overflow-wrap:anywhere]">{row.label}</span>
+                    <span className="min-w-0 flex-1 break-keep [overflow-wrap:anywhere]">{name}</span>
                     {!open && files>0 && <span className="shrink-0 text-xs text-blue-700">자료 {files}</span>}
                     {!open && active && <span className="vc-live-tag">{connected?'● LIVE':'선택됨'}</span>}
                     {!open && !active && prepared && <span className="shrink-0 text-xs text-blue-700">준비</span>}
                 </button>
-                <button className="p-1" aria-expanded={open} aria-label={row.body+(open?' 접기':' 펼치기')}
+                {row.folderName && <button className="p-1 text-slate-500" title="폴더 이름 변경" aria-label={name+' 폴더 이름 변경'}
+                    aria-haspopup="dialog" onClick={()=>renameFolder(row)}><Pencil size={15}/></button>}
+                <button className="p-1" aria-expanded={open} aria-label={(row.folderName || row.body)+(open?' 접기':' 펼치기')}
                     onClick={()=>setExpanded({...expanded,[id]:!open})}>
                     {open?<ChevronDown size={15}/>:<ChevronRight size={15}/>}
                 </button>
@@ -141,7 +146,7 @@ export default function Rundown({ meeting, rows, selected, work, live, connected
                     {open?<ChevronDown size={15}/>:<ChevronRight size={15}/>}
                 </button>
             </div>}
-            {(!isChild || open) && <div className={'vc-cue '+(material?'vc-material ':'')+(isChild || row.report || row.ratificationIntro?'vc-child ':'')+(active?'vc-current':prepared?'vc-selected':past.has(row.report?.id)?'vc-past':'')}>
+            {(!isChild || open) && <div className={'vc-cue '+(material?'vc-material ':'')+(isChild || row.report || row.ratificationIntro || row.section==='opening'?'vc-child ':'')+(active?'vc-current':prepared?'vc-selected':past.has(row.report?.id)?'vc-past':'')}>
                 <button className={'flex min-w-0 flex-1 text-left '+(attachment?'flex-col gap-1':'items-center gap-2.5')} onClick={()=>choose(row)} aria-pressed={prepared} title={row.label}>
                     {attachment ? <>
                         <span className="line-clamp-2 break-keep [overflow-wrap:anywhere]">{row.label}</span>
@@ -151,7 +156,7 @@ export default function Rundown({ meeting, rows, selected, work, live, connected
                         </span>
                     </> : <>
                         {row.kind==='result' && !item?.vote_snapshot ? <Lock size={15}/> : <Icon size={16}/>}
-                        <span className={row.report || row.memberNotice?'break-keep [overflow-wrap:anywhere]':'truncate'}>{reportTitle?'보고 제목':intro?'안건 설명':row.label}</span>
+                        <span className={row.report || row.memberNotice?'break-keep [overflow-wrap:anywhere]':'truncate'}>{reportTitle?'보고 제목':intro?'안건 설명':row.folderName?row.label+' 화면':row.label}</span>
                         {status}
                     </>}
                 </button>
@@ -195,8 +200,9 @@ export default function Rundown({ meeting, rows, selected, work, live, connected
                     </div>}
                     {!folded[section] && entries.map(row=>{
                         if (row.children) return renderFolder(row);
+                        if (section==='opening') return row.custom ? null : renderCueFolder(row);
                         if (!row.report) return renderRow(row);
-                        return !row.custom && row.kind==='notice' ? renderReport(row) : null;
+                        return !row.custom && row.kind==='notice' ? renderCueFolder(row) : null;
                     })}
                 </div>;
             })}

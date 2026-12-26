@@ -6,7 +6,7 @@ import Link from 'next/link';
 import { Check, Clock3, PanelLeft, Power, Printer, Settings, UserCheck, Users, X } from 'lucide-react';
 import { useStore, useProjectorFeed } from '@/lib/store';
 import { supabase } from '@/lib/supabase';
-import { isDecisionMaterial, makeRundown, meetingGroups, moveMaterial, normalizeMaterials, presentationChoices, publishedProgram } from '@/lib/broadcast';
+import { isDecisionMaterial, makeRundown, meetingGroups, moveMaterial, normalizeMaterials, presentationChoices, publishedProgram, renameOpeningFolder } from '@/lib/broadcast';
 import { getMeetingAdmissionStatus } from '@/lib/storeHelpers';
 import { useProjector } from '@/components/admin/ProjectorContext';
 import VoteControl from '@/components/admin/VoteControl';
@@ -42,20 +42,55 @@ function Elapsed({ start }) {
     </span>;
 }
 
-function Modal({ title, onClose, children }) {
+function Modal({ title, onClose, children, busy = false }) {
     const ref = useRef(null);
     useEffect(()=>{
         const dialog=ref.current;
         dialog.showModal();
         return ()=>dialog.close();
     },[]);
-    return <dialog ref={ref} aria-modal="true" aria-label={title} onCancel={onClose} className="vc-modal">
+    return <dialog ref={ref} aria-modal="true" aria-label={title} onCancel={event=>busy ? event.preventDefault() : onClose()} className="vc-modal">
         <div className="vc-row border-b border-slate-200 p-4">
             <h2 className="mr-auto text-lg font-semibold">{title}</h2>
-            <button aria-label="닫기" onClick={onClose}><X size={20}/></button>
+            <button aria-label="닫기" disabled={busy} onClick={onClose}><X size={20}/></button>
         </div>
         {children}
     </dialog>;
+}
+
+function OpeningFolderEditor({ row, save, close }) {
+    const [name,setName] = useState(row.folderName);
+    const [busy,setBusy] = useState(false);
+    const [error,setError] = useState('');
+    async function submit(event) {
+        event.preventDefault();
+        if (busy) return;
+        setBusy(true);
+        try {
+            await save(name);
+            close();
+        } catch (err) {
+            setError(err.message || '폴더 이름을 저장하지 못했습니다.');
+            setBusy(false);
+        }
+    }
+    return <Modal title="폴더 이름 변경" onClose={close} busy={busy}>
+        <form className="vc-cue-form" onSubmit={submit}>
+            <label>폴더 이름
+                <input autoFocus required maxLength={36} disabled={busy} value={name} onFocus={e=>e.target.select()}
+                    onChange={e=>{setName(e.target.value);setError('');}}/>
+            </label>
+            <p className="text-sm text-slate-600">이 총회의 진행 순서에 표시됩니다. 송출 문구와 발표 자료는 그대로 유지됩니다.</p>
+            {error && <p role="alert" className="text-sm text-red-700">{error}</p>}
+            <div className="vc-row justify-end text-sm">
+                <button type="button" className="vc-small mr-auto" disabled={busy || name===row.label}
+                    onClick={()=>{setName(row.label);setError('');}}>기본 이름 복원</button>
+                <button type="button" className="vc-small" disabled={busy} onClick={close}>취소</button>
+                <button className="rounded-lg bg-blue-600 px-4 py-2 font-semibold text-white"
+                    disabled={busy || !name.trim() || name.trim()===row.folderName}>{busy?'저장 중…':'저장'}</button>
+            </div>
+        </form>
+    </Modal>;
 }
 
 export default function StudioPage() {
@@ -84,7 +119,8 @@ export default function StudioPage() {
     const additions = useMemo(() => normalizeMaterials(stored), [stored]);
     const [moving,setMoving] = useState(false);
     const rows = useMemo(() => admin ? makeRundown(meeting,additions,
-        process.env.NEXT_PUBLIC_MEMBER_SLIDES_AVAILABLE==='yes') : [], [admin,meeting,additions]);
+        process.env.NEXT_PUBLIC_MEMBER_SLIDES_AVAILABLE==='yes',voteData.openingFolderNames) : [],
+        [admin,meeting,additions,voteData.openingFolderNames]);
     const live = publishedProgram(feed);
     const index = rows.findIndex(row=>row.id===live.id);
     const selected = rows.find(row=>row.id===next) || rows[index+1] || rows[0];
@@ -227,6 +263,14 @@ export default function StudioPage() {
         close();
     };
     const addMaterial = row => setPanel({kind:'edit',meetingId:meeting.id,folder:row});
+    const saveFolderName = async name => {
+        const current = rows.find(row=>row.id===panel.row.id);
+        if (current?.folderName !== panel.row.folderName) {
+            throw new Error('총회 또는 폴더 이름이 변경되었습니다. 창을 닫고 다시 열어 주세요.');
+        }
+        const names = renameOpeningFolder(voteData.openingFolderNames, current, name);
+        await actions.updateVoteData('openingFolderNames', names);
+    };
     const manageReports = () => setPanel({kind:'reports',meeting});
     const saveReports = async (original, reports) => {
         const result = await actions.updateAgenda({id:original.id,report_items:reports},original.vote_revision);
@@ -265,6 +309,7 @@ export default function StudioPage() {
             online={connected && !offline && !!feed}/> : <div className="vc-columns">
             {!collapsed && <Rundown key={'rundown-'+meeting?.id} {...{meeting,rows,selected,work,live,choose,tallyUrl,manageReports,addMaterial,reorder,moving}} connected={connected && !offline && !!feed}
                 sync={state.materialSync} syncError={state.dataConnectionError} refreshMaterials={actions.refreshMaterials}
+                renameFolder={row=>setPanel({kind:'renameFolder',row})}
                 edit={row=>setPanel({kind:'edit',row,meetingId:meeting.id,
                     folder:row?.kind==='slides' && (row.report || isDecisionMaterial(row)) ? rows.find(r=>r.id===row.after) : null})}
                 manage={()=>setPanel({kind:'manage',originalId:currentAgendaId})}/>}
@@ -330,7 +375,8 @@ export default function StudioPage() {
         {panel?.kind==='reports' && <Modal title="보고안건 관리" onClose={close}>
             <ReportEditor meeting={panel.meeting} groups={groups} save={saveReports} close={close}/>
         </Modal>}
-        {panel?.kind==='edit' && meeting && <Modal title={(panel.folder?.memberIntro?'조합원 협조 요청사항 발표 자료':panel.folder?.agenda?'의결안건 발표 자료':panel.folder?'보고 발표 자료':'안내 및 자료')+(panel.row?' 편집':' 추가')} onClose={close}>
+        {panel?.kind==='renameFolder' && <OpeningFolderEditor row={panel.row} save={saveFolderName} close={close}/>}
+        {panel?.kind==='edit' && meeting && <Modal title={(panel.folder?.folderName?'발표 자료':panel.folder?.memberIntro?'조합원 협조 요청사항 발표 자료':panel.folder?.agenda?'의결안건 발표 자료':panel.folder?'보고 발표 자료':'안내 및 자료')+(panel.row?' 편집':' 추가')} onClose={close}>
             <CueEditor initial={panel.row} folder={panel.folder}
                 presentations={panel.folder && !panel.row ? presentationChoices(meeting,additions,rows) : undefined}
                 rows={rows} after={selected?.after || selected?.id} onSave={saveCue} onClose={close}/>
