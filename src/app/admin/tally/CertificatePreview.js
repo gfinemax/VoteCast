@@ -114,9 +114,22 @@ export default function CertificatePreview({
     const savedDetails = draft ? meetingDetails : confirmation.meetingDetails || meetingDetails;
     const savedCommittee = draft ? committeeMembers : confirmation.committeeMembers || committeeMembers;
     const seal = useCertificateSeal(confirmation);
-    const savedSeal = draft ? null : seal.printImage;
+    const printSeal = draft ? seal.image : seal.printImage;
     const electionMailCount = confirmation?.electionMailCount ?? electionMailMemberIds.size;
     const electionOnsiteCount = Math.max((audit.meetingStats.election || 0) - electionMailCount, 0);
+
+    const printCertificate = async () => {
+        if (draft ? seal.id : confirmation.sealId) {
+            const image = printArea.current?.querySelector('img[alt="직인"]');
+            try {
+                await image.decode();
+            } catch {
+                return alert('직인을 표시할 수 없습니다. 다시 불러온 후 인쇄하세요.');
+            }
+        }
+        if (draft) window.print();
+        else onPrint();
+    };
 
     return (
         <div className="space-y-4">
@@ -219,14 +232,15 @@ export default function CertificatePreview({
                             <Button
                                 variant="secondary"
                                 className="h-9 w-full rounded-md border-slate-200 text-xs font-black transition-all active:scale-[0.98] hover:bg-slate-50"
-                                onClick={draft ? () => window.print() : onPrint}
-                                disabled={isSaving || (!draft && !seal.ready)}
+                                onClick={printCertificate}
+                                disabled={isSaving || !seal.ready}
                             >
                                 {draft ? <><Eye size={16} />테스트용 미리보기 · A4 3쪽</> :
                                     <><Printer size={16} />확인서 PDF 저장 / 인쇄 · A4 3쪽</>}
                             </Button>
                             {draft && <p className="text-xs leading-relaxed text-slate-600">
-                                저장 없이 인쇄 미리보기에서 레이아웃을 확인하세요. 직인 없이 각 쪽에 ‘테스트용’이 표시됩니다.
+                                {seal.ready && (seal.id ? '3쪽에 등록된 기본 직인이 표시됩니다. ' : '등록된 기본 직인이 없습니다. ')}
+                                각 쪽에 ‘테스트용’이 표시되며 확인서는 저장되지 않습니다.
                             </p>}
                         </div>
                     </aside>
@@ -357,10 +371,10 @@ export default function CertificatePreview({
                                 <span className="text-[30px] font-black leading-tight">
                                     대방동지역주택조합 선거관리위원회
                                 </span>
-                                {savedSeal && (
+                                {printSeal && (
                                     /* eslint-disable-next-line @next/next/no-img-element */
                                     <img
-                                        src={savedSeal}
+                                        src={printSeal}
                                         alt="직인"
                                         className="absolute left-[calc(100%-25px)] top-1/2 -translate-y-[75%] w-24 h-24 object-contain z-20 pointer-events-none opacity-90"
                                         style={{ mixBlendMode: 'multiply' }}

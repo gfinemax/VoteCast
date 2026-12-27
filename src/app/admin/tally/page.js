@@ -806,20 +806,12 @@ function MeetingTally({ selectedMeetingId, dataVersion, setSelectedMeetingId, gr
         }
     };
 
-    const handlePrint = async () => {
+    const handlePrint = () => {
         if (!confirmation?.finalResults) return alert('확인서 정보를 먼저 저장하세요.');
         if ((confirmation.opening && JSON.stringify(confirmation.electionReviews || [])!==JSON.stringify(reviews || []))
             || confirmation.finalResults.some(r=>r.snapshot && !finalResults.some(f=>f.id===r.id && f.agenda.vote_snapshot?.timestamp===r.snapshot.timestamp))
             || confirmation.finalResults.length!==finalResults.length || confirmation.opening?.confirmedAt !== voteData.openingReports?.[selectedMeetingId]?.confirmedAt) {
             return alert('확정 기록이 바뀌었습니다. 최신 자료로 확인서를 다시 저장하세요.');
-        }
-        if (confirmation.sealId) {
-            const image = document.querySelector('#certificate-print-area img[alt="직인"]');
-            try {
-                await image.decode();
-            } catch {
-                return alert('직인을 표시할 수 없습니다. 다시 불러온 후 인쇄하세요.');
-            }
         }
         window.print();
     };
