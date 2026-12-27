@@ -130,6 +130,11 @@
 .vc-material-picker button.vc-row { background:#203552; border:1px solid #405573; border-radius:9px; padding:11px; text-align:left; font-weight:600; }
 .vc-material-picker button.vc-row:hover { background:#264773; border-color:#60a5fa; }
 .vc-material-picker small { display:block; color:#b7cee9; font-size:12px; font-weight:500; }
+.vc-material-list { display:grid; gap:6px; max-height:clamp(190px,90dvh - 310px,475px); overflow-y:auto; scrollbar-color:#526e91 transparent; }
+.vc-material-list > p { padding:18px; border:1px dashed #526e91; border-radius:9px; font-size:14px; color:#b7cee9; word-break:keep-all; }
+.vc-material-list button.vc-row { font-size:15px; }
+.vc-material-list button.vc-row[data-live=true] { border-color:#308874; background:#163b41; opacity:1; }
+.vc-material-list small { margin-bottom:3px; }
 .vc-audio { padding:9px 16px; gap:18px; color:#d6e0ee; font-weight:600; }
 .vc-audio input { height:5px; }
 .vc-error, .vc-alert { font-size:13px; padding:9px 14px; font-weight:600; color:#9b271a; background:#fff0eb; }

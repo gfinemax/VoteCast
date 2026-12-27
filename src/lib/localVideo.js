@@ -137,7 +137,7 @@ export function connectVideoDesk(channel, key, { show, ready, error, opening, st
     const timer = setInterval(tick, 1000);
     return {
         start(source, name, openWindow) {
-            if (!source || video || pending) return;
+            if (!source || video===source || pending) return;
             whenConnected(()=>play(source,name), ()=>{
                 source.pause();
                 return openWindow?.();

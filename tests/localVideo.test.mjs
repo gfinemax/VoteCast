@@ -204,6 +204,23 @@ test('local slides and images replace held video without broadcasting filenames 
     assert.equal(state.audience,null);
 });
 
+test('switching a held video to another local video detaches the old player', t => {
+    const state = setup(t);
+    const { desk,clip } = state;
+    const next = Object.assign(new EventTarget(),{...clip,src:clip.src+'next'});
+    desk.start(clip,'first.webm');
+    clip.ended = true;
+    clip.dispatchEvent(new Event('ended'));
+    assert.equal(state.audience.ended,true);
+    desk.start(next,'second.webm');
+    assert.equal(clip.paused,true);
+    assert.equal(next.paused,false);
+    clip.dispatchEvent(new Event('error'));
+    assert.equal(state.audience.src,next.src);
+    assert.equal(state.monitor.label,'second.webm');
+    assert.equal(state.audience.label,undefined);
+});
+
 test('documents wait for the right projector and reject external sources and invalid pages', t => {
     const state = setup(t,false);
     const { desk, clip, sender } = state;

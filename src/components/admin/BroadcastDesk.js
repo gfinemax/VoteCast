@@ -12,6 +12,7 @@ import NextScreen from './NextScreen';
 import PresentationPicker from './PresentationPicker';
 import ScreenDialog from './ScreenDialog';
 import { connectVideoDesk, screenKey, videoChannel } from '@/lib/localVideo';
+import { rememberMaterial } from '@/lib/recentMaterials';
 
 function quorumPreview(state, meeting, agenda) {
     const meetingId = meeting.id;
@@ -73,28 +74,40 @@ export default function BroadcastDesk({ meeting, rows, selected, work, live, fee
     const [opening, setOpening] = useState(false);
     const [picking,setPicking] = useState(false);
     const videoInput = useRef(null);
-    const [lastFile,setLastFile] = useState(null);
-    const file = preparedFile==='document' ? lastFile : null;
+    const [recent,setRecent] = useState([]);
+    const queued = recent.find(item=>item.src && item.src===preparedFile);
+    const file = queued?.kind==='local-video' ? null : queued;
     const fileUrls = useRef(new Set());
     const [localScreen, setLocalScreen] = useState(null);
     const key = screenKey(live);
     const local = frame?.key === key ? frame : null;
     const hasFeed = !!feed;
     const videoLive = local?.kind==='local-video';
+    const lastClip = recent.find(item=>item.kind==='local-video' && item.src!==local?.src);
+    function chooseFile(item) {
+        setError('');
+        fileUrls.current.add(item.src);
+        setRecent(list=>rememberMaterial(list,item));
+        prepareFile(item.src);
+    }
+    function forgetClip(clip) {
+        if (clip.src===preparedFile) prepareFile(null);
+        setRecent(list=>list.filter(item=>item.src!==clip.src));
+    }
     const stopLocal = useCallback(()=>output.current?.stop(),[]);
     const consumeFile = useEffectEvent(()=>prepareFile(null));
-    // A new preview must not revoke the PDF still being shown to the audience.
+    // Keep an evicted file alive until the audience has switched away from it.
     useEffect(()=>{
         const urls = fileUrls.current;
         return ()=>{ for (const url of urls) URL.revokeObjectURL(url); };
     },[]);
     useEffect(()=>{
         for (const url of fileUrls.current) {
-            if (url===lastFile?.src || url===local?.src) continue;
+            if (url===local?.src || recent.some(item=>item.src===url)) continue;
             URL.revokeObjectURL(url);
             fileUrls.current.delete(url);
         }
-    },[lastFile,local?.src]);
+    },[recent,local?.src]);
     useEffect(() => {
         if (!window.BroadcastChannel || !hasFeed) return;
         const desk = connectVideoDesk(new BroadcastChannel(videoChannel), key, {
@@ -171,6 +184,9 @@ export default function BroadcastDesk({ meeting, rows, selected, work, live, fee
         try {
             await actions.publishProgram(program);
             output.current?.stop();
+            if (advance && ['slides','image'].includes(program.kind)) {
+                setRecent(list=>rememberMaterial(list,{rowId:program.id}));
+            }
             if (advance) {
                 setPage(null);
                 await onPublished(program);
@@ -238,8 +254,8 @@ export default function BroadcastDesk({ meeting, rows, selected, work, live, fee
                 : error || '송출 중인 결과와 현재 확정본이 다릅니다. 송출 화면을 확인하세요.'}
             {error && <button className="ml-2 underline" onClick={()=>setError('')}>닫기</button>}
         </div>}
-        <NextScreen {...{preparedFile,prepareFile,locked,busy,resultLocked,opening}} input={videoInput}
-            live={videoLive} ready={localScreen === key}
+        <NextScreen {...{preparedFile,locked,busy,resultLocked,opening,lastClip,chooseFile,forgetClip}} input={videoInput}
+            live={videoLive ? local : null} ready={localScreen === key}
             start={(video,title)=>{
                 if (!output.current) return setError('이 브라우저에서는 영상 송출을 지원하지 않습니다.');
                 setError('');
@@ -269,7 +285,7 @@ export default function BroadcastDesk({ meeting, rows, selected, work, live, fee
                     <p className="line-clamp-2 font-medium break-keep [overflow-wrap:anywhere]">{label || '총회와 안건을 등록하세요'}</p>
                     {file && <p className="text-xs text-emerald-300">내 PC · 서버 업로드 없음</p>}
                     {preview?.kind==='slides' ? <>
-                        <PageControls program={preview} max={nextMax} change={value=>file ? setLastFile({...file,page:value}) : selected.memberNotice && !selected.custom
+                        <PageControls program={preview} max={nextMax} change={value=>file ? chooseFile({...file,page:value}) : selected.memberNotice && !selected.custom
                             ? select(memberPage(value)) : setPage({id:selected.id,src:selected.src,start:selected.page,end:selected.endPage,page:value})}/>
                         {!pdfError && nextMax>0 && !previewReady && <p role="alert" className="text-xs text-amber-300">전체 {nextMax}쪽입니다. 발표 범위를 수정하세요.</p>}
                         {!file && selected.custom && selected.endPage==null && <p className="text-xs text-amber-300">종료 쪽 미설정 · 시작 쪽만 송출합니다.</p>}
@@ -284,12 +300,10 @@ export default function BroadcastDesk({ meeting, rows, selected, work, live, fee
             <button disabled={locked} onClick={()=>send({kind:'blank',label:'화면 가림'},false)}><MonitorOff/>화면 가림</button>
         </div>
         <div className="relative"><AudioPlayer/></div>
-        {picking && <PresentationPicker {...{rows,meeting,videoInput,videoLive,lastFile}} current={slides} onSelect={select}
-            close={()=>setPicking(false)} onFile={item=>{
-                setError('');
-                fileUrls.current.add(item.src);
-                setLastFile(item);
-                prepareFile('document');
+        {picking && <PresentationPicker {...{rows,meeting,videoInput,recent}} current={selected?.kind==='image'?selected:slides}
+            liveSrc={local?.src} liveId={local ? null : live.id} close={()=>setPicking(false)} onFile={chooseFile} onSelect={row=>{
+                setRecent(list=>rememberMaterial(list,{rowId:row.id}));
+                select(row);
             }}/>}
         {zoom && preview && <ScreenDialog program={preview} stats={previewStats} preview close={()=>setZoom(false)}/>}
     </main>;
