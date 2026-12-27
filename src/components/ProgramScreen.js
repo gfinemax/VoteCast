@@ -126,7 +126,7 @@ export default function ProgramScreen({ program, stats, audience = false, previe
             {p?.kind === 'slides' && pageAllowed(p,page) && <PDFViewer key={p.src} url={p.src} cacheVersion={p.version}
                 pageNumber={p.page} preloadPages={nearby} onPageCount={onPageCount} audience={audience} compact={preview && !!onPageCount}/>}
             {p?.kind === 'local-video' && <LocalVideo key={p.src} frame={p} onMedia={onMedia}/>}
-            {p?.kind === 'image' && <Image key={p.src} src={p.src} alt={p.title} fill unoptimized loading="eager"
+            {p?.kind === 'image' && <Image key={p.src} src={p.src} alt={p.title || '발표 이미지'} fill unoptimized loading="eager"
                 onLoad={()=>onMedia?.(true)} onError={()=>onMedia?.(false)} className="object-contain"/>}
             {p?.kind === 'quorum' && <div className="flex h-full w-full items-center justify-center bg-[radial-gradient(ellipse_at_bottom,#124566,#081333)]"><Quorum program={p} stats={stats}/></div>}
             {p?.kind === 'result' && (p.candidates?.length===3 ? <ApprovalResult program={p}/> : <Result program={p}/>)}

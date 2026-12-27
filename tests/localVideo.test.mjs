@@ -178,6 +178,52 @@ test('only local object URLs for the same publication can overlay the audience s
     assert.equal(state.audience, null);
 });
 
+test('local slides and images replace held video without broadcasting filenames or changing the program', t => {
+    const state = setup(t);
+    const { desk, clip } = state;
+    const pdf = { kind:'slides', title:'private.pdf', src:clip.src+'pdf', page:2 };
+    desk.start(clip, 'test.webm');
+    clip.ended = true;
+    clip.dispatchEvent(new Event('ended'));
+    desk.present(pdf);
+    assert.equal(clip.paused, true);
+    assert.equal(state.monitor.title, pdf.title);
+    assert.deepEqual(state.audience, {kind:'slides', key, src:pdf.src, page:2});
+    desk.turnPage(3);
+    desk.turnPage(0);
+    clip.dispatchEvent(new Event('playing'));
+    assert.equal(state.audience.page, 3);
+    assert.equal(pdf.page, 2);
+    assert.throws(()=>programSettings(pdf), /내 PC/);
+    desk.present({kind:'image', src:clip.src+'img', title:'private.png'});
+    assert.equal(state.audience.kind, 'image');
+    assert.equal(state.audience.title, undefined);
+    desk.start(clip,'test.webm');
+    assert.equal(state.audience.kind,'local-video');
+    desk.stop();
+    assert.equal(state.audience,null);
+});
+
+test('documents wait for the right projector and reject external sources and invalid pages', t => {
+    const state = setup(t,false);
+    const { desk, clip, sender } = state;
+    const pdf = {kind:'slides', key, src:clip.src, page:1};
+    desk.present(pdf,()=>true);
+    assert.equal(state.opening,true);
+    desk.stop();
+    sender.onmessage({data:{key,kind:'ready'}});
+    assert.equal(state.audience,undefined);
+    sender.postMessage({...pdf, page:-1});
+    sender.postMessage({...pdf, src:'https://example.com/upload.pdf'});
+    sender.postMessage({...pdf, kind:'image', src:'blob:https://other.example/abc'});
+    assert.equal(state.audience,undefined);
+    desk.present(pdf);
+    assert.equal(state.audience.page,1);
+    t.mock.timers.tick(7000);
+    assert.equal(state.audience,null);
+    assert.equal(state.monitor,null);
+});
+
 test('a decoder failure stops the desk audio and restores both views', t => {
     const state = setup(t);
     state.desk.start(state.clip, 'test.webm');

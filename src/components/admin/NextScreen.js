@@ -4,12 +4,11 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Film, FolderOpen, Lock, Play, Radio, Square, X } from 'lucide-react';
 
 export default function NextScreen({ children, navigation, warning, result, resultLocked, canSend, send,
-    locked, busy, videoPrepared, prepareVideo, live, opening, ready, start, stop }) {
-    const input = useRef(null);
+    locked, busy, preparedFile, prepareFile, input, live, opening, ready, start, stop }) {
     const player = useRef(null);
     const [clip, setClip] = useState(null);
     const [status, setStatus] = useState('loading');
-    const queued = !!clip && videoPrepared && !live;
+    const queued = !!clip && preparedFile==='video' && !live;
 
     useEffect(() => {
         if (clip) return () => URL.revokeObjectURL(clip.url);
@@ -24,10 +23,9 @@ export default function NextScreen({ children, navigation, warning, result, resu
 
     // A different selection must cancel a pending popup and silence any private preview.
     useLayoutEffect(() => {
-        if (live || queued) return;
-        if (opening) stop();
-        player.current?.pause();
-    }, [live, queued, opening, stop]);
+        if (!preparedFile && opening) stop();
+        if (!live && !queued) player.current?.pause();
+    }, [live, queued, opening, stop, preparedFile]);
 
     function openFile(event) {
         const file = event.target.files?.[0];
@@ -35,20 +33,20 @@ export default function NextScreen({ children, navigation, warning, result, resu
         event.target.value = '';
         setStatus('loading');
         setClip({ name: file.name, url: URL.createObjectURL(file) });
-        prepareVideo(true);
+        prepareFile('video');
     }
 
     const header = <div className="vc-row vc-next-head">
         <Radio size={17}/><h3>다음 송출 준비</h3>
         <div className="vc-row ml-auto">
-            {clip && !queued && !live && <button className="vc-row" onClick={()=>prepareVideo(true)} title={clip.name}>
+            {clip && !queued && !live && <button className="vc-row" disabled={opening} onClick={()=>prepareFile('video')} title={clip.name}>
                 <Film size={15}/>영상 준비
             </button>}
             <button className="vc-row vc-open-video" disabled={live || opening} onClick={()=>input.current.click()}
                 title={live ? '영상 송출 종료 후 다른 동영상을 불러올 수 있습니다.' : '내 PC에서 영상 열기 · 서버 업로드 없음'}>
                 <FolderOpen size={17}/>동영상 불러오기
             </button>
-            {clip && !live && !opening && <button aria-label="영상 닫기" onClick={()=>{prepareVideo(false);setClip(null);}}><X size={16}/></button>}
+            {clip && !live && !opening && <button aria-label="영상 닫기" onClick={()=>{if (queued) prepareFile(null);setClip(null);}}><X size={16}/></button>}
             {navigation}
         </div>
     </div>;
@@ -69,7 +67,7 @@ export default function NextScreen({ children, navigation, warning, result, resu
                     data-vote-input-scope="" preload="metadata" aria-label={clip.name}
                     className="h-full w-full object-contain"
                     onLoadedMetadata={e=>setStatus(e.currentTarget.videoWidth ? 'ready' : 'failed')}
-                    onError={()=>{stop();setStatus('failed');}}/>
+                    onError={()=>{if (live || (opening && queued)) stop();setStatus('failed');}}/>
                 {queued && <>
                     <div className="min-w-0 flex-1">
                         <p className="truncate font-semibold" title={clip.name}>{clip.name}</p>

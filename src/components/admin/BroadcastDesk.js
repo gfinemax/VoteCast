@@ -9,6 +9,7 @@ import { shouldHandleGlobalShortcut } from './keyboardScope';
 import ProgramScreen from '@/components/ProgramScreen';
 import AudioPlayer from './AudioPlayer';
 import NextScreen from './NextScreen';
+import PresentationPicker from './PresentationPicker';
 import ScreenDialog from './ScreenDialog';
 import { connectVideoDesk, screenKey, videoChannel } from '@/lib/localVideo';
 
@@ -59,7 +60,7 @@ export function ProgramMonitor({ meeting, live, feed, offline, connected, onPage
     </>;
 }
 
-export default function BroadcastDesk({ meeting, rows, selected, work, live, feed, offline, connected, projector, onPrepare, onPublished, videoPrepared, prepareVideo }) {
+export default function BroadcastDesk({ meeting, rows, selected, work, live, feed, offline, connected, projector, onPrepare, onPublished, preparedFile, prepareFile }) {
     const {actions,state} = useStore();
     const [pageOverride,setPage] = useState(null);
     const [media,setMedia] = useState(null);
@@ -69,23 +70,36 @@ export default function BroadcastDesk({ meeting, rows, selected, work, live, fee
     const sending = useRef(false);
     const output = useRef(null);
     const [frame, setFrame] = useState(null);
-    const [openingVideo, setOpeningVideo] = useState(false);
+    const [opening, setOpening] = useState(false);
+    const [picking,setPicking] = useState(false);
+    const videoInput = useRef(null);
+    const [lastFile,setLastFile] = useState(null);
+    const file = preparedFile==='document' ? lastFile : null;
+    const fileUrls = useRef(new Set());
     const [localScreen, setLocalScreen] = useState(null);
     const key = screenKey(live);
     const local = frame?.key === key ? frame : null;
     const hasFeed = !!feed;
-    const stopVideo = useCallback(()=>output.current?.stop(),[]);
-    const showVideo = useEffectEvent(frame=>{
-        // Consume the cue only after the projector connects. Keep the original
-        // rundown selection ready after the clip ends.
-        if (frame && videoPrepared) prepareVideo(false);
-        setFrame(frame);
-    });
+    const videoLive = local?.kind==='local-video';
+    const stopLocal = useCallback(()=>output.current?.stop(),[]);
+    const consumeFile = useEffectEvent(()=>prepareFile(null));
+    // A new preview must not revoke the PDF still being shown to the audience.
+    useEffect(()=>{
+        const urls = fileUrls.current;
+        return ()=>{ for (const url of urls) URL.revokeObjectURL(url); };
+    },[]);
+    useEffect(()=>{
+        for (const url of fileUrls.current) {
+            if (url===lastFile?.src || url===local?.src) continue;
+            URL.revokeObjectURL(url);
+            fileUrls.current.delete(url);
+        }
+    },[lastFile,local?.src]);
     useEffect(() => {
         if (!window.BroadcastChannel || !hasFeed) return;
         const desk = connectVideoDesk(new BroadcastChannel(videoChannel), key, {
-            show: frame=>showVideo(frame), ready: available => setLocalScreen(available ? key : null),
-            opening: setOpeningVideo, error: setError
+            show: setFrame, started: ()=>consumeFile(), ready: available => setLocalScreen(available ? key : null),
+            opening: setOpening, error: setError
         });
         output.current = desk;
         window.addEventListener('pagehide', desk.stop);
@@ -97,9 +111,9 @@ export default function BroadcastDesk({ meeting, rows, selected, work, live, fee
     }, [key, hasFeed]);
     const page = pageOverride && pageOverride.id===selected?.id && pageOverride.src===selected.src &&
         pageOverride.start===selected.page && pageOverride.end===selected.endPage ? pageOverride.page : null;
-    const preview = prepareProgram(selected,meeting,page);
+    const preview = file || prepareProgram(selected,meeting,page);
     const broadcast = liveSlides(live,state.projectorData?.program);
-    const [liveMax,onLiveCount] = usePageCount(live);
+    const [liveMax,onLiveCount] = usePageCount(local || live);
     const [nextMax,onPreviewCount,pdfError,retryPdf] = usePageCount(preview);
     const previewReady = preview?.kind!=='slides' || (!pdfError && pageAllowed(preview,preview.page,nextMax));
     const previewStats = preview?.kind==='quorum' || showsQuorumFooter(preview)
@@ -109,7 +123,7 @@ export default function BroadcastDesk({ meeting, rows, selected, work, live, fee
     const resultLocked = selected?.kind==='result' && !preview;
     const supported = feed?.broadcastVersion===1;
     const locked = !supported || busy || offline || !!state.dataConnectionError;
-    const label = selected?.agenda ? selected.agenda.title+' · '+selected.label : selected?.folderName || selected?.label;
+    const label = file ? file.title : selected?.agenda ? selected.agenda.title+' · '+selected.label : selected?.folderName || selected?.label;
     const memberPage = page=>rows.find(row=>row.memberNotice && !row.custom && row.page===page);
     const slides = selected?.memberNotice ? (selected.kind==='slides' ? selected
         : rows.find(row=>row.memberIntro && isDecisionMaterial(row)) || memberPage(1))
@@ -166,6 +180,10 @@ export default function BroadcastDesk({ meeting, rows, selected, work, live, fee
     }
 
     function moveLive(newPage) {
+        if (local) {
+            if (local.kind==='slides' && pageAllowed(local,newPage,liveMax)) output.current?.turnPage(newPage);
+            return;
+        }
         if (!broadcast || !pageAllowed(broadcast,newPage,liveMax)) return;
         const target = memberPage(newPage);
         if (target && broadcast.src===target.src && rows.some(row=>row.memberNotice && !row.custom && row.id===broadcast.id)) {
@@ -176,11 +194,13 @@ export default function BroadcastDesk({ meeting, rows, selected, work, live, fee
     const shortcut = useEffectEvent(e=>{
         if (e.repeat || !shouldHandleGlobalShortcut(e) || !meeting) return;
         if (e.key==='ArrowRight' || e.key==='ArrowLeft') {
-            if (local || live.kind!=='slides') return;
+            const current = local || live;
+            if (current.kind!=='slides') return;
             e.preventDefault();
-            moveLive(live.page+(e.key==='ArrowRight'?1:-1));
+            moveLive(current.page+(e.key==='ArrowRight'?1:-1));
             return;
         }
+        if (e.key==='2' && preparedFile) return;
         if (e.key==='2' && (slides?.report || slides?.custom || slides?.memberNotice) && (slides!==selected || !previewReady)) {
             select(slides);
             return;
@@ -209,7 +229,8 @@ export default function BroadcastDesk({ meeting, rows, selected, work, live, fee
             {correctedResult && <button className="vc-send" disabled={locked} title={correctedResult.title}
                 onClick={()=>send(correctedResult)}><Play size={15}/>정정 결과 송출</button>}
             {local?.ended && <span role="status" className="text-sm font-semibold text-emerald-300">마지막 화면 유지 중</span>}
-            {local ? <button onClick={stopVideo}>영상 송출 종료</button> :
+            {local?.kind==='slides' && <PageControls program={local} max={liveMax} change={moveLive}/>}
+            {local ? <button onClick={stopLocal}>{videoLive?'영상 송출 종료':'자료 송출 종료'}</button> :
                 live.kind==='slides' && <PageControls program={broadcast || live} max={liveMax} disabled={locked || !broadcast} change={moveLive}/>}
         </ProgramMonitor>
         {(error || offline || !supported || outdated) && <div className="vc-alert" role="alert">
@@ -217,16 +238,21 @@ export default function BroadcastDesk({ meeting, rows, selected, work, live, fee
                 : error || '송출 중인 결과와 현재 확정본이 다릅니다. 송출 화면을 확인하세요.'}
             {error && <button className="ml-2 underline" onClick={()=>setError('')}>닫기</button>}
         </div>}
-        <NextScreen {...{videoPrepared,prepareVideo,locked,busy,resultLocked}}
-            live={!!local} opening={openingVideo} ready={localScreen === key}
+        <NextScreen {...{preparedFile,prepareFile,locked,busy,resultLocked,opening}} input={videoInput}
+            live={videoLive} ready={localScreen === key}
             start={(video,title)=>{
                 if (!output.current) return setError('이 브라우저에서는 영상 송출을 지원하지 않습니다.');
                 setError('');
                 output.current.start(video,title,projector.openProjectorWindow);
             }}
-            stop={stopVideo}
-            canSend={!!preview && mediaReady && previewReady} send={()=>send(preview)}
-            result={selected?.kind==='result'}
+            stop={stopLocal}
+            canSend={!!preview && mediaReady && previewReady} send={()=>{
+                if (!file) return send(preview);
+                if (!output.current) return setError('이 브라우저에서는 로컬 자료 송출을 지원하지 않습니다.');
+                setError('');
+                output.current.present(file,projector.openProjectorWindow);
+            }}
+            result={!file && selected?.kind==='result'}
             navigation={<>
                 <button aria-label="이전 순서" disabled={!selected || rows.indexOf(selected)<=0} onClick={()=>select(rows[rows.indexOf(selected)-1])}><ChevronLeft size={17}/></button>
                 <button aria-label="다음 순서" disabled={!selected || rows.indexOf(selected)>=rows.length-1} onClick={()=>select(rows[rows.indexOf(selected)+1])}><ChevronRight size={17}/></button>
@@ -240,23 +266,31 @@ export default function BroadcastDesk({ meeting, rows, selected, work, live, fee
                         onMedia={ok=>setMedia({src:preview.src,ok})}/> : <Lock size={19}/>}
                 </button>
                 <div className="min-w-0 flex-1">
-                    <p className="line-clamp-2 font-medium break-keep">{label || '총회와 안건을 등록하세요'}</p>
+                    <p className="line-clamp-2 font-medium break-keep [overflow-wrap:anywhere]">{label || '총회와 안건을 등록하세요'}</p>
+                    {file && <p className="text-xs text-emerald-300">내 PC · 서버 업로드 없음</p>}
                     {preview?.kind==='slides' ? <>
-                        <PageControls program={preview} max={nextMax} change={value=>selected.memberNotice && !selected.custom
+                        <PageControls program={preview} max={nextMax} change={value=>file ? setLastFile({...file,page:value}) : selected.memberNotice && !selected.custom
                             ? select(memberPage(value)) : setPage({id:selected.id,src:selected.src,start:selected.page,end:selected.endPage,page:value})}/>
                         {!pdfError && nextMax>0 && !previewReady && <p role="alert" className="text-xs text-amber-300">전체 {nextMax}쪽입니다. 발표 범위를 수정하세요.</p>}
-                        {selected.custom && selected.endPage==null && <p className="text-xs text-amber-300">종료 쪽 미설정 · 시작 쪽만 송출합니다.</p>}
+                        {!file && selected.custom && selected.endPage==null && <p className="text-xs text-amber-300">종료 쪽 미설정 · 시작 쪽만 송출합니다.</p>}
                     </> :
                         <p className="mt-1 text-xs text-slate-300">{!mediaReady?mediaMessage:resultLocked?'확정 후 송출 가능':selected?.report?'보고 제목':preview?.kind==='result'?'확정 결과':preview?.kind==='quorum'?'실시간 출석 집계':preview?.title !== label ? preview?.title : ''}</p>}
                 </div>
         </NextScreen>
         <div className="vc-quick">
             <button disabled={!quorum} title="성원 현황 준비 · 3 키로 즉시 송출" onClick={()=>select(quorum)}><Users/>성원 현황</button>
-            <button disabled={!slides} title="현재 순서의 발표 자료 준비 · 미리보기 확인 후 2 키로 송출" onClick={()=>select(slides)}><FileText/>발표 자료</button>
+            <button disabled={opening} aria-haspopup="dialog" title="동영상, PPT, PDF, 이미지 또는 등록된 자료 선택" onClick={()=>setPicking(true)}><FileText/>발표 자료</button>
             <button disabled={!pause} onClick={()=>select(pause)}><Coffee/>휴식 안내</button>
             <button disabled={locked} onClick={()=>send({kind:'blank',label:'화면 가림'},false)}><MonitorOff/>화면 가림</button>
         </div>
         <div className="relative"><AudioPlayer/></div>
+        {picking && <PresentationPicker {...{rows,meeting,videoInput,videoLive,lastFile}} current={slides} onSelect={select}
+            close={()=>setPicking(false)} onFile={item=>{
+                setError('');
+                fileUrls.current.add(item.src);
+                setLastFile(item);
+                prepareFile('document');
+            }}/>}
         {zoom && preview && <ScreenDialog program={preview} stats={previewStats} preview close={()=>setZoom(false)}/>}
     </main>;
 }

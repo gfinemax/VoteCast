@@ -1,4 +1,4 @@
-// A local clip overlays one published screen. Never put blob URLs in the
+// A local file overlays one published screen. Never put blob URLs in the
 // shared program, public storage or the meeting's saved rundown.
 export const videoChannel = 'votecast:local-video:1';
 
@@ -21,12 +21,18 @@ export function playbackTime(frame, duration, now = Date.now()) {
 
 // The desk player owns the sound and the clock. Each window decodes the same
 // local file, so a second projector never adds another audio track.
-export function connectVideoDesk(channel, key, { show, ready, error, opening }) {
-    let video, label, lastReply = null, pending, checking = false;
+export function connectVideoDesk(channel, key, { show, ready, error, opening, started }) {
+    let video, material, label, lastReply = null, pending, checking = false;
     // Keep sending the last frame on the normal heartbeat until the operator cuts away.
     const events = ['playing', 'pause', 'waiting', 'seeked', 'ratechange', 'ended'];
 
     function sync() {
+        if (material) {
+            const {kind,src,page} = material;
+            channel.postMessage({ kind, key, src, page });
+            show({ ...material, key });
+            return;
+        }
         if (!video) return;
         const frame = {
             kind: 'local-video', key, src: video.src,
@@ -45,14 +51,20 @@ export function connectVideoDesk(channel, key, { show, ready, error, opening }) 
         opening?.(false);
     }
 
-    function stop() {
-        cancelOpen();
+    function release() {
+        material = null;
         if (!video) return;
         for (const event of events) video.removeEventListener(event, sync);
         video.removeEventListener('error', stop);
-        channel.postMessage({ kind: 'stop', key, src: video.src });
         video.pause();
         video = null;
+    }
+
+    function stop() {
+        cancelOpen();
+        if (!video && !material) return;
+        channel.postMessage({ kind: 'stop', key, src: (video || material).src });
+        release();
         show(null);
     }
 
@@ -60,12 +72,12 @@ export function connectVideoDesk(channel, key, { show, ready, error, opening }) 
         if (lastReply !== null && Date.now() - lastReply > 5000) {
             lastReply = null;
             ready(false);
-            if (video) {
+            if (video || material) {
                 stop();
-                error('이 PC의 송출창 연결이 끊겨 영상 송출을 종료했습니다.');
+                error('이 PC의 송출창 연결이 끊겨 로컬 송출을 종료했습니다.');
             }
         }
-        if (video) sync();
+        if (video || material) sync();
         else channel.postMessage({ kind: 'check', key });
     }
 
@@ -76,25 +88,27 @@ export function connectVideoDesk(channel, key, { show, ready, error, opening }) 
             checking = false;
             ready(true);
             if (pending) {
-                const { source, name } = pending;
+                const { begin } = pending;
                 cancelOpen();
-                play(source, name);
+                begin();
             }
         } else if (data.kind === 'leaving') {
             // Check for other windows before opening a replacement.
             checking = true;
             ready(false);
             channel.postMessage({ kind: 'check', key });
-        } else if (data.kind === 'failed' && video && data.src === video.src) {
+        } else if (data.kind === 'failed' && (video || material) && data.src === (video || material).src) {
+            const message = video ? '송출창에서 영상을 재생하지 못했습니다.' : '송출창에서 자료를 표시하지 못했습니다.';
             stop();
-            error('송출창에서 영상을 재생하지 못했습니다. 파일 형식과 송출창을 확인하세요.');
-        } else if (data.kind === 'local-video' && video && data.src !== video.src) {
+            error(message+' 파일 형식과 송출창을 확인하세요.');
+        } else if (isLocalFrame(data) && (video || material) && data.src !== (video || material).src) {
             // Another studio tab took over.
             stop();
         }
     };
 
     function play(source, name) {
+        release();
         video = source;
         label = name;
         if (video.ended) video.currentTime = 0;
@@ -105,7 +119,18 @@ export function connectVideoDesk(channel, key, { show, ready, error, opening }) 
             stop();
             error('영상을 재생할 수 없습니다. 재생 권한을 확인하고 다시 송출하세요.');
         });
+        started?.();
         sync();
+    }
+
+    function whenConnected(begin, openWindow) {
+        if (!checking && lastReply !== null && Date.now() - lastReply < 5000) return begin();
+        if (!openWindow?.()) return error('송출창이 차단되었습니다. 팝업을 허용하고 다시 송출하세요.');
+        opening?.(true);
+        pending = { begin, timer: setTimeout(() => {
+            cancelOpen();
+            error('송출창 연결을 확인하지 못했습니다. 송출창의 로그인과 연결 상태를 확인하세요.');
+        }, 15000) };
     }
 
     tick();
@@ -113,16 +138,24 @@ export function connectVideoDesk(channel, key, { show, ready, error, opening }) 
     return {
         start(source, name, openWindow) {
             if (!source || video || pending) return;
-            if (!checking && lastReply !== null && Date.now() - lastReply < 5000) return play(source, name);
-            // Open inside the operator's click, then wait for the matching
-            // projector to load before starting the clock and audio.
-            source.pause();
-            if (!openWindow?.()) return error('송출창이 차단되었습니다. 팝업을 허용하고 다시 송출하세요.');
-            opening?.(true);
-            pending = { source, name, timer: setTimeout(() => {
-                cancelOpen();
-                error('송출창 연결을 확인하지 못했습니다. 송출창의 로그인과 연결 상태를 확인하세요.');
-            }, 15000) };
+            whenConnected(()=>play(source,name), ()=>{
+                source.pause();
+                return openWindow?.();
+            });
+        },
+        present(program, openWindow) {
+            if (pending || !isLocalFrame(program) || program.kind==='local-video' || !program.src?.startsWith('blob:')) return;
+            whenConnected(()=>{
+                release();
+                material = program;
+                started?.();
+                sync();
+            },openWindow);
+        },
+        turnPage(page) {
+            if (material?.kind !== 'slides' || !Number.isSafeInteger(page) || page < 1) return;
+            material = { ...material, page };
+            sync();
         },
         stop,
         close() {
@@ -131,6 +164,11 @@ export function connectVideoDesk(channel, key, { show, ready, error, opening }) 
             channel.close();
         }
     };
+}
+
+function isLocalFrame(data) {
+    return data.kind==='local-video' || data.kind==='image' ||
+        (data.kind==='slides' && Number.isSafeInteger(data.page) && data.page>=1);
 }
 
 export function connectVideoScreen(channel, key, show, origin = location.origin) {
@@ -145,9 +183,12 @@ export function connectVideoScreen(channel, key, show, origin = location.origin)
         if (data?.key !== key) return;
         if (data.kind === 'check') ready();
         if (data.kind === 'stop' && src === data.src) clear();
-        if (data.kind !== 'local-video' || typeof data.src !== 'string'
+        if (!isLocalFrame(data) || typeof data.src !== 'string'
             || !data.src.startsWith('blob:' + origin + '/')) return;
         ready();
+        if (data.kind !== 'local-video') {
+            data = {kind:data.kind, key, src:data.src, page:data.page};
+        }
         src = data.src;
         show(data);
         clearTimeout(timeout);
