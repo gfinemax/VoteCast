@@ -41,15 +41,14 @@ export default function NextScreen({ children, navigation, warning, result, resu
     const header = <div className="vc-row vc-next-head">
         <Radio size={17}/><h3>다음 송출 준비</h3>
         <div className="vc-row ml-auto">
-            {!live && !opening && <>
-                {clip && !queued && <button className="vc-row" onClick={()=>prepareVideo(true)} title={clip.name}>
-                    <Film size={15}/>영상 준비
-                </button>}
-                <button className="vc-row" onClick={()=>input.current.click()} title="내 PC에서 영상 열기 · 서버 업로드 없음">
-                    <FolderOpen size={16}/>{clip ? '영상 변경' : '영상 열기'}
-                </button>
-                {clip && <button aria-label="영상 닫기" onClick={()=>{prepareVideo(false);setClip(null);}}><X size={16}/></button>}
-            </>}
+            {clip && !queued && !live && <button className="vc-row" onClick={()=>prepareVideo(true)} title={clip.name}>
+                <Film size={15}/>영상 준비
+            </button>}
+            <button className="vc-row vc-open-video" disabled={live || opening} onClick={()=>input.current.click()}
+                title={live ? '영상 송출 종료 후 다른 동영상을 불러올 수 있습니다.' : '내 PC에서 영상 열기 · 서버 업로드 없음'}>
+                <FolderOpen size={17}/>동영상 불러오기
+            </button>
+            {clip && !live && !opening && <button aria-label="영상 닫기" onClick={()=>{prepareVideo(false);setClip(null);}}><X size={16}/></button>}
             {navigation}
         </div>
     </div>;

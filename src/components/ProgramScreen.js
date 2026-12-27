@@ -37,6 +37,12 @@ function LocalVideo({ frame, onMedia }) {
         function sync() {
             if (Number.isNaN(video.duration)) return;
             const target = playbackTime(frame, video.duration);
+            if (frame.ended) {
+                video.pause();
+                // A late or slightly lagging projector needs the final decoded frame.
+                if (!video.ended && Math.abs(video.currentTime - target) > 0.001) video.currentTime = target;
+                return;
+            }
             video.playbackRate = frame.rate;
             if (Math.abs(video.currentTime - target) > (frame.paused ? 0.02 : 0.2)) video.currentTime = target;
             if (frame.paused || target >= video.duration) video.pause();

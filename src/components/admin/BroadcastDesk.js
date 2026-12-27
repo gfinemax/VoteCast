@@ -208,6 +208,7 @@ export default function BroadcastDesk({ meeting, rows, selected, work, live, fee
         </>}>
             {correctedResult && <button className="vc-send" disabled={locked} title={correctedResult.title}
                 onClick={()=>send(correctedResult)}><Play size={15}/>정정 결과 송출</button>}
+            {local?.ended && <span role="status" className="text-sm font-semibold text-emerald-300">마지막 화면 유지 중</span>}
             {local ? <button onClick={stopVideo}>영상 송출 종료</button> :
                 live.kind==='slides' && <PageControls program={broadcast || live} max={liveMax} disabled={locked || !broadcast} change={moveLive}/>}
         </ProgramMonitor>

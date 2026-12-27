@@ -111,6 +111,7 @@
 .vc-next-head { flex-wrap:wrap; margin-bottom:10px; }
 .vc-next-head > div { flex-wrap:wrap; justify-content:flex-end; }
 .vc-next-head button.vc-row { padding-inline:8px; gap:5px; color:#bcdafa; font-size:14px; font-weight:600; }
+.vc-next .vc-next-head button.vc-open-video { padding:6px 10px; border-color:#4798dd; background:#153f76; color:#fff; }
 .vc-preview { gap:clamp(10px,1vw,19px); }
 .vc-video-preview { flex-wrap:wrap; }
 .vc-video-preview video { flex:1 0 100%; min-width:0; height:clamp(120px,21vh,240px); background:#000; border-radius:6px; }

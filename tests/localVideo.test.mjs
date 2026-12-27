@@ -124,10 +124,41 @@ test('file preview stays private, then transmits the selected time without the f
     clip.dispatchEvent(new Event('ratechange'));
     assert.equal(playbackTime(state.audience, 15, 1000), 14);
     assert.equal(playbackTime(state.audience, 15, 3000), 15);
-    clip.dispatchEvent(new Event('ended'));
+    desk.stop();
     assert.equal(state.monitor, null);
     assert.equal(state.audience, null);
     clip.dispatchEvent(new Event('playing'));
+    assert.equal(state.audience, null);
+});
+
+test('end of playback holds the final frame across heartbeats, replay and manual release', t => {
+    const state = setup(t);
+    const { desk, clip } = state;
+    desk.start(clip, 'test.webm');
+    clip.currentTime = 15;
+    clip.ended = true;
+    clip.dispatchEvent(new Event('ended'));
+    assert.equal(state.monitor.ended, true);
+    assert.equal(state.audience.paused, true);
+    assert.equal(state.audience.time, 15);
+    for (let second = 0; second < 60; second++) t.mock.timers.tick(1000);
+    assert.equal(state.audience.ended, true);
+    assert.equal(playbackTime(state.audience, 20), 15);
+    assert.equal(state.monitor.time, 15);
+    assert.equal(state.error, undefined);
+    clip.ended = false;
+    clip.currentTime = 0;
+    clip.play();
+    clip.dispatchEvent(new Event('playing'));
+    assert.equal(state.audience.ended, false);
+    assert.equal(state.audience.paused, false);
+    assert.equal(state.audience.time, 0);
+    clip.currentTime = 15;
+    clip.ended = true;
+    clip.dispatchEvent(new Event('ended'));
+    desk.stop();
+    t.mock.timers.tick(7000);
+    assert.equal(state.monitor, null);
     assert.equal(state.audience, null);
 });
 

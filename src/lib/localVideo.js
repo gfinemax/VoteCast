@@ -8,7 +8,7 @@ export function isVideoFile(file) {
         && /\.(mp4|webm|mov|m4v|avi|mkv|wmv|mpg|mpeg|flv|3gp|ogv|mts|m2ts)$/i.test(file.name));
 }
 
-export const videoFileHint = '동영상은 업로드할 수 없습니다. 총회 운영의 다음 송출 준비 → 영상 열기를 이용하세요.';
+export const videoFileHint = '동영상은 업로드할 수 없습니다. 총회 운영의 다음 송출 준비 → 동영상 불러오기를 이용하세요.';
 
 export function screenKey(program) {
     return JSON.stringify([program.kind, program.id, program.sentAt, program.page]);
@@ -23,13 +23,15 @@ export function playbackTime(frame, duration, now = Date.now()) {
 // local file, so a second projector never adds another audio track.
 export function connectVideoDesk(channel, key, { show, ready, error, opening }) {
     let video, label, lastReply = null, pending, checking = false;
-    const events = ['playing', 'pause', 'waiting', 'seeked', 'ratechange'];
+    // Keep sending the last frame on the normal heartbeat until the operator cuts away.
+    const events = ['playing', 'pause', 'waiting', 'seeked', 'ratechange', 'ended'];
 
     function sync() {
         if (!video) return;
         const frame = {
             kind: 'local-video', key, src: video.src,
-            paused: video.paused || video.readyState < 3,
+            ended: video.ended,
+            paused: video.ended || video.paused || video.readyState < 3,
             time: video.currentTime, rate: video.playbackRate, at: Date.now()
         };
         channel.postMessage(frame);
@@ -47,7 +49,6 @@ export function connectVideoDesk(channel, key, { show, ready, error, opening }) 
         cancelOpen();
         if (!video) return;
         for (const event of events) video.removeEventListener(event, sync);
-        video.removeEventListener('ended', stop);
         video.removeEventListener('error', stop);
         channel.postMessage({ kind: 'stop', key, src: video.src });
         video.pause();
@@ -98,7 +99,6 @@ export function connectVideoDesk(channel, key, { show, ready, error, opening }) 
         label = name;
         if (video.ended) video.currentTime = 0;
         for (const event of events) video.addEventListener(event, sync);
-        video.addEventListener('ended', stop);
         video.addEventListener('error', stop);
         video.play().catch(cause => {
             if (video !== source || cause.name === 'AbortError') return;
