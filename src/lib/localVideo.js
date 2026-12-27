@@ -2,6 +2,14 @@
 // shared program, public storage or the meeting's saved rundown.
 export const videoChannel = 'votecast:local-video:1';
 
+// File pickers can be switched to "All files" even with an accept filter.
+export function isVideoFile(file) {
+    return /^video\//i.test(file.type) || (!/^audio\//i.test(file.type)
+        && /\.(mp4|webm|mov|m4v|avi|mkv|wmv|mpg|mpeg|flv|3gp|ogv|mts|m2ts)$/i.test(file.name));
+}
+
+export const videoFileHint = '동영상은 업로드할 수 없습니다. 총회 운영의 영상 → 내 PC에서 열기를 이용하세요.';
+
 export function screenKey(program) {
     return JSON.stringify([program.kind, program.id, program.sentAt, program.page]);
 }

@@ -1,9 +1,36 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { connectVideoDesk, connectVideoScreen, playbackTime, screenKey } from '../src/lib/localVideo.js';
+import { connectVideoDesk, connectVideoScreen, isVideoFile, playbackTime, screenKey } from '../src/lib/localVideo.js';
+import { makeRundown, prepareProgram, programSettings, publishedProgram } from '../src/lib/broadcast.js';
 
 const origin = 'https://example.com';
 const key = screenKey({ kind: 'slides', id: 'slides', page: 3, sentAt: 10 });
+
+test('material and music upload checks reject video files even without a MIME type', () => {
+    assert.ok(isVideoFile({name:'test.MP4', type:''}));
+    assert.ok(isVideoFile({name:'test.webm', type:'application/octet-stream'}));
+    assert.ok(isVideoFile({name:'test.pdf', type:'video/quicktime'}));
+    assert.equal(isVideoFile({name:'test.webm',type:'audio/webm'}), false);
+    assert.equal(isVideoFile({name:'test.pdf',type:'application/pdf'}), false);
+    assert.equal(isVideoFile({name:'test.png',type:'image/png'}), false);
+});
+
+test('video never enters a saved program, and legacy clips are skipped without deleting records', () => {
+    const meeting = { id:1, items:[] };
+    const legacy = {kind:'video', id:'old', after:'1:break', src:'https://example.com/movie.mp4'};
+    const local = {kind:'local-video', id:'pc', src:'blob:https://example.com/object'};
+    const image = {kind:'image', id:'image', after:'1:break', src:'https://example.com/photo.jpg'};
+    const saved = Object.freeze([legacy, local, image]);
+    assert.deepEqual(makeRundown(meeting, saved).filter(row=>row.custom).map(row=>row.id), ['image']);
+    assert.equal(saved.length, 3);
+    for (const clip of [legacy, local]) {
+        assert.equal(prepareProgram(clip,meeting),null);
+        assert.throws(()=>programSettings(clip), /내 PC/);
+        assert.equal(publishedProgram({program:clip}).kind,'blank');
+    }
+    assert.throws(()=>programSettings({...image,src:local.src}), /내 PC/);
+    assert.equal(programSettings(image).projector_data.program.src, image.src);
+});
 
 function setup(t) {
     t.mock.timers.enable({ apis: ['Date', 'setInterval', 'setTimeout'] });

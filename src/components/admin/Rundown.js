@@ -1,12 +1,12 @@
 'use client';
 
 import { useEffect, useRef, useState } from 'react';
-import { Calculator, Check, ChevronDown, ChevronRight, ChevronUp, Coffee, FileText, Flag, Folder, FolderOpen, Gavel, ImageIcon, Lock, Megaphone, Mic, Monitor, Pencil, PlaySquare, Plus, RefreshCw, Settings2, Users, Vote } from 'lucide-react';
+import { Calculator, Check, ChevronDown, ChevronRight, ChevronUp, Coffee, FileText, Flag, Folder, FolderOpen, Gavel, ImageIcon, Lock, Megaphone, Mic, Monitor, Pencil, Plus, RefreshCw, Settings2, Users, Vote } from 'lucide-react';
 import Link from 'next/link';
 import { groupDecisionRows, isDecisionMaterial, pageRangeLabel, pastReportIds } from '@/lib/broadcast';
 
 const icons = { intro:Megaphone, open:Gavel, greet:Mic, vote:Vote, count:Monitor, result:Monitor, quorum:Users, break:Coffee,
-    end:Flag, slides:Monitor, video:PlaySquare, image:ImageIcon };
+    end:Flag, slides:Monitor, image:ImageIcon };
 
 function MaterialStatus({ sync, syncError, refreshMaterials }) {
     const failed = sync?.failed || syncError;

@@ -2,6 +2,7 @@
 
 import React, { useState, useRef, useEffect } from 'react';
 import { supabase } from '@/lib/supabase';
+import { isVideoFile, videoFileHint } from '@/lib/localVideo';
 import { Play, Pause, Volume2, VolumeX, Music, ListMusic, Trash2, Minimize2, Loader2, Plus, Disc, Repeat, Repeat1 } from 'lucide-react';
 
 const repeatLabels = { off: '반복 끔', all: '전체 반복', one: '한 곡 반복' };
@@ -65,6 +66,10 @@ export default function BgmPlayer() {
     const handleFileUpload = async (e) => {
         const file = e.target.files?.[0];
         if (!file) return;
+        if (isVideoFile(file)) {
+            e.target.value = '';
+            return alert(videoFileHint);
+        }
 
         try {
             setIsUploading(true);

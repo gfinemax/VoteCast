@@ -2,7 +2,7 @@
 
 import dynamic from 'next/dynamic';
 import Image from 'next/image';
-import { useEffect, useId, useMemo, useRef, useState } from 'react';
+import { useEffect, useId, useMemo, useRef } from 'react';
 import { pageAllowed, showsQuorumFooter } from '@/lib/broadcast';
 import { playbackTime } from '@/lib/localVideo';
 import Quorum, { QuorumFooter } from './QuorumScreen';
@@ -50,29 +50,6 @@ function LocalVideo({ frame, onMedia }) {
     }, [frame, onMedia]);
     return <video ref={ref} muted playsInline src={frame.src} className="h-full w-full object-contain"
         onError={() => onMedia?.(false)} />;
-}
-
-function Video({ program, audience, preview, onMedia }) {
-    const ref = useRef(null);
-    const [failed, setFailed] = useState(false);
-    useEffect(() => {
-        const el = ref.current;
-        if (preview) return;
-        const sync = () => {
-            const time = Math.max(0, (Date.now() - program.sentAt) / 1000);
-            if (isFinite(el.duration)) el.currentTime = Math.min(el.duration, time);
-            el.play().catch(() => { if (el.isConnected) setFailed(true); });
-        };
-        if (el.readyState) sync();
-        else el.addEventListener('loadedmetadata', sync);
-        return () => el.removeEventListener('loadedmetadata', sync);
-    }, [program.sentAt, preview]);
-    return <>
-        <video ref={ref} src={program.src} muted={!audience} playsInline controls={preview || failed}
-            onLoadedData={() => onMedia?.(true)} onPlaying={() => setFailed(false)}
-            onError={() => { setFailed(true); onMedia?.(false); }} className="h-full w-full object-contain"/>
-        {failed && <div className="absolute top-1 text-[3cqw]">영상 재생을 확인하세요</div>}
-    </>;
 }
 
 // Keep the quoted agenda and decision clause together when they fit on one line.
@@ -142,7 +119,6 @@ export default function ProgramScreen({ program, stats, audience = false, previe
         <div className="relative flex min-h-0 w-full flex-1 items-center justify-center overflow-hidden">
             {p?.kind === 'slides' && pageAllowed(p,page) && <PDFViewer key={p.src} url={p.src} cacheVersion={p.version}
                 pageNumber={p.page} preloadPages={nearby} onPageCount={onPageCount} audience={audience} compact={preview && !!onPageCount}/>}
-            {p?.kind === 'video' && <Video key={p.src + (p.sentAt || 0)} program={p} audience={audience} preview={preview} onMedia={onMedia}/>}
             {p?.kind === 'local-video' && <LocalVideo key={p.src} frame={p} onMedia={onMedia}/>}
             {p?.kind === 'image' && <Image key={p.src} src={p.src} alt={p.title} fill unoptimized loading="eager"
                 onLoad={()=>onMedia?.(true)} onError={()=>onMedia?.(false)} className="object-contain"/>}

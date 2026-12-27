@@ -132,8 +132,12 @@ export function renameOpeningFolder(names = {}, row, value) {
     return updated;
 }
 
-export function makeRundown(meeting, additions = [], memberSlidesAvailable = true, openingFolderNames = {}) {
+const isVideo = program => program.kind === 'video' || program.kind === 'local-video';
+
+export function makeRundown(meeting, saved = [], memberSlidesAvailable = true, openingFolderNames = {}) {
     if (!meeting) return [];
+    // Keep legacy entries intact in storage, but never preload a remote video.
+    const additions = saved.filter(cue => !isVideo(cue));
     const rows = [];
     // Meeting 25 presents all three candidates together in agenda 6. Keep the
     // separate election records available to admissions and committee counting.
@@ -249,7 +253,7 @@ export function pageRangeLabel(start, end = start) {
 }
 
 export function prepareProgram(cue, meeting, page) {
-    if (!cue || !meeting) return null;
+    if (!cue || !meeting || isVideo(cue)) return null;
     const { id, kind, title, label, agenda } = cue;
     const item = { id, kind, title, label, meeting: meeting.title, body: cue.body || '', agendaId: agenda?.id ?? meeting.id };
     if (kind === 'result') {
@@ -274,7 +278,7 @@ export function prepareProgram(cue, meeting, page) {
         }
         return slides;
     }
-    if (kind === 'image' || kind === 'video') return { ...item, src: cue.src };
+    if (kind === 'image') return { ...item, src: cue.src };
     return item;
 }
 
@@ -284,6 +288,9 @@ export function isCorrectionFor(program, agendaId) {
 }
 
 export function programSettings(program) {
+    if (isVideo(program) || program.src?.startsWith('blob:')) {
+        throw new Error('동영상은 내 PC에서 열어 송출하세요.');
+    }
     if (program.kind==='slides' && !pageAllowed(program,program.page)) {
         throw new Error('지정된 발표 범위 밖의 페이지는 송출할 수 없습니다.');
     }
@@ -305,6 +312,7 @@ export function showsQuorumFooter(program) {
 // Older projectors used an explicit result or presentation pointer. Never use an
 // administrator's draft declaration or the currently selected agenda for a new slide.
 export function publishedProgram(feed) {
+    if (feed?.program && isVideo(feed.program)) return { kind: 'blank', label: '영상 송출 대기' };
     if (feed?.program) return feed.program;
     const data = feed?.voteData || {};
     const items = feed?.agendas || [];

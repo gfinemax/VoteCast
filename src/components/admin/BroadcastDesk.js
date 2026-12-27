@@ -59,7 +59,7 @@ export function ProgramMonitor({ meeting, live, feed, offline, connected, onPage
     </>;
 }
 
-export default function BroadcastDesk({ meeting, rows, selected, work, live, feed, offline, connected, projector, onPrepare, onPublished, addVideo }) {
+export default function BroadcastDesk({ meeting, rows, selected, work, live, feed, offline, connected, projector, onPrepare, onPublished }) {
     const {actions,state} = useStore();
     const [pageOverride,setPage] = useState(null);
     const [media,setMedia] = useState(null);
@@ -95,8 +95,7 @@ export default function BroadcastDesk({ meeting, rows, selected, work, live, fee
     const previewReady = preview?.kind!=='slides' || (!pdfError && pageAllowed(preview,preview.page,nextMax));
     const previewStats = preview?.kind==='quorum' || showsQuorumFooter(preview)
         ? quorumPreview(state,meeting,selected.agenda) : null;
-    const external = preview?.kind==='video' || preview?.kind==='image';
-    const mediaReady = !external || (media?.src===preview.src && media.ok);
+    const mediaReady = preview?.kind!=='image' || (media?.src===preview.src && media.ok);
     const mediaMessage = media?.src===preview?.src ? '자료를 불러올 수 없습니다' : '자료를 확인하는 중입니다';
     const resultLocked = selected?.kind==='result' && !preview;
     const supported = feed?.broadcastVersion===1;
@@ -243,11 +242,9 @@ export default function BroadcastDesk({ meeting, rows, selected, work, live, fee
             <button disabled={locked} onClick={()=>send({kind:'blank',label:'화면 가림'},false)}><MonitorOff/>화면 가림</button>
         </div>
         <div className="relative"><AudioPlayer/></div>
-        <VideoPlayer videos={rows.filter(row=>row.kind==='video')} selected={selected}
-            live={!!local} ready={localScreen === key} locked={locked}
+        <VideoPlayer live={!!local} ready={localScreen === key} locked={locked}
             start={(video,title)=>{setError('');output.current?.start(video,title);}}
-            stop={()=>output.current?.stop()}
-            onSelect={select} onAdd={meeting && rows.length ? addVideo : null}/>
+            stop={()=>output.current?.stop()}/>
         {zoom && preview && <ScreenDialog program={preview} stats={previewStats} preview close={()=>setZoom(false)}/>}
     </main>;
 }

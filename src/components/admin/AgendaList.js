@@ -2,6 +2,7 @@
 
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { supabase } from '@/lib/supabase';
+import { isVideoFile, videoFileHint } from '@/lib/localVideo';
 import { useStore } from '@/lib/store';
 import { Plus, Trash2, Edit2, FolderOpen, ChevronDown, ChevronRight, FolderPlus, CheckCircle2, Play, Link2, FileText, Upload, Loader2, GripVertical, Lock, Unlock, Square, RotateCcw } from 'lucide-react';
 import AgendaDeleteDialog from './AgendaDeleteDialog';
@@ -185,6 +186,10 @@ export default function AgendaList() {
     const handleFileUpload = async (e) => {
         const file = e.target.files?.[0];
         if (!file) return;
+        if (isVideoFile(file)) {
+            e.target.value = '';
+            return alert(videoFileHint);
+        }
 
         setIsUploading(true);
         try {
