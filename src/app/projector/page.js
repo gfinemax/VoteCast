@@ -1,13 +1,27 @@
 'use client';
 
-import { useEffect } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useStore } from '@/lib/storeContext';
 import { supabase } from '@/lib/supabase';
 import ProgramScreen from '@/components/ProgramScreen';
 import { publishedProgram } from '@/lib/broadcast';
+import { connectVideoScreen, screenKey, videoChannel } from '@/lib/localVideo';
 
 export default function ProjectorPage() {
     const { state } = useStore();
+    const program = publishedProgram(state);
+    const key = screenKey(program);
+    const [frame, setFrame] = useState(null);
+    const screen = useRef(null);
+    useEffect(() => {
+        if (!window.BroadcastChannel) return;
+        const receiver = connectVideoScreen(new BroadcastChannel(videoChannel), key, setFrame);
+        screen.current = receiver;
+        return () => {
+            screen.current = null;
+            receiver.close();
+        };
+    }, [key]);
 
     // Broadcast Presence
     useEffect(() => {
@@ -56,7 +70,9 @@ export default function ProjectorPage() {
     return (
         <main className="grid h-dvh w-full place-items-center overflow-hidden bg-black">
             <div className="aspect-video w-[min(100vw,177.778dvh)]">
-                <ProgramScreen program={publishedProgram(state)} stats={state.displayStats} audience />
+                {frame?.key === key
+                    ? <ProgramScreen program={frame} audience onMedia={ok => { if (!ok) screen.current?.failed(frame.src); }}/>
+                    : <ProgramScreen program={program} stats={state.displayStats} audience />}
             </div>
         </main>
     );

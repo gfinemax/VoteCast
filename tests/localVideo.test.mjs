@@ -1,0 +1,93 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { connectVideoDesk, connectVideoScreen, playbackTime, screenKey } from '../src/lib/localVideo.js';
+
+const origin = 'https://example.com';
+const key = screenKey({ kind: 'slides', id: 'slides', page: 3, sentAt: 10 });
+
+function setup(t) {
+    t.mock.timers.enable({ apis: ['Date', 'setInterval', 'setTimeout'] });
+    const clip = Object.assign(new EventTarget(), {
+        src: 'blob:' + origin + '/local', currentTime: 3, playbackRate: 1, paused: true, readyState: 4,
+        async play() { this.paused = false; },
+        pause() { this.paused = true; }
+    });
+    const state = { clip };
+    const sender = { postMessage(data) { receiver.onmessage?.({ data }); }, close() {} };
+    const receiver = { postMessage(data) { sender.onmessage?.({ data }); }, close() {} };
+    const desk = connectVideoDesk(sender, key, {
+        show: frame => { state.monitor = frame; },
+        ready: ready => { state.ready = ready; },
+        error: error => { state.error = error; }
+    });
+    const screen = connectVideoScreen(receiver, key, frame => { state.audience = frame; }, origin);
+    t.after(() => { desk.close(); screen.close(); });
+    return Object.assign(state, { sender, receiver, desk, screen });
+}
+
+test('file preview stays private, then transmits the selected time without the filename', t => {
+    const state = setup(t);
+    const { clip, desk } = state;
+    assert.equal(state.ready, true);
+    clip.dispatchEvent(new Event('playing'));
+    assert.equal(state.audience, undefined);
+    desk.start(clip, 'test.webm');
+    assert.equal(state.monitor.label, 'test.webm');
+    assert.equal(state.audience.label, undefined);
+    assert.equal(state.audience.time, 3);
+    assert.equal(playbackTime(state.audience, 90, 1500), 4.5);
+    clip.pause();
+    clip.currentTime = 12;
+    clip.dispatchEvent(new Event('seeked'));
+    assert.equal(playbackTime(state.audience, 90, 5000), 12);
+    clip.play();
+    clip.playbackRate = 2;
+    clip.dispatchEvent(new Event('ratechange'));
+    assert.equal(playbackTime(state.audience, 15, 1000), 14);
+    assert.equal(playbackTime(state.audience, 15, 3000), 15);
+    clip.dispatchEvent(new Event('ended'));
+    assert.equal(state.monitor, null);
+    assert.equal(state.audience, null);
+    clip.dispatchEvent(new Event('playing'));
+    assert.equal(state.audience, null);
+});
+
+test('only local object URLs for the same publication can overlay the audience screen', t => {
+    const state = setup(t);
+    const { sender, clip, desk } = state;
+    const changed = screenKey({ kind: 'slides', id: 'slides', page: 3, sentAt: 20 });
+    assert.notEqual(changed, key);
+    desk.start(clip, 'test.webm');
+    sender.postMessage({ kind: 'local-video', key: changed, src: clip.src + 'other' });
+    sender.postMessage({ kind: 'local-video', key, src: 'https://example.com/video' });
+    sender.postMessage({ kind: 'local-video', key, src: 'blob:https://example.com.other/test' });
+    sender.postMessage({ kind: 'stop', key, src: clip.src + 'other' });
+    assert.equal(state.audience.src, clip.src);
+    desk.stop();
+    assert.equal(clip.paused, true);
+    assert.equal(state.audience, null);
+});
+
+test('a decoder failure stops the desk audio and restores both views', t => {
+    const state = setup(t);
+    state.desk.start(state.clip, 'test.webm');
+    state.screen.failed(state.clip.src);
+    assert.match(state.error, /재생하지 못했습니다/);
+    assert.equal(state.audience, null);
+    assert.equal(state.monitor, null);
+    assert.equal(state.clip.paused, true);
+});
+
+test('a disconnected window cannot leave a stale clip or its sound playing', t => {
+    const state = setup(t);
+    state.desk.start(state.clip, 'test.webm');
+    state.sender.postMessage = () => {};
+    t.mock.timers.tick(7000);
+    assert.equal(state.ready, false);
+    assert.equal(state.clip.paused, true);
+    assert.equal(state.monitor, null);
+    assert.equal(state.audience, null);
+    assert.match(state.error, /연결이 끊겨/);
+    state.desk.start(state.clip, 'test.webm');
+    assert.equal(state.clip.paused, true);
+});

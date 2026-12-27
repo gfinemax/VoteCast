@@ -4,6 +4,7 @@ import dynamic from 'next/dynamic';
 import Image from 'next/image';
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { pageAllowed, showsQuorumFooter } from '@/lib/broadcast';
+import { playbackTime } from '@/lib/localVideo';
 import Quorum, { QuorumFooter } from './QuorumScreen';
 
 const PDFViewer = dynamic(() => import('@/components/PDFViewer'), { ssr: false });
@@ -27,6 +28,28 @@ function Waves() {
             d={`M-5 ${419+i*5} C210 ${365+i*3}, 318 ${581-i*8}, 575 ${456+i*2} S 831 ${452-i*5} 965 ${248+i*8}`}
             fill="none" stroke={'url(#'+id+'gold)'} strokeWidth={i % 6 === 0 ? 1.65 : 0.8} opacity={.95-i*.026}/>)}
     </svg>;
+}
+
+function LocalVideo({ frame, onMedia }) {
+    const ref = useRef(null);
+    useEffect(() => {
+        const video = ref.current;
+        function sync() {
+            if (Number.isNaN(video.duration)) return;
+            const target = playbackTime(frame, video.duration);
+            video.playbackRate = frame.rate;
+            if (Math.abs(video.currentTime - target) > (frame.paused ? 0.02 : 0.2)) video.currentTime = target;
+            if (frame.paused || target >= video.duration) video.pause();
+            else if (video.paused) video.play().catch(error => {
+                if (error.name !== 'AbortError' && video.isConnected) onMedia?.(false);
+            });
+        }
+        if (video.readyState) sync();
+        else video.addEventListener('loadedmetadata', sync);
+        return () => video.removeEventListener('loadedmetadata', sync);
+    }, [frame, onMedia]);
+    return <video ref={ref} muted playsInline src={frame.src} className="h-full w-full object-contain"
+        onError={() => onMedia?.(false)} />;
 }
 
 function Video({ program, audience, preview, onMedia }) {
@@ -120,6 +143,7 @@ export default function ProgramScreen({ program, stats, audience = false, previe
             {p?.kind === 'slides' && pageAllowed(p,page) && <PDFViewer key={p.src} url={p.src} cacheVersion={p.version}
                 pageNumber={p.page} preloadPages={nearby} onPageCount={onPageCount} audience={audience} compact={preview && !!onPageCount}/>}
             {p?.kind === 'video' && <Video key={p.src + (p.sentAt || 0)} program={p} audience={audience} preview={preview} onMedia={onMedia}/>}
+            {p?.kind === 'local-video' && <LocalVideo key={p.src} frame={p} onMedia={onMedia}/>}
             {p?.kind === 'image' && <Image key={p.src} src={p.src} alt={p.title} fill unoptimized loading="eager"
                 onLoad={()=>onMedia?.(true)} onError={()=>onMedia?.(false)} className="object-contain"/>}
             {p?.kind === 'quorum' && <div className="flex h-full w-full items-center justify-center bg-[radial-gradient(ellipse_at_bottom,#124566,#081333)]"><Quorum program={p} stats={stats}/></div>}

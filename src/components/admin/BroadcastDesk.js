@@ -10,6 +10,7 @@ import ProgramScreen from '@/components/ProgramScreen';
 import AudioPlayer from './AudioPlayer';
 import VideoPlayer from './VideoPlayer';
 import ScreenDialog from './ScreenDialog';
+import { connectVideoDesk, screenKey, videoChannel } from '@/lib/localVideo';
 
 function quorumPreview(state, meeting, agenda) {
     const meetingId = meeting.id;
@@ -66,6 +67,25 @@ export default function BroadcastDesk({ meeting, rows, selected, work, live, fee
     const [zoom,setZoom] = useState(false);
     const [busy,setBusy] = useState(false);
     const sending = useRef(false);
+    const output = useRef(null);
+    const [frame, setFrame] = useState(null);
+    const [localScreen, setLocalScreen] = useState(null);
+    const key = screenKey(live);
+    const local = frame?.key === key ? frame : null;
+    const hasFeed = !!feed;
+    useEffect(() => {
+        if (!window.BroadcastChannel || !hasFeed) return;
+        const desk = connectVideoDesk(new BroadcastChannel(videoChannel), key, {
+            show: setFrame, ready: available => setLocalScreen(available ? key : null), error: setError
+        });
+        output.current = desk;
+        window.addEventListener('pagehide', desk.stop);
+        return () => {
+            window.removeEventListener('pagehide', desk.stop);
+            output.current = null;
+            desk.close();
+        };
+    }, [key, hasFeed]);
     const page = pageOverride && pageOverride.id===selected?.id && pageOverride.src===selected.src &&
         pageOverride.start===selected.page && pageOverride.end===selected.endPage ? pageOverride.page : null;
     const preview = prepareProgram(selected,meeting,page);
@@ -128,6 +148,7 @@ export default function BroadcastDesk({ meeting, rows, selected, work, live, fee
         setBusy(true);
         try {
             await actions.publishProgram(program);
+            output.current?.stop();
             if (advance) {
                 setPage(null);
                 await onPublished(program);
@@ -147,7 +168,7 @@ export default function BroadcastDesk({ meeting, rows, selected, work, live, fee
     const shortcut = useEffectEvent(e=>{
         if (e.repeat || !shouldHandleGlobalShortcut(e) || !meeting) return;
         if (e.key==='ArrowRight' || e.key==='ArrowLeft') {
-            if (live.kind!=='slides') return;
+            if (local || live.kind!=='slides') return;
             e.preventDefault();
             moveLive(live.page+(e.key==='ArrowRight'?1:-1));
             return;
@@ -168,7 +189,7 @@ export default function BroadcastDesk({ meeting, rows, selected, work, live, fee
     },[]);
 
     return <main className="vc-desk">
-        <ProgramMonitor {...{ meeting, live, feed, offline, connected }} onPageCount={onLiveCount} windowControls={<>
+        <ProgramMonitor {...{ meeting, feed, offline }} live={local || live} connected={connected || !!local} onPageCount={onLiveCount} windowControls={<>
             <button className="vc-dark ml-auto" onClick={()=>{
                 if (!projector.openProjectorWindow()) setError('팝업을 허용한 뒤 다시 시도하세요.');
                 else setError('');
@@ -179,7 +200,8 @@ export default function BroadcastDesk({ meeting, rows, selected, work, live, fee
         </>}>
             {correctedResult && <button className="vc-send" disabled={locked} title={correctedResult.title}
                 onClick={()=>send(correctedResult)}><Play size={15}/>정정 결과 송출</button>}
-            {live.kind==='slides' && <PageControls program={broadcast || live} max={liveMax} disabled={locked || !broadcast} change={moveLive}/>}
+            {local ? <button onClick={()=>output.current?.stop()}>영상 송출 종료</button> :
+                live.kind==='slides' && <PageControls program={broadcast || live} max={liveMax} disabled={locked || !broadcast} change={moveLive}/>}
         </ProgramMonitor>
         {(error || offline || !supported || outdated) && <div className="vc-alert" role="alert">
             {offline ? '송출 연결 확인 필요 · 네트워크와 배포 가이드의 DB 설정을 확인하세요.' : !supported ? feed ? '송출 DB 업데이트 필요 · 배포 가이드의 방송 화면 SQL을 적용하세요.' : '송출 정보를 확인하는 중입니다.'
@@ -222,6 +244,9 @@ export default function BroadcastDesk({ meeting, rows, selected, work, live, fee
         </div>
         <div className="relative"><AudioPlayer/></div>
         <VideoPlayer videos={rows.filter(row=>row.kind==='video')} selected={selected}
+            live={!!local} ready={localScreen === key} locked={locked}
+            start={(video,title)=>{setError('');output.current?.start(video,title);}}
+            stop={()=>output.current?.stop()}
             onSelect={select} onAdd={meeting && rows.length ? addVideo : null}/>
         {zoom && preview && <ScreenDialog program={preview} stats={previewStats} preview close={()=>setZoom(false)}/>}
     </main>;
