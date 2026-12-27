@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useState, useMemo } from 'react';
+import { useCallback, useEffect, useState, useMemo, useRef } from 'react';
 import { configuredRule, evaluateQuorum, quorumTarget, usesOfficerRates } from '@/lib/quorum';
 import dynamic from 'next/dynamic';
 import { electionMode } from '@/lib/admissionRoster';
@@ -17,6 +17,8 @@ import { usesPaperDesk, paperTotals } from '@/lib/paperIssue';
 import { deskAssignment } from '@/lib/deskAssignments';
 import DeskUpdate from './DeskUpdate';
 import DeskRoster from './DeskRoster';
+import DeskBackGuard from './DeskBackGuard';
+import InstallHelp from '../desk/InstallHelp';
 import { deskElectionStats, meetingHeading } from './deskView';
 import FlipNumber from '@/components/ui/FlipNumber';
 import FullscreenToggle from '@/components/ui/FullscreenToggle';
@@ -191,6 +193,18 @@ function CheckInSession({phase,refreshPhase}) {
     const [selectedWindow,selectWindow]=useState(null);
     const issuing=paperDesk && phase?.open && (!isDisplayedMeetingOpen || selectedWindow===phase.revision);
     const dialogOpen = !!member;
+    const dialogBack = useRef(null);
+    const installDialog = useRef(null);
+    function handleBack() {
+        if (installDialog.current?.open) installDialog.current.close();
+        else if (dialogBack.current) dialogBack.current();
+        else if (dialogOpen) close(); // The admission form is still loading.
+        else if (issuing) return false;
+        else if (isStatsOpen) setIsStatsOpen(false);
+        else if (searchTerm) onSearch('');
+        else return false;
+        return true;
+    }
     const onFocus = useCallback(() => {
         setIsStatsOpen(false);
         if (!paperDesk) setReceipt('');
@@ -198,6 +212,7 @@ function CheckInSession({phase,refreshPhase}) {
 
     return (
         <div ref={deskRef} className="checkin-desk flex flex-col bg-slate-50 font-sans">
+            <DeskBackGuard onBack={handleBack} dialogOpen={dialogOpen} issuing={issuing} />
             {/* 1. Header & Active Meeting Banner (Compact) */}
             <header inert={dialogOpen} className="z-20 shrink-0">
                 <div className="max-w-4xl mx-auto">
@@ -229,6 +244,7 @@ function CheckInSession({phase,refreshPhase}) {
                         )}
 
                         <div className="flex-grow"></div>
+                        <InstallHelp qr={!!state.deskLabel} dialogRef={installDialog} />
                         <FullscreenToggle className="desk-fullscreen shrink-0" />
                         {state.deskLabel ? <span title={state.deskLabel} className={'max-w-24 shrink-0 rounded-lg px-2 py-1 text-center font-bold ' + deskAssignment(state.assignment).tone}>
                             <span className="block truncate text-sm">{state.deskLabel}</span>
@@ -366,7 +382,7 @@ function CheckInSession({phase,refreshPhase}) {
                 </div>
             </header>
 
-            {issuing ? <BallotDesk key={phase.revision} members={activeMembers} records={attendanceRecordByMemberId}
+            {issuing ? <BallotDesk key={phase.revision} dialogBack={dialogBack} members={activeMembers} records={attendanceRecordByMemberId}
                 phase={phase} refresh={refreshPhase} actions={actions} blocked={!!dataConnectionError}/> : <DeskRoster
                 members={activeMembers} records={attendanceRecordByMemberId}
                 electionModes={electionModeByMemberId} hasElection={hasElectionAgenda}
@@ -375,7 +391,7 @@ function CheckInSession({phase,refreshPhase}) {
                 search={searchTerm} receipt={receipt} dialogOpen={dialogOpen}
                 onSearch={onSearch} onFocus={onFocus}
             />}
-            {paperDesk && member && <PaperDesk member={member} meetingId={displayMeetingId}
+            {paperDesk && member && <PaperDesk member={member} dialogBack={dialogBack} meetingId={displayMeetingId}
                 deskLabel={state.deskLabel} meeting={currentMeeting} size={stats.total} stats={stats.opening} hasElection={hasElectionAgenda}
                 records={attendanceRecordByMemberId} enabled={canRegisterForDisplayedMeeting} actions={actions}
                 close={close} done={message=>{
@@ -385,7 +401,7 @@ function CheckInSession({phase,refreshPhase}) {
                 {...{member, displayMeetingId, actions, activeMemberIdSet, attendanceRecordByMemberId, meetingAttendanceRecords,
                     electionAgendas, writtenAgendas, voteData, dataConnectionError, canRegisterForDisplayedMeeting,
                     setReceipt, setSearchTerm}}
-                closeCheckInModal={close}/>}
+                dialogBack={dialogBack} closeCheckInModal={close}/>}
         </div>
     );
 }

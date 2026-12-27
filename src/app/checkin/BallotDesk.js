@@ -1,10 +1,10 @@
 'use client';
 
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useImperativeHandle, useMemo, useRef, useState } from 'react';
 import { Check, Search, Vote } from 'lucide-react';
 import { ballotRoster } from '@/lib/ballotDesk';
 
-function BallotConfirmation({entry,phase,record,actions,refresh,blocked,manage,close,done,counts}) {
+function BallotConfirmation({entry,phase,record,actions,refresh,blocked,manage,close,done,counts,dialogBack}) {
     const dialog=useRef(null);
     const [confirmed,setConfirmed]=useState(false);
     const [busy,setBusy]=useState(false);
@@ -16,6 +16,7 @@ function BallotConfirmation({entry,phase,record,actions,refresh,blocked,manage,c
     const disabled=busy || blocked || stale || !confirmed;
     const delta=returning?-1:1;
     const label=member.unit+' · '+member.name;
+    useImperativeHandle(dialogBack, () => () => { if (!busy) close(); });
     useEffect(()=>{
         const el=dialog.current;
         el.showModal();
@@ -73,7 +74,7 @@ function BallotConfirmation({entry,phase,record,actions,refresh,blocked,manage,c
     </dialog>;
 }
 
-export default function BallotDesk({members,records,phase,refresh,actions,blocked,manage=false}) {
+export default function BallotDesk({members,records,phase,refresh,actions,blocked,manage=false,dialogBack}) {
     const [filter,setFilter]=useState(manage?'issued':'eligible');
     const [search,setSearch]=useState('');
     const [entry,setEntry]=useState(null);
@@ -160,7 +161,7 @@ export default function BallotDesk({members,records,phase,refresh,actions,blocke
                 </div>;
             })}
         </div>
-        {entry && <BallotConfirmation {...{entry,phase,actions,refresh,blocked,manage,counts}} record={records.get(entry.member.id)}
+        {entry && <BallotConfirmation {...{entry,phase,actions,refresh,blocked,manage,counts,dialogBack}} record={records.get(entry.member.id)}
             close={()=>setEntry(null)} done={message=>{setEntry(null);setSearch('');setReceipt(message);if (returning) setFilter('eligible');}}/>}
     </section>;
 }

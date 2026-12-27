@@ -6,6 +6,27 @@
     color-scheme: only light;
 }
 
+/* Avoid pull-to-refresh while scrolling the roster or the admission form. */
+:root:has(.checkin-desk) {
+    overscroll-behavior-y: contain;
+}
+
+.desk-install {
+    display: none;
+}
+
+@media (display-mode: browser) and (pointer: coarse), (display-mode: browser) and (max-width: 767px) {
+    .desk-install {
+        display: inline-flex;
+    }
+}
+
+@media (display-mode: standalone) {
+    .checkin-desk .desk-fullscreen {
+        display: none;
+    }
+}
+
 /* Also cover browsers without :has() support. */
 .desk-light {
     background-color: #ffffff;

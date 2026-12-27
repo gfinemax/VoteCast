@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useImperativeHandle, useMemo, useState } from 'react';
 import { Check, CircleMinus, User, Users, FileText, Loader2, X } from 'lucide-react';
 import { proxyKey, proxyOf } from '@/lib/admissionRoster';
 import { isElectionModeAllowedForMeetingType, sanitizeElectionModeForMeetingType } from '@/lib/voteCalculations';
@@ -133,7 +133,7 @@ function ChangeSummary({ detail, form, changes }) {
 export default function AdmissionDialog({
     member, displayMeetingId, actions, activeMemberIdSet, attendanceRecordByMemberId, meetingAttendanceRecords,
     electionAgendas, writtenAgendas, voteData, dataConnectionError, canRegisterForDisplayedMeeting,
-    setReceipt, setSearchTerm, closeCheckInModal
+    setReceipt, setSearchTerm, closeCheckInModal, dialogBack
 }) {
     const selectedCheckInMember = member;
     const record = member.existing;
@@ -152,7 +152,7 @@ export default function AdmissionDialog({
         requestLabel: '',
         payload: null
     });
-    const [checkInForm, setCheckInForm] = useState({
+    const [initialForm] = useState({
         memberId: member.id,
         meetingType: record ? (record.type || 'none') : 'direct',
         electionMode: !hasElectionAgenda || (record && !record.has_election) ? 'none'
@@ -161,6 +161,7 @@ export default function AdmissionDialog({
         proxyName: record?.proxy_name || member.proxy || '',
         electionVotes: {}
     });
+    const [checkInForm, setCheckInForm] = useState(initialForm);
 
     useEffect(() => {
         if (!record) return;
@@ -307,6 +308,14 @@ export default function AdmissionDialog({
             payload: null
         }));
     };
+
+    useImperativeHandle(dialogBack, () => () => {
+        if (isCheckInSubmitting) return;
+        if (isCancelModalOpen) return setIsCancelModalOpen(false);
+        if (transitionModal.isOpen) return closeTransitionModal();
+        const changed = record ? changes.length : deskChanges(initialForm, checkInForm, electionAgendas).length;
+        if (!changed || window.confirm('저장하지 않은 입력을 버리고 명단으로 돌아갈까요?')) closeCheckInModal();
+    });
 
     const handleConfirmTransition = async () => {
         const payload = transitionModal.payload;

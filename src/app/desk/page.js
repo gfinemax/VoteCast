@@ -6,6 +6,8 @@ import { DeskSessionProvider } from '@/lib/storeContext';
 import { listenForAttendance } from '@/lib/attendanceSignals';
 import { mergeDeskSnapshot } from '@/lib/deskSnapshot';
 import { deskAssignment } from '@/lib/deskAssignments';
+import InstallHelp from './InstallHelp';
+import DeskUpdate from '../checkin/DeskUpdate';
 
 async function request(action, data, token) {
     const controller = new AbortController();
@@ -105,7 +107,7 @@ export default function DeskPage() {
     }} />;
     return <Panel>
         <form onSubmit={claim} className="space-y-4">
-            {mode !== 'manual' ? <p className="text-sm leading-6">담당자 본인의 기기에서 접속을 요청한 뒤 확인번호를 관리자에게 보여주세요.</p> :
+            {mode !== 'manual' ? <p className="text-sm leading-6">이 브라우저로 접수하려면 접속 요청을 누르세요. 앱을 사용할 경우 먼저 홈 화면에 추가한 뒤 앱에서 QR 아래의 일회용 코드를 입력하세요.</p> :
                 <label className="block text-sm font-bold">일회용 접속 코드
                     <input autoComplete="off" autoCapitalize="none" autoCorrect="off" spellCheck={false} value={code}
                         onChange={e => setCode(e.target.value)} required
@@ -114,7 +116,8 @@ export default function DeskPage() {
             {error && <p role="alert" className="text-sm text-amber-800">{error}</p>}
             <button className={primary} disabled={mode === 'submitting'}>{mode === 'submitting' ? '요청 중…' : '접속 요청'}</button>
         </form>
-        <a className="block text-center text-sm text-blue-700" href="/login">기존 계정으로 로그인</a>
+        <a className="block text-center text-sm text-blue-700" href="/checkin">기존 계정으로 로그인</a>
+        <InstallHelp qr />
     </Panel>;
 }
 
@@ -275,13 +278,15 @@ function DeskSession({ onEnd, invite }) {
                 </div>
                 <p role="status" className="text-sm leading-6">5분 안에 관리자에게 이 번호를 보여주세요. 승인되면 자동으로 연결됩니다.</p>
             </> : view ? <>
+                <DeskUpdate />
                 <p className="font-bold text-emerald-700">기기 승인 완료</p>
                 <p className="break-all font-semibold">{view.meeting} · {view.label} · {deskAssignment(view.assignment).label}</p>
                 <div role="status" className="space-y-2 rounded-xl bg-blue-50 p-4 text-blue-950">
                     <strong>총회 접수 대기 중</strong>
                     <p>{view.mid===25?'관리자가 참석 접수 또는 선거용지 교부를 시작하면 해당 화면이 자동으로 열립니다.':'관리자가 이 총회의 접수를 시작하거나 재개하면 명부가 자동으로 열립니다.'}</p>
                 </div>
-                <p className="text-sm text-slate-600">이 페이지를 즐겨찾기에 추가하세요. 다음에도 같은 브라우저에서 열면 자동으로 연결됩니다. 접속 종료는 관리자에게 요청하세요.</p>
+                <p className="text-sm text-slate-600">승인받은 앱이나 브라우저에서 다시 열면 자동으로 연결됩니다. 접속 종료는 관리자에게 요청하세요.</p>
+                <InstallHelp qr />
             </> : <p>접속 확인 중…</p>}
         {(view || error) && <button className={primary} onClick={()=>reload.current?.()}>새로고침</button>}
     </Panel>;

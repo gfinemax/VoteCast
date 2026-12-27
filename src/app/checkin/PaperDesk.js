@@ -1,12 +1,12 @@
 'use client';
 
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useImperativeHandle, useRef, useState } from 'react';
 import { Check, CircleAlert, UserRound, UsersRound, Vote, X } from 'lucide-react';
 import AdmissionImpact from '@/components/AdmissionImpact';
 import { fieldPayload, electionIssueLabel, onsite } from '@/lib/paperIssue';
 import { generalLabels, proxyKey, proxyOf } from '@/lib/admissionRoster';
 
-export default function PaperDesk({member,meetingId,deskLabel,records,enabled,actions,close,done,meeting,size,stats,hasElection}) {
+export default function PaperDesk({member,meetingId,deskLabel,records,enabled,actions,close,done,meeting,size,stats,hasElection,dialogBack}) {
     const record=member.existing;
     const [step,setStep]=useState(record?'view':'new');
     const [type,setType]=useState(record?.type || 'direct');
@@ -46,6 +46,13 @@ export default function PaperDesk({member,meetingId,deskLabel,records,enabled,ac
         setProxy(proxyOf(record) || member.proxy || '');
         heading.current.focus();
     }
+    useImperativeHandle(dialogBack, () => () => {
+        if (busy) return;
+        const changed = editing ? !unchanged : !record && !direct;
+        if (changed && !window.confirm('저장하지 않은 입력을 버리고 돌아갈까요?')) return;
+        if (editing || cancelling) changeStep('view');
+        else close();
+    });
     function choose(next) {
         if (next===type) return;
         setType(next);
