@@ -1,14 +1,14 @@
 'use client';
 
 import { useCallback, useEffect, useEffectEvent, useRef, useState } from 'react';
-import { ChevronLeft, ChevronRight, Coffee, ExternalLink, FileText, Lock, Maximize2, Monitor, MonitorOff, Play, Radio, Users, X } from 'lucide-react';
+import { ChevronLeft, ChevronRight, Coffee, ExternalLink, FileText, Lock, Maximize2, Monitor, MonitorOff, Play, Users, X } from 'lucide-react';
 import { useStore, getMeetingAttendanceStats, getAgendaAttendanceDisplayStats, getExcludedMemberIds } from '@/lib/store';
 import { configuredRule, specialLabel, evaluateQuorum, usesOfficerRates } from '@/lib/quorum';
 import { isCorrectionFor, isDecisionMaterial, liveSlides, pageAllowed, pageRangeLabel, prepareProgram, showsQuorumFooter } from '@/lib/broadcast';
 import { shouldHandleGlobalShortcut } from './keyboardScope';
 import ProgramScreen from '@/components/ProgramScreen';
 import AudioPlayer from './AudioPlayer';
-import VideoPlayer from './VideoPlayer';
+import NextScreen from './NextScreen';
 import ScreenDialog from './ScreenDialog';
 import { connectVideoDesk, screenKey, videoChannel } from '@/lib/localVideo';
 
@@ -59,7 +59,7 @@ export function ProgramMonitor({ meeting, live, feed, offline, connected, onPage
     </>;
 }
 
-export default function BroadcastDesk({ meeting, rows, selected, work, live, feed, offline, connected, projector, onPrepare, onPublished }) {
+export default function BroadcastDesk({ meeting, rows, selected, work, live, feed, offline, connected, projector, onPrepare, onPublished, videoPrepared, prepareVideo }) {
     const {actions,state} = useStore();
     const [pageOverride,setPage] = useState(null);
     const [media,setMedia] = useState(null);
@@ -74,10 +74,17 @@ export default function BroadcastDesk({ meeting, rows, selected, work, live, fee
     const key = screenKey(live);
     const local = frame?.key === key ? frame : null;
     const hasFeed = !!feed;
+    const stopVideo = useCallback(()=>output.current?.stop(),[]);
+    const showVideo = useEffectEvent(frame=>{
+        // Consume the cue only after the projector connects. Keep the original
+        // rundown selection ready after the clip ends.
+        if (frame && videoPrepared) prepareVideo(false);
+        setFrame(frame);
+    });
     useEffect(() => {
         if (!window.BroadcastChannel || !hasFeed) return;
         const desk = connectVideoDesk(new BroadcastChannel(videoChannel), key, {
-            show: setFrame, ready: available => setLocalScreen(available ? key : null),
+            show: frame=>showVideo(frame), ready: available => setLocalScreen(available ? key : null),
             opening: setOpeningVideo, error: setError
         });
         output.current = desk;
@@ -201,7 +208,7 @@ export default function BroadcastDesk({ meeting, rows, selected, work, live, fee
         </>}>
             {correctedResult && <button className="vc-send" disabled={locked} title={correctedResult.title}
                 onClick={()=>send(correctedResult)}><Play size={15}/>정정 결과 송출</button>}
-            {local ? <button onClick={()=>output.current?.stop()}>영상 송출 종료</button> :
+            {local ? <button onClick={stopVideo}>영상 송출 종료</button> :
                 live.kind==='slides' && <PageControls program={broadcast || live} max={liveMax} disabled={locked || !broadcast} change={moveLive}/>}
         </ProgramMonitor>
         {(error || offline || !supported || outdated) && <div className="vc-alert" role="alert">
@@ -209,12 +216,24 @@ export default function BroadcastDesk({ meeting, rows, selected, work, live, fee
                 : error || '송출 중인 결과와 현재 확정본이 다릅니다. 송출 화면을 확인하세요.'}
             {error && <button className="ml-2 underline" onClick={()=>setError('')}>닫기</button>}
         </div>}
-        <section className="vc-next">
-            <div className="vc-row mb-2.5"><Radio size={17}/><h3>다음 송출 준비</h3>
-                <button className="ml-auto" aria-label="이전 순서" disabled={!selected || rows.indexOf(selected)<=0} onClick={()=>select(rows[rows.indexOf(selected)-1])}><ChevronLeft size={17}/></button>
+        <NextScreen {...{videoPrepared,prepareVideo,locked,busy,resultLocked}}
+            live={!!local} opening={openingVideo} ready={localScreen === key}
+            start={(video,title)=>{
+                if (!output.current) return setError('이 브라우저에서는 영상 송출을 지원하지 않습니다.');
+                setError('');
+                output.current.start(video,title,projector.openProjectorWindow);
+            }}
+            stop={stopVideo}
+            canSend={!!preview && mediaReady && previewReady} send={()=>send(preview)}
+            result={selected?.kind==='result'}
+            navigation={<>
+                <button aria-label="이전 순서" disabled={!selected || rows.indexOf(selected)<=0} onClick={()=>select(rows[rows.indexOf(selected)-1])}><ChevronLeft size={17}/></button>
                 <button aria-label="다음 순서" disabled={!selected || rows.indexOf(selected)>=rows.length-1} onClick={()=>select(rows[rows.indexOf(selected)+1])}><ChevronRight size={17}/></button>
-            </div>
-            <div className="vc-preview">
+            </>}
+            warning={preview?.kind==='slides' && pdfError && <div role="alert" className="vc-row mt-2 text-sm text-amber-200">
+                <span className="flex-1 break-keep">{pdfError}</span>
+                <button type="button" onClick={retryPdf}>다시 불러오기</button>
+            </div>}>
                 <button className="vc-thumb" aria-label="다음 화면 확대" disabled={!preview} onClick={()=>setZoom(true)}>
                     {preview ? <ProgramScreen program={preview} stats={previewStats} preview onPageCount={onPreviewCount}
                         onMedia={ok=>setMedia({src:preview.src,ok})}/> : <Lock size={19}/>}
@@ -229,14 +248,7 @@ export default function BroadcastDesk({ meeting, rows, selected, work, live, fee
                     </> :
                         <p className="mt-1 text-xs text-slate-300">{!mediaReady?mediaMessage:resultLocked?'확정 후 송출 가능':selected?.report?'보고 제목':preview?.kind==='result'?'확정 결과':preview?.kind==='quorum'?'실시간 출석 집계':preview?.title !== label ? preview?.title : ''}</p>}
                 </div>
-                <button className="vc-send" disabled={!preview || !mediaReady || locked || !previewReady}
-                    onClick={()=>send(preview)}>{resultLocked?<Lock size={15}/>:<Play size={15}/>}{busy?'저장 중…':selected?.kind==='result'?'결과 송출':'화면 송출'}</button>
-            </div>
-            {preview?.kind==='slides' && pdfError && <div role="alert" className="vc-row mt-2 text-sm text-amber-200">
-                <span className="flex-1 break-keep">{pdfError}</span>
-                <button type="button" onClick={retryPdf}>다시 불러오기</button>
-            </div>}
-        </section>
+        </NextScreen>
         <div className="vc-quick">
             <button disabled={!quorum} title="성원 현황 준비 · 3 키로 즉시 송출" onClick={()=>select(quorum)}><Users/>성원 현황</button>
             <button disabled={!slides} title="현재 순서의 발표 자료 준비 · 미리보기 확인 후 2 키로 송출" onClick={()=>select(slides)}><FileText/>발표 자료</button>
@@ -244,13 +256,6 @@ export default function BroadcastDesk({ meeting, rows, selected, work, live, fee
             <button disabled={locked} onClick={()=>send({kind:'blank',label:'화면 가림'},false)}><MonitorOff/>화면 가림</button>
         </div>
         <div className="relative"><AudioPlayer/></div>
-        <VideoPlayer live={!!local} opening={openingVideo} ready={localScreen === key} locked={locked}
-            start={(video,title)=>{
-                if (!output.current) return setError('이 브라우저에서는 영상 송출을 지원하지 않습니다.');
-                setError('');
-                output.current.start(video,title,projector.openProjectorWindow);
-            }}
-            stop={()=>output.current?.stop()}/>
         {zoom && preview && <ScreenDialog program={preview} stats={previewStats} preview close={()=>setZoom(false)}/>}
     </main>;
 }

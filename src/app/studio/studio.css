@@ -108,7 +108,12 @@
 .vc-screen-foot button:not(.vc-send),.vc-next button:not(.vc-send,.vc-thumb) { border-radius:5px; padding:3px; background:#ffffff0b; border:1px solid #ffffff24; }
 .vc-next { padding:clamp(10px,1.3vh,17px); }
 .vc-next h3 { font-weight:700; font-size:16px; }
+.vc-next-head { flex-wrap:wrap; margin-bottom:10px; }
+.vc-next-head > div { flex-wrap:wrap; justify-content:flex-end; }
+.vc-next-head button.vc-row { padding-inline:8px; gap:5px; color:#bcdafa; font-size:14px; font-weight:600; }
 .vc-preview { gap:clamp(10px,1vw,19px); }
+.vc-video-preview { flex-wrap:wrap; }
+.vc-video-preview video { flex:1 0 100%; min-width:0; height:clamp(120px,21vh,240px); background:#000; border-radius:6px; }
 .vc-preview > div { font-size:var(--studio-body); }
 .vc-preview > div > .line-clamp-2 { font-weight:600; }
 .vc-thumb { background:#08132b; display:grid; place-items:center; overflow:hidden; width:clamp(110px,min(24%,19vh),189px); aspect-ratio:16/9; border:1px solid #627590; border-radius:6px; }

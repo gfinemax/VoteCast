@@ -104,7 +104,12 @@ export default function StudioPage() {
     const [collapsed,setCollapsed] = useState(false);
     const admin = state.role === 'admin';
     const committee = !admin || committeeView;
-    const [next,setNext] = useState(null);
+    const [next,setRow] = useState(null);
+    const [videoPrepared,prepareVideo] = useState(false);
+    function setNext(id) {
+        prepareVideo(false);
+        setRow(id);
+    }
     const [preferred,setPreferred] = useState(null);
     const [error,setError] = useState('');
     const [saving,setSaving] = useState(false);
@@ -181,6 +186,7 @@ export default function StudioPage() {
     }
     function toggleDesk() {
         if (!admin || !canSwitch()) return;
+        prepareVideo(false);
         setCommitteeView(!committeeView);
         setLocal(committeeView ? null : {meetingId:meeting?.id,agendaId:work?.id});
         setPreferred(committeeView ? null : meeting?.id);
@@ -313,7 +319,7 @@ export default function StudioPage() {
                 edit={row=>setPanel({kind:'edit',row,meetingId:meeting.id,
                     folder:row?.kind==='slides' && (row.report || isDecisionMaterial(row)) ? rows.find(r=>r.id===row.after) : null})}
                 manage={()=>setPanel({kind:'manage',originalId:currentAgendaId})}/>}
-            <BroadcastDesk key={'desk-'+meeting?.id} {...{meeting,rows,selected,live,feed,offline,connected,projector}} work={reporting ? null : work}
+            <BroadcastDesk key={'desk-'+meeting?.id} {...{meeting,rows,selected,live,feed,offline,connected,projector,videoPrepared,prepareVideo}} work={reporting ? null : work}
                 onPrepare={choose} onPublished={async program=>{
                     const pos=rows.findIndex(row=>row.id===program.id);
                     if (pos<0) return;
