@@ -21,8 +21,8 @@ export function playbackTime(frame, duration, now = Date.now()) {
 
 // The desk player owns the sound and the clock. Each window decodes the same
 // local file, so a second projector never adds another audio track.
-export function connectVideoDesk(channel, key, { show, ready, error }) {
-    let video, label, lastReply = null;
+export function connectVideoDesk(channel, key, { show, ready, error, opening }) {
+    let video, label, lastReply = null, pending, checking = false;
     const events = ['playing', 'pause', 'waiting', 'seeked', 'ratechange'];
 
     function sync() {
@@ -36,7 +36,15 @@ export function connectVideoDesk(channel, key, { show, ready, error }) {
         show({ ...frame, label });
     }
 
+    function cancelOpen() {
+        if (!pending) return;
+        clearTimeout(pending.timer);
+        pending = null;
+        opening?.(false);
+    }
+
     function stop() {
+        cancelOpen();
         if (!video) return;
         for (const event of events) video.removeEventListener(event, sync);
         video.removeEventListener('ended', stop);
@@ -64,7 +72,18 @@ export function connectVideoDesk(channel, key, { show, ready, error }) {
         if (data?.key !== key) return;
         if (data.kind === 'ready') {
             lastReply = Date.now();
+            checking = false;
             ready(true);
+            if (pending) {
+                const { source, name } = pending;
+                cancelOpen();
+                play(source, name);
+            }
+        } else if (data.kind === 'leaving') {
+            // Check for other windows before opening a replacement.
+            checking = true;
+            ready(false);
+            channel.postMessage({ kind: 'check', key });
         } else if (data.kind === 'failed' && video && data.src === video.src) {
             stop();
             error('송출창에서 영상을 재생하지 못했습니다. 파일 형식과 송출창을 확인하세요.');
@@ -73,23 +92,37 @@ export function connectVideoDesk(channel, key, { show, ready, error }) {
             stop();
         }
     };
+
+    function play(source, name) {
+        video = source;
+        label = name;
+        if (video.ended) video.currentTime = 0;
+        for (const event of events) video.addEventListener(event, sync);
+        video.addEventListener('ended', stop);
+        video.addEventListener('error', stop);
+        video.play().catch(cause => {
+            if (video !== source || cause.name === 'AbortError') return;
+            stop();
+            error('영상을 재생할 수 없습니다. 재생 권한을 확인하고 다시 송출하세요.');
+        });
+        sync();
+    }
+
     tick();
     const timer = setInterval(tick, 1000);
     return {
-        start(source, name) {
-            if (lastReply === null || !source || video) return;
-            video = source;
-            label = name;
-            if (video.ended) video.currentTime = 0;
-            for (const event of events) video.addEventListener(event, sync);
-            video.addEventListener('ended', stop);
-            video.addEventListener('error', stop);
-            video.play().catch(cause => {
-                if (video !== source || cause.name === 'AbortError') return;
-                stop();
-                error('영상을 재생할 수 없습니다. 미리보기에서 재생을 확인하세요.');
-            });
-            sync();
+        start(source, name, openWindow) {
+            if (!source || video || pending) return;
+            if (!checking && lastReply !== null && Date.now() - lastReply < 5000) return play(source, name);
+            // Open inside the operator's click, then wait for the matching
+            // projector to load before starting the clock and audio.
+            source.pause();
+            if (!openWindow?.()) return error('송출창이 차단되었습니다. 팝업을 허용하고 다시 송출하세요.');
+            opening?.(true);
+            pending = { source, name, timer: setTimeout(() => {
+                cancelOpen();
+                error('송출창 연결을 확인하지 못했습니다. 송출창의 로그인과 연결 상태를 확인하세요.');
+            }, 15000) };
         },
         stop,
         close() {
@@ -122,6 +155,9 @@ export function connectVideoScreen(channel, key, show, origin = location.origin)
     };
     ready();
     return {
+        leaving() {
+            channel.postMessage({ kind: 'leaving', key });
+        },
         failed(url) {
             if (url !== src) return;
             channel.postMessage({ kind: 'failed', key, src });

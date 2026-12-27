@@ -96,11 +96,12 @@
 .vc-tally { border:1px solid #cbd6e7; padding:15px 12px; border-radius:10px; font-weight:600; word-break:keep-all; text-wrap:balance; background:#f8faff; }
 .vc-desk { display:flex; flex-direction:column; gap:clamp(7px,1.1vh,16px); padding:clamp(12px,1.55vh,22px) var(--space); background:linear-gradient(130deg,#101e37,#0d182d 60%,#101c36); color:#e2e8f0; overflow:auto; min-width:0; }
 .vc-desk > * { flex-shrink:0; }
-.vc-monitor-head { gap:10px; flex-wrap:wrap; }
+.vc-monitor-head { order:-2; gap:10px; flex-wrap:wrap; }
 .vc-monitor-head .vc-dot.on { color:#77edc8; background:#123737; border:1px solid #15866a; }
 .vc-dark,.vc-quick button,.vc-audio,.vc-next { background:linear-gradient(135deg,#1c2c46,#17243b); border:1px solid #394962; border-radius:9px; }
 .vc-dark { padding:7px 11px; font-size:var(--studio-control); font-weight:600; }
-.vc-stage { flex:1; min-height:235px; container-type:size; display:grid; place-items:center; }
+/* Move the original player into the monitor without restarting playback. */
+.vc-stage { order:-1; flex:1; min-height:235px; container-type:size; display:grid; place-items:center; }
 .vc-screen { width:min(calc(100cqw - 6px),calc(177.77cqh - 10px)); aspect-ratio:16/9; overflow:hidden; border-radius:9px; outline:2px solid #465673; }
 .vc-screen.vc-active { outline:3px solid #31e8b1; }
 .vc-screen-foot { min-height:22px; padding-inline:3px; font-weight:500; color:#cbd5e1; }

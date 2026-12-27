@@ -17,7 +17,9 @@ export default function ProjectorPage() {
         if (!window.BroadcastChannel) return;
         const receiver = connectVideoScreen(new BroadcastChannel(videoChannel), key, setFrame);
         screen.current = receiver;
+        window.addEventListener('pagehide', receiver.leaving);
         return () => {
+            window.removeEventListener('pagehide', receiver.leaving);
             screen.current = null;
             receiver.close();
         };

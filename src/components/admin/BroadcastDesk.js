@@ -44,12 +44,12 @@ export function ProgramMonitor({ meeting, live, feed, offline, connected, onPage
             <span className={published?'vc-dot on':'vc-dot'} role="status">{status}</span>
             {windowControls}
         </div>
-        <div className="vc-stage"><div className={'vc-screen '+(published?'vc-active':'')}>
+        {live.kind !== 'local-video' && <div className="vc-stage"><div className={'vc-screen '+(published?'vc-active':'')}>
             {feed ? <ProgramScreen program={live} stats={feed.displayStats} onPageCount={onPageCount}/> :
                 <p className="grid h-full place-items-center bg-slate-950 text-sm">
                     {offline ? '송출 화면을 불러오지 못했습니다.' : '송출 화면을 불러오는 중입니다.'}
                 </p>}
-        </div></div>
+        </div></div>}
         <div className="vc-row vc-screen-foot">
             <span className="min-w-0 flex-1 truncate">{live.meeting && live.meeting!==meeting?.title ? live.meeting+' · ' : ''}{live.label || live.title}</span>
             {children}
@@ -69,6 +69,7 @@ export default function BroadcastDesk({ meeting, rows, selected, work, live, fee
     const sending = useRef(false);
     const output = useRef(null);
     const [frame, setFrame] = useState(null);
+    const [openingVideo, setOpeningVideo] = useState(false);
     const [localScreen, setLocalScreen] = useState(null);
     const key = screenKey(live);
     const local = frame?.key === key ? frame : null;
@@ -76,7 +77,8 @@ export default function BroadcastDesk({ meeting, rows, selected, work, live, fee
     useEffect(() => {
         if (!window.BroadcastChannel || !hasFeed) return;
         const desk = connectVideoDesk(new BroadcastChannel(videoChannel), key, {
-            show: setFrame, ready: available => setLocalScreen(available ? key : null), error: setError
+            show: setFrame, ready: available => setLocalScreen(available ? key : null),
+            opening: setOpeningVideo, error: setError
         });
         output.current = desk;
         window.addEventListener('pagehide', desk.stop);
@@ -242,8 +244,12 @@ export default function BroadcastDesk({ meeting, rows, selected, work, live, fee
             <button disabled={locked} onClick={()=>send({kind:'blank',label:'화면 가림'},false)}><MonitorOff/>화면 가림</button>
         </div>
         <div className="relative"><AudioPlayer/></div>
-        <VideoPlayer live={!!local} ready={localScreen === key} locked={locked}
-            start={(video,title)=>{setError('');output.current?.start(video,title);}}
+        <VideoPlayer live={!!local} opening={openingVideo} ready={localScreen === key} locked={locked}
+            start={(video,title)=>{
+                if (!output.current) return setError('이 브라우저에서는 영상 송출을 지원하지 않습니다.');
+                setError('');
+                output.current.start(video,title,projector.openProjectorWindow);
+            }}
             stop={()=>output.current?.stop()}/>
         {zoom && preview && <ScreenDialog program={preview} stats={previewStats} preview close={()=>setZoom(false)}/>}
     </main>;

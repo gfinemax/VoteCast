@@ -32,7 +32,7 @@ test('video never enters a saved program, and legacy clips are skipped without d
     assert.equal(programSettings(image).projector_data.program.src, image.src);
 });
 
-function setup(t) {
+function setup(t, connected = true) {
     t.mock.timers.enable({ apis: ['Date', 'setInterval', 'setTimeout'] });
     const clip = Object.assign(new EventTarget(), {
         src: 'blob:' + origin + '/local', currentTime: 3, playbackRate: 1, paused: true, readyState: 4,
@@ -41,16 +41,68 @@ function setup(t) {
     });
     const state = { clip };
     const sender = { postMessage(data) { receiver.onmessage?.({ data }); }, close() {} };
-    const receiver = { postMessage(data) { sender.onmessage?.({ data }); }, close() {} };
+    const receiver = { postMessage(data) { if (connected) sender.onmessage?.({ data }); }, close() {} };
     const desk = connectVideoDesk(sender, key, {
         show: frame => { state.monitor = frame; },
         ready: ready => { state.ready = ready; },
+        opening: opening => { state.opening = opening; },
         error: error => { state.error = error; }
     });
     const screen = connectVideoScreen(receiver, key, frame => { state.audience = frame; }, origin);
     t.after(() => { desk.close(); screen.close(); });
     return Object.assign(state, { sender, receiver, desk, screen });
 }
+
+test('one click opens a missing projector and waits for the same screen before playing', t => {
+    const state = setup(t, false);
+    const { desk, clip, sender } = state;
+    let windows = 0;
+    const start = () => desk.start(clip, 'test.webm', () => ++windows);
+    start();
+    start();
+    sender.onmessage({data:{kind:'ready',key:'other'}});
+    assert.equal(windows, 1);
+    assert.equal(state.opening, true);
+    assert.equal(clip.paused, true);
+    assert.equal(state.audience, undefined);
+    sender.onmessage({data:{kind:'ready',key}});
+    assert.equal(state.opening, false);
+    assert.equal(clip.paused, false);
+    assert.equal(state.audience.time, 3);
+    desk.stop();
+    start();
+    assert.equal(windows, 1);
+});
+
+test('a recently closed projector is replaced immediately unless another answers', t => {
+    const state = setup(t);
+    const { screen, desk, clip, receiver } = state;
+    screen.leaving();
+    assert.equal(state.ready, true);
+    receiver.onmessage = null;
+    screen.leaving();
+    assert.equal(state.ready, false);
+    desk.start(clip, 'test.webm', () => true);
+    assert.equal(state.opening, true);
+    assert.equal(clip.paused, true);
+});
+
+test('blocked, cancelled and timed-out projector openings never play a clip later', t => {
+    const state = setup(t, false);
+    const { desk, clip, sender } = state;
+    desk.start(clip,'test.webm',()=>false);
+    assert.match(state.error,/팝업/);
+    desk.start(clip,'test.webm',()=>true);
+    t.mock.timers.tick(15000);
+    assert.match(state.error,/송출창 연결/);
+    assert.equal(state.opening,false);
+    desk.start(clip,'test.webm',()=>true);
+    desk.stop();
+    sender.onmessage({data:{kind:'ready',key}});
+    assert.equal(state.opening,false);
+    assert.equal(clip.paused,true);
+    assert.equal(state.audience,undefined);
+});
 
 test('file preview stays private, then transmits the selected time without the filename', t => {
     const state = setup(t);
