@@ -27,7 +27,7 @@ function VideoSlot({ clip, live, queued, quiet, opening, ready, start, stop, hea
         {queued && header}
         <div className={live ? 'vc-screen vc-active bg-black' : 'vc-preview vc-video-preview'}>
             <video ref={player} src={clip.src} controls={live || !opening} playsInline muted={quiet}
-                data-vote-input-scope="" preload="metadata" aria-label={clip.title || clip.label}
+                data-vote-input-scope="" preload={live || queued ? 'auto' : 'metadata'} aria-label={clip.title || clip.label}
                 className="h-full w-full object-contain"
                 onLoadedMetadata={e=>setStatus(e.currentTarget.videoWidth ? 'ready' : 'failed')}
                 onError={()=>{if (live || (opening && queued)) stop();setStatus('failed');}}/>

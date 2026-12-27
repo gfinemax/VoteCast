@@ -19,14 +19,77 @@ export function playbackTime(frame, duration, now = Date.now()) {
     return Math.min(duration, frame.time + elapsed * frame.rate);
 }
 
+// A clock tick should update a playing video, not rerender the desk, the next
+// PDF, or the projector. New viewers (e.g. the enlarged monitor) get the latest
+// clock immediately. Only local React consumers ever see the watch function.
+export function createLocalDisplay(show) {
+    let current, listeners;
+    return frame => {
+        if (!frame) {
+            current = null;
+            listeners = null;
+            show(null);
+            return;
+        }
+        const same = current && current.src === frame.src && current.key === frame.key && current.kind === frame.kind;
+        const previous = current;
+        current = frame;
+        if (frame.kind !== 'local-video') {
+            if (!same || previous.page !== frame.page) show(frame);
+            return;
+        }
+        if (same && previous.ended === frame.ended) {
+            for (const update of listeners) update(frame);
+            return;
+        }
+        const group = new Set();
+        listeners = group;
+        show({...frame, watch(update) {
+            group.add(update);
+            update(group === listeners ? current : frame);
+            return ()=>group.delete(update);
+        }});
+    };
+}
+
+// Seek on operator commands, startup and large discontinuities only. Seeking
+// forces a decoder to go back to a keyframe, which may visibly stall playback.
+export function alignVideo(video, frame, now = Date.now(), recovery = {}) {
+    if (Number.isNaN(video.duration)) return;
+    const target = playbackTime(frame, video.duration, now);
+    const drift = target - video.currentTime;
+    const gap = Math.abs(drift);
+    const stopped = frame.paused || frame.ended || target >= video.duration;
+    if (stopped && !video.paused) video.pause();
+    if (frame.ended) {
+        if (!video.ended && gap > 0.001) video.currentTime = target;
+        return;
+    }
+    const direct = frame.seek || stopped;
+    // Allow one immediate correction after a stall. Only an automatic jump
+    // starts the cooldown; an operator seek always takes precedence.
+    const limit = video.paused ? 0.1 : now < recovery.until ? 1 : 0.45;
+    let rate = frame.rate;
+    if (direct ? gap > 0.02 : gap > limit && !video.seeking) {
+        if (!direct && !video.paused) recovery.until = now + 2500;
+        video.currentTime = target;
+    } else if (!direct && !video.seeking && gap > 0.08) {
+        // A small fixed correction avoids changing the playback rate every tick.
+        const correction = gap > 0.3 ? 0.1 : gap > 0.15 ? 0.06 : 0.03;
+        rate = Math.max(0.0625,Math.min(16,rate * (1 + Math.sign(drift) * correction)));
+    }
+    if (Math.abs(video.playbackRate - rate) > 0.001) video.playbackRate = rate;
+    if (!stopped && video.paused) return video.play();
+}
+
 // The desk player owns the sound and the clock. Each window decodes the same
 // local file, so a second projector never adds another audio track.
 export function connectVideoDesk(channel, key, { show, ready, error, opening, started }) {
-    let video, material, label, lastReply = null, pending, checking = false;
+    let video, material, label, lastReply = null, pending, buffering, checking = false;
     // Keep sending the last frame on the normal heartbeat until the operator cuts away.
     const events = ['playing', 'pause', 'waiting', 'seeked', 'ratechange', 'ended'];
 
-    function sync() {
+    function sync(event) {
         if (material) {
             const {kind,src,page} = material;
             channel.postMessage({ kind, key, src, page });
@@ -36,12 +99,25 @@ export function connectVideoDesk(channel, key, { show, ready, error, opening, st
         if (!video) return;
         const frame = {
             kind: 'local-video', key, src: video.src,
-            ended: video.ended,
+            ended: video.ended, seek: event?.type === 'seeked',
             paused: video.ended || video.paused || video.readyState < 3,
             time: video.currentTime, rate: video.playbackRate, at: Date.now()
         };
         channel.postMessage(frame);
         show({ ...frame, label });
+    }
+
+    function mediaChanged(event) {
+        clearTimeout(buffering);
+        buffering = null;
+        // A transient buffer underrun on the desk need not stop an already
+        // smooth projector. Explicit pause, seek and end are never delayed.
+        if (event.type==='waiting' && !video.paused) {
+            buffering = setTimeout(()=>{
+                buffering = null;
+                sync();
+            },180);
+        } else sync(event);
     }
 
     function cancelOpen() {
@@ -54,7 +130,9 @@ export function connectVideoDesk(channel, key, { show, ready, error, opening, st
     function release() {
         material = null;
         if (!video) return;
-        for (const event of events) video.removeEventListener(event, sync);
+        clearTimeout(buffering);
+        buffering = null;
+        for (const event of events) video.removeEventListener(event, mediaChanged);
         video.removeEventListener('error', stop);
         video.pause();
         video = null;
@@ -77,6 +155,7 @@ export function connectVideoDesk(channel, key, { show, ready, error, opening, st
                 error('이 PC의 송출창 연결이 끊겨 로컬 송출을 종료했습니다.');
             }
         }
+        if (buffering) return;
         if (video || material) sync();
         else channel.postMessage({ kind: 'check', key });
     }
@@ -84,14 +163,15 @@ export function connectVideoDesk(channel, key, { show, ready, error, opening, st
     channel.onmessage = ({ data }) => {
         if (data?.key !== key) return;
         if (data.kind === 'ready') {
+            const changed = checking || lastReply === null;
             lastReply = Date.now();
             checking = false;
-            ready(true);
+            if (changed) ready(true);
             if (pending) {
                 const { begin } = pending;
                 cancelOpen();
                 begin();
-            }
+            } else if (data.join && (video || material)) sync();
         } else if (data.kind === 'leaving') {
             // Check for other windows before opening a replacement.
             checking = true;
@@ -112,7 +192,7 @@ export function connectVideoDesk(channel, key, { show, ready, error, opening, st
         video = source;
         label = name;
         if (video.ended) video.currentTime = 0;
-        for (const event of events) video.addEventListener(event, sync);
+        for (const event of events) video.addEventListener(event, mediaChanged);
         video.addEventListener('error', stop);
         video.play().catch(cause => {
             if (video !== source || cause.name === 'AbortError') return;
@@ -194,7 +274,8 @@ export function connectVideoScreen(channel, key, show, origin = location.origin)
         clearTimeout(timeout);
         timeout = setTimeout(clear, 6000);
     };
-    ready();
+    // A new projector should not have to wait up to a full second for a tick.
+    channel.postMessage({ kind:'ready', key, join:true });
     return {
         leaving() {
             channel.postMessage({ kind: 'leaving', key });

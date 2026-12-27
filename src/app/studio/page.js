@@ -193,7 +193,7 @@ export default function StudioPage() {
         setCollapsed(false);
     }
     function openProjector() {
-        if (admin && canSwitch({newWindow:true}) && !projector.openProjectorWindow()) {
+        if (admin && canSwitch({newWindow:true}) && !projector.showProjectorWindow()) {
             setError('송출 화면을 열지 못했습니다. 팝업을 허용한 뒤 다시 시도하세요.');
         }
     }

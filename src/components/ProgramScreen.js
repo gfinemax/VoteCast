@@ -2,9 +2,9 @@
 
 import dynamic from 'next/dynamic';
 import Image from 'next/image';
-import { useEffect, useId, useMemo, useRef } from 'react';
+import { useEffect, useEffectEvent, useId, useMemo, useRef } from 'react';
 import { pageAllowed, showsQuorumFooter } from '@/lib/broadcast';
-import { playbackTime } from '@/lib/localVideo';
+import { alignVideo } from '@/lib/localVideo';
 import Quorum, { QuorumFooter } from './QuorumScreen';
 
 const PDFViewer = dynamic(() => import('@/components/PDFViewer'), { ssr: false });
@@ -32,29 +32,30 @@ function Waves() {
 
 function LocalVideo({ frame, onMedia }) {
     const ref = useRef(null);
+    const failed = useEffectEvent(()=>onMedia?.(false));
     useEffect(() => {
         const video = ref.current;
+        let latest = frame;
+        let active = true;
+        const recovery = {};
         function sync() {
-            if (Number.isNaN(video.duration)) return;
-            const target = playbackTime(frame, video.duration);
-            if (frame.ended) {
-                video.pause();
-                // A late or slightly lagging projector needs the final decoded frame.
-                if (!video.ended && Math.abs(video.currentTime - target) > 0.001) video.currentTime = target;
-                return;
-            }
-            video.playbackRate = frame.rate;
-            if (Math.abs(video.currentTime - target) > (frame.paused ? 0.02 : 0.2)) video.currentTime = target;
-            if (frame.paused || target >= video.duration) video.pause();
-            else if (video.paused) video.play().catch(error => {
-                if (error.name !== 'AbortError' && video.isConnected) onMedia?.(false);
+            alignVideo(video,latest,Date.now(),recovery)?.catch(error=>{
+                if (active && error.name !== 'AbortError' && video.isConnected) failed();
             });
         }
-        if (video.readyState) sync();
-        else video.addEventListener('loadedmetadata', sync);
-        return () => video.removeEventListener('loadedmetadata', sync);
-    }, [frame, onMedia]);
-    return <video ref={ref} muted playsInline src={frame.src} className="h-full w-full object-contain"
+        video.addEventListener('loadedmetadata', sync);
+        const unsubscribe = frame.watch?.(clock=>{
+            latest = clock;
+            if (video.readyState) sync();
+        });
+        if (!frame.watch && video.readyState) sync();
+        return () => {
+            active = false;
+            unsubscribe?.();
+            video.removeEventListener('loadedmetadata', sync);
+        };
+    }, [frame]);
+    return <video ref={ref} muted playsInline preload="auto" src={frame.src} className="h-full w-full object-contain"
         onError={() => onMedia?.(false)} />;
 }
 
@@ -124,7 +125,7 @@ export default function ProgramScreen({ program, stats, audience = false, previe
     return <div className="flex h-full w-full flex-col overflow-hidden bg-black text-white" style={{containerType:'size'}}>
         <div className="relative flex min-h-0 w-full flex-1 items-center justify-center overflow-hidden">
             {p?.kind === 'slides' && pageAllowed(p,page) && <PDFViewer key={p.src} url={p.src} cacheVersion={p.version}
-                pageNumber={p.page} preloadPages={nearby} onPageCount={onPageCount} audience={audience} compact={preview && !!onPageCount}/>}
+                pageNumber={p.page} preloadPages={preview ? [] : nearby} onPageCount={onPageCount} audience={audience} compact={preview && !!onPageCount}/>}
             {p?.kind === 'local-video' && <LocalVideo key={p.src} frame={p} onMedia={onMedia}/>}
             {p?.kind === 'image' && <Image key={p.src} src={p.src} alt={p.title || '발표 이미지'} fill unoptimized loading="eager"
                 onLoad={()=>onMedia?.(true)} onError={()=>onMedia?.(false)} className="object-contain"/>}

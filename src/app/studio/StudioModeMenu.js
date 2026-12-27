@@ -63,7 +63,7 @@ export default function StudioModeMenu({admin,committee,meetingId,canSwitch,togg
                     <UserCheck size={18}/>안내데스크<ExternalLink className="vc-mode-end" size={15} aria-label="새 탭"/>
                 </Link>
                 <button type="button" className="vc-mode-item" onClick={()=>{close();openProjector();}}>
-                    <Monitor size={18}/>송출 화면<ExternalLink className="vc-mode-end" size={15} aria-label="새 창"/>
+                    <Monitor size={18}/>송출 화면<ExternalLink className="vc-mode-end" size={15} aria-label="송출창 열기 또는 보기"/>
                 </button>
                 {meetingId && <Link className="vc-mode-item" href={'/admin/rehearsal?meeting='+meetingId+(committee?'&role=chair':'')}
                     target="_blank" rel="noopener noreferrer" onClick={link}>

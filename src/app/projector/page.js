@@ -5,7 +5,7 @@ import { useStore } from '@/lib/storeContext';
 import { supabase } from '@/lib/supabase';
 import ProgramScreen from '@/components/ProgramScreen';
 import { publishedProgram } from '@/lib/broadcast';
-import { connectVideoScreen, screenKey, videoChannel } from '@/lib/localVideo';
+import { connectVideoScreen, createLocalDisplay, screenKey, videoChannel } from '@/lib/localVideo';
 
 export default function ProjectorPage() {
     const { state } = useStore();
@@ -19,7 +19,7 @@ export default function ProjectorPage() {
     },[localSrc]);
     useEffect(() => {
         if (!window.BroadcastChannel) return;
-        const receiver = connectVideoScreen(new BroadcastChannel(videoChannel), key, setFrame);
+        const receiver = connectVideoScreen(new BroadcastChannel(videoChannel), key, createLocalDisplay(setFrame));
         screen.current = receiver;
         window.addEventListener('pagehide', receiver.leaving);
         return () => {

@@ -1,7 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useEffectEvent, useRef, useState } from 'react';
-import { ChevronLeft, ChevronRight, Coffee, ExternalLink, FileText, Lock, Maximize2, Monitor, MonitorOff, Play, Users, X } from 'lucide-react';
+import { ChevronLeft, ChevronRight, Coffee, ExternalLink, FileText, Lock, Maximize2, Monitor, MonitorOff, Play, Plus, Users, X } from 'lucide-react';
 import { useStore, getMeetingAttendanceStats, getAgendaAttendanceDisplayStats, getExcludedMemberIds } from '@/lib/store';
 import { configuredRule, specialLabel, evaluateQuorum, usesOfficerRates } from '@/lib/quorum';
 import { isCorrectionFor, isDecisionMaterial, liveSlides, pageAllowed, pageRangeLabel, prepareProgram, showsQuorumFooter } from '@/lib/broadcast';
@@ -11,7 +11,7 @@ import AudioPlayer from './AudioPlayer';
 import NextScreen from './NextScreen';
 import PresentationPicker from './PresentationPicker';
 import ScreenDialog from './ScreenDialog';
-import { connectVideoDesk, screenKey, videoChannel } from '@/lib/localVideo';
+import { connectVideoDesk, createLocalDisplay, screenKey, videoChannel } from '@/lib/localVideo';
 import { rememberMaterial } from '@/lib/recentMaterials';
 
 function quorumPreview(state, meeting, agenda) {
@@ -111,7 +111,7 @@ export default function BroadcastDesk({ meeting, rows, selected, work, live, fee
     useEffect(() => {
         if (!window.BroadcastChannel || !hasFeed) return;
         const desk = connectVideoDesk(new BroadcastChannel(videoChannel), key, {
-            show: setFrame, started: ()=>consumeFile(), ready: available => setLocalScreen(available ? key : null),
+            show: createLocalDisplay(setFrame), started: ()=>consumeFile(), ready: available => setLocalScreen(available ? key : null),
             opening: setOpening, error: setError
         });
         output.current = desk;
@@ -232,12 +232,18 @@ export default function BroadcastDesk({ meeting, rows, selected, work, live, fee
         return ()=>window.removeEventListener('keydown',listener);
     },[]);
 
+    function openScreen(additional) {
+        const open = additional ? projector.openProjectorWindow : projector.showProjectorWindow;
+        setError(open() ? '' : '팝업을 허용한 뒤 다시 시도하세요.');
+    }
+
     return <main className="vc-desk">
         <ProgramMonitor {...{ meeting, feed, offline }} live={local || live} connected={connected || !!local} onPageCount={onLiveCount} windowControls={<>
-            <button className="vc-dark ml-auto" onClick={()=>{
-                if (!projector.openProjectorWindow()) setError('팝업을 허용한 뒤 다시 시도하세요.');
-                else setError('');
-            }}><ExternalLink size={15}/>송출창 열기</button>
+            <button className="vc-dark ml-auto" onClick={()=>openScreen(false)}>
+                <ExternalLink size={15}/>{projector.isProjectorOpen ? '송출창 보기' : '송출창 열기'}
+            </button>
+            {projector.isProjectorOpen && <button className="vc-dark" title="송출창 추가 열기" aria-label="송출창 추가 열기"
+                onClick={()=>openScreen(true)}><Plus size={16}/></button>}
             {connected && <button className="vc-dark" aria-label="송출창 모두 닫기" title="송출창 모두 닫기" onClick={()=>{
                 if(confirm('연결된 송출창을 모두 닫을까요?')) projector.closeProjectorWindows();
             }}><X size={16}/></button>}

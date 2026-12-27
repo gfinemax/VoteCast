@@ -43,6 +43,14 @@ export function ProjectorProvider({ children }) {
         return !!projectorWindow;
     };
 
+    const showProjectorWindow = () => {
+        syncProjectorWindows();
+        const latest = Array.from(projectorWindowsRef.current.values()).at(-1);
+        if (!latest) return openProjectorWindow();
+        latest.focus();
+        return true;
+    };
+
     const broadcastCloseProjector = async () => {
         const channel = supabase.channel('projector_control');
 
@@ -97,6 +105,7 @@ export function ProjectorProvider({ children }) {
                 isProjectorOpen,
                 projectorWindowCount,
                 openProjectorWindow,
+                showProjectorWindow,
                 closeProjectorWindow: closeProjectorWindows,
                 closeProjectorWindows
             }}

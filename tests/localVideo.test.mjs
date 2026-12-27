@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { connectVideoDesk, connectVideoScreen, isVideoFile, playbackTime, screenKey } from '../src/lib/localVideo.js';
+import { alignVideo, connectVideoDesk, connectVideoScreen, createLocalDisplay, isVideoFile, playbackTime, screenKey } from '../src/lib/localVideo.js';
 import { makeRundown, prepareProgram, programSettings, publishedProgram } from '../src/lib/broadcast.js';
 
 const origin = 'https://example.com';
@@ -52,6 +52,76 @@ function setup(t, connected = true) {
     t.after(() => { desk.close(); screen.close(); });
     return Object.assign(state, { sender, receiver, desk, screen });
 }
+
+test('steady video ticks reach the decoder without rendering the desk or projector again',()=>{
+    const renders = [];
+    const receive = createLocalDisplay(frame=>renders.push(frame));
+    const frame = {key,kind:'local-video',src:'blob:one',ended:false,time:0};
+    receive(frame);
+    const times = [];
+    const unsubscribe = renders[0].watch(clock=>times.push(clock.time));
+    for (let time=1; time<=6; time++) receive({...frame,time});
+    unsubscribe();
+    receive({...frame,time:7});
+    assert.deepEqual(times,[0,1,2,3,4,5,6]);
+    assert.equal(renders.length,1);
+    renders[0].watch(clock=>assert.equal(clock.time,7))();
+    receive({...frame,time:8,ended:true});
+    assert.equal(renders[1].ended,true);
+    receive({...frame,time:8,ended:true});
+    const slide = {key,kind:'slides',src:'blob:two',page:1};
+    receive(slide);
+    receive({...slide});
+    receive({...slide,page:2});
+    receive(null);
+    assert.equal(renders.length,5);
+    assert.equal(renders[3].page,2);
+    assert.equal(renders[4],null);
+});
+
+test('gradual drift correction, immediate operator seeks and decoder recovery',()=>{
+    const player = {currentTime:5,duration:30,paused:false,playbackRate:1,pause(){this.paused=true;}};
+    const frame = {time:5.26,at:5000,rate:1,paused:false};
+    alignVideo(player,frame,5000);
+    assert.equal(player.currentTime,5);
+    assert.equal(player.playbackRate,1.06);
+    alignVideo(player,{...frame,time:4.9},5000);
+    assert.equal(player.playbackRate,0.97);
+    alignVideo(player,{...frame,time:5.06},5000);
+    assert.equal(player.playbackRate,1);
+    const recovery = {};
+    alignVideo(player,{...frame,time:5.6},5000,recovery);
+    assert.equal(player.currentTime,5.6);
+    alignVideo(player,{...frame,time:6.2},5000,recovery);
+    assert.equal(player.currentTime,5.6);
+    alignVideo(player,{...frame,seek:true},5000,recovery);
+    assert.equal(player.currentTime,5.26);
+    alignVideo(player,{...frame,time:8,paused:true},5000);
+    assert.equal(player.paused,true);
+    assert.equal(player.currentTime,8);
+});
+
+test('brief desk buffering leaves the projector running and a late join gets the clock immediately',t=>{
+    const state = setup(t);
+    const {clip,desk,sender} = state;
+    desk.start(clip,'test.webm');
+    t.mock.timers.tick(950);
+    clip.readyState=2;
+    clip.dispatchEvent(new Event('waiting'));
+    t.mock.timers.tick(100);
+    assert.equal(state.audience.paused,false);
+    clip.readyState=4;
+    clip.dispatchEvent(new Event('playing'));
+    clip.currentTime=4.25;
+    sender.onmessage({data:{kind:'ready',key,join:true}});
+    assert.equal(state.audience.time,4.25);
+    clip.readyState=2;
+    clip.dispatchEvent(new Event('waiting'));
+    t.mock.timers.tick(181);
+    assert.equal(state.audience.paused,true);
+    clip.dispatchEvent(new Event('seeked'));
+    assert.equal(state.audience.seek,true);
+});
 
 test('one click opens a missing projector and waits for the same screen before playing', t => {
     const state = setup(t, false);
