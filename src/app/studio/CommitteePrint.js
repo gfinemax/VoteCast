@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useRef, useState } from 'react';
+import { useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Printer, X } from 'lucide-react';
 import { currentCertificate, decisionKey, openingSummary } from '@/lib/committee';
@@ -8,6 +8,7 @@ import { getThresholdLabel } from '@/lib/tallyCalculations';
 import { meetingGroups } from '@/lib/broadcast';
 import { fetchAgendas, fetchSystemSettings } from '@/lib/votecastRepository';
 import { approvalReportRows } from '@/lib/jointApproval';
+import preview from './CommitteePrint.module.css';
 
 export const koreanTime = value => value ? new Date(value).toLocaleString('ko-KR',{timeZone:'Asia/Seoul'}) : '기록 없음';
 
@@ -49,7 +50,11 @@ tr,.sign{break-inside:avoid}
 .results tr{break-inside:avoid}
 .certificate blockquote{font-size:17pt}
 small{display:block;font-size:9pt}
-@media screen{body{background:#e9eef5;padding:12px}article{background:white;padding:12mm;margin:0 auto 12px}}
+@media screen{
+    body{background:#e9eef5;padding:12px}
+    article{background:white;padding:12mm;zoom:var(--paper-scale,1);box-shadow:0 1px 5px #0f172a26}
+    article+article{margin-top:12px}
+}
 @media print{article{width:100%!important;min-height:0!important}}
 `;
 
@@ -146,11 +151,31 @@ export default function CommitteePrint({meeting,request,close}) {
     const [frame,setFrame]=useState(null);
     const [busy,setBusy]=useState(false);
     const [error,setError]=useState('');
-    useEffect(()=>{
+    const [scale,setScale]=useState('page');
+    useLayoutEffect(()=>{
         const node=dialog.current;
         node.showModal();
         return ()=>node.close();
     },[]);
+    useLayoutEffect(()=>{
+        if (!frame) return;
+        const root=frame.contentDocument.documentElement;
+        const sheet=frame.contentDocument.querySelector('article');
+        if (!sheet) return;
+        // Measure unscaled paper in the iframe. Only the screen stylesheet uses
+        // this value, so changing the preview never scales the printed A4 sheet.
+        function fit() {
+            const width=(root.clientWidth-26)/sheet.offsetWidth;
+            const height=(root.clientHeight-26)/sheet.offsetHeight;
+            const ratio=scale==='page' ? Math.min(width,height) : scale==='width' ? width : Number(scale);
+            root.style.setProperty('--paper-scale',String(Math.max(0.1,ratio)));
+        }
+        fit();
+        const observer=new ResizeObserver(fit);
+        observer.observe(root);
+        observer.observe(frame);
+        return ()=>observer.disconnect();
+    },[frame,scale,portrait,pages.length]);
     async function print() {
         setBusy(true);
         try {
@@ -171,11 +196,21 @@ export default function CommitteePrint({meeting,request,close}) {
         } catch(e) { setError(e.message); }
         finally {setBusy(false);}
     }
-    return <dialog className="cm-preview" ref={dialog} onCancel={close} aria-modal="true" aria-label={title}>
-        <div className="cm-row"><h2>{title}</h2>
-            {error && <p role="alert">{error}</p>}
-            <button className="cm-primary" disabled={!frame || busy || !!error} onClick={print}><Printer size={17}/>인쇄 / PDF 저장</button>
-            <button aria-label="닫기" onClick={close}><X/></button></div>
+    return <dialog className={preview.dialog} ref={dialog} onCancel={close} aria-modal="true" aria-label={title}>
+        <div className={preview.toolbar}>
+            <h2>{title}</h2>
+            <select aria-label="미리보기 배율" value={scale} onChange={e=>setScale(e.target.value)}>
+                <option value="page">한 쪽 맞춤</option>
+                <option value="width">너비 맞춤</option>
+                <option value="1">100%</option>
+                <option value="1.25">125%</option>
+            </select>
+            <button type="button" className={preview.print} disabled={!frame || busy || !!error} onClick={print}>
+                <Printer size={17}/>{busy?'확정 기록 확인 중…':'인쇄 / PDF 저장'}
+            </button>
+            <button type="button" className={preview.close} aria-label="닫기" onClick={close}><X size={20}/></button>
+        </div>
+        {error && <p role="alert" className={preview.error}>{error}</p>}
         <iframe title={title} srcDoc={'<!doctype html><html lang="ko"><head><title>'+title+'</title></head><body></body></html>'}
             onLoad={e=>setFrame(e.currentTarget)}/>
         {frame && createPortal(<>
